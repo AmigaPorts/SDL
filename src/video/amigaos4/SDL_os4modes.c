@@ -30,6 +30,32 @@
 
 #include "../../main/amigaos4/SDL_os4debug.h"
 
+// Gets the refresh rate of a mode as a fraction: pixel clock / (pixels per
+// scanline * scanlines). DisplayInfo has PixelClock and HorTotal since
+// graphics.library V54.254; before that they're padding.
+static bool
+OS4_GetRefreshRate(APTR handle, const struct DisplayInfo *dispinfo, int *numerator, int *denominator)
+{
+    const struct Library *gfxbase = IGraphics->Data.LibBase;
+    struct MonitorInfo mntrinfo;
+
+    if (gfxbase->lib_Version < 54 || (gfxbase->lib_Version == 54 && gfxbase->lib_Revision < 254)) {
+        return false;
+    }
+
+    if (!dispinfo->PixelClock || !dispinfo->HorTotal || dispinfo->PixelClock > SDL_MAX_SINT32) {
+        return false;
+    }
+
+    if (!IGraphics->GetDisplayInfoData(handle, (UBYTE *)&mntrinfo, sizeof(mntrinfo), DTAG_MNTR, 0) || !mntrinfo.TotalRows) {
+        return false;
+    }
+
+    *numerator = (int)dispinfo->PixelClock;
+    *denominator = (int)dispinfo->HorTotal * (int)mntrinfo.TotalRows;
+    return true;
+}
+
 static bool
 OS4_GetDisplayMode(ULONG id, SDL_DisplayMode *mode)
 {
@@ -68,15 +94,20 @@ OS4_GetDisplayMode(ULONG id, SDL_DisplayMode *mode)
     mode->w = diminfo.Nominal.MaxX - diminfo.Nominal.MinX + 1;
     mode->h = diminfo.Nominal.MaxY - diminfo.Nominal.MinY + 1;
     mode->pixel_density = 1.0f;
-    mode->refresh_rate = 60.0f; // grab DTAG_MNTR?
     mode->format = SDL_PIXELFORMAT_UNKNOWN;
-    mode->refresh_rate_numerator = 0;
-    mode->refresh_rate_denominator = 0;
+
+    if (OS4_GetRefreshRate(handle, &dispinfo, &mode->refresh_rate_numerator, &mode->refresh_rate_denominator)) {
+        mode->refresh_rate = (float)mode->refresh_rate_numerator / mode->refresh_rate_denominator;
+    } else {
+        mode->refresh_rate = 60.0f; // Unknown
+        mode->refresh_rate_numerator = 0;
+        mode->refresh_rate_denominator = 0;
+    }
 
     // We are only interested in RTG modes
     if (dispinfo.PropertyFlags & DIPF_IS_RTG) {
-        dprintf("RTG mode 0x%lX (%lu): w %d, h %d, bits %u, pixel format %lu\n",
-                id, id, mode->w, mode->h, diminfo.MaxDepth, dispinfo.PixelFormat);
+        dprintf("RTG mode 0x%lX (%lu): w %d, h %d, bits %u, pixel format %lu, refresh %.2f Hz\n",
+                id, id, mode->w, mode->h, diminfo.MaxDepth, dispinfo.PixelFormat, mode->refresh_rate);
 
         // TODO: could map PixelFormat to SDL_PIXELFORMAT directly
         switch (diminfo.MaxDepth) {
