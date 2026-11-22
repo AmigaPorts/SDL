@@ -30,6 +30,33 @@
 
 #include "../../main/amigaos4/SDL_os4debug.h"
 
+// Gets the refresh rate of a mode, rounded to Hz: pixel clock / (pixels per
+// scanline * scanlines). DisplayInfo has PixelClock and HorTotal since
+// graphics.library V54.254; before that they're padding.
+static SDL_bool
+OS4_GetRefreshRate(APTR handle, const struct DisplayInfo *dispinfo, int *refresh_rate)
+{
+    const struct Library *gfxbase = IGraphics->Data.LibBase;
+    struct MonitorInfo mntrinfo;
+    Uint64 total;
+
+    if (gfxbase->lib_Version < 54 || (gfxbase->lib_Version == 54 && gfxbase->lib_Revision < 254)) {
+        return SDL_FALSE;
+    }
+
+    if (!dispinfo->PixelClock || !dispinfo->HorTotal) {
+        return SDL_FALSE;
+    }
+
+    if (!IGraphics->GetDisplayInfoData(handle, (UBYTE *)&mntrinfo, sizeof(mntrinfo), DTAG_MNTR, 0) || !mntrinfo.TotalRows) {
+        return SDL_FALSE;
+    }
+
+    total = (Uint64)dispinfo->HorTotal * mntrinfo.TotalRows;
+    *refresh_rate = (int)(((Uint64)dispinfo->PixelClock + total / 2) / total);
+    return SDL_TRUE;
+}
+
 static SDL_bool
 OS4_GetDisplayMode(_THIS, ULONG id, SDL_DisplayMode *mode)
 {
@@ -66,13 +93,15 @@ OS4_GetDisplayMode(_THIS, ULONG id, SDL_DisplayMode *mode)
     data->y = diminfo.Nominal.MinY;
     mode->w = diminfo.Nominal.MaxX - diminfo.Nominal.MinX + 1;
     mode->h = diminfo.Nominal.MaxY - diminfo.Nominal.MinY + 1;
-    mode->refresh_rate = 60; // grab DTAG_MNTR?
+    if (!OS4_GetRefreshRate(handle, &dispinfo, &mode->refresh_rate)) {
+        mode->refresh_rate = 60; // Unknown
+    }
     mode->format = SDL_PIXELFORMAT_UNKNOWN;
 
     // We are only interested in RTG modes
     if (dispinfo.PropertyFlags & DIPF_IS_RTG) {
-        dprintf("RTG mode 0x%lX (%lu): w %d, h %d, bits %u, pixel format %lu\n",
-                id, id, mode->w, mode->h, diminfo.MaxDepth, dispinfo.PixelFormat);
+        dprintf("RTG mode 0x%lX (%lu): w %d, h %d, bits %u, pixel format %lu, refresh %d Hz\n",
+                id, id, mode->w, mode->h, diminfo.MaxDepth, dispinfo.PixelFormat, mode->refresh_rate);
 
         // TODO: could map PixelFormat to SDL_PIXELFORMAT directly
         switch (diminfo.MaxDepth) {
