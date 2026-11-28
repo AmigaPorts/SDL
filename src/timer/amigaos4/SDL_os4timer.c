@@ -67,7 +67,7 @@ void OS4_InitTimerSubSystem(void)
         return;
     }
 
-    SDL2_ITimer->GetSysTime(&OS4_StartTime);
+    SDL2_ITimer->GetUpTime(&OS4_StartTime);
 
     struct EClockVal cv;
     OS4_TimerFrequency = SDL2_ITimer->ReadEClock(&cv);
@@ -86,60 +86,67 @@ void OS4_QuitTimerSubSystem(void)
 static void
 OS4_TimerCleanup(OS4_TimerInstance * timer)
 {
-    if (timer) {
-        if (timer->timerRequest) {
-            dprintf("Freeing timer request %p\n", timer->timerRequest);
-            IExec->FreeSysObject(ASOT_IOREQUEST, timer->timerRequest);
-            timer->timerRequest = NULL;
+    if (!timer) {
+        return;
+    }
+
+    if (timer->request) {
+        if (timer->device == 0) {
+            dprintf("Closing timer device\n");
+            IExec->CloseDevice((struct IORequest *)timer->request);
+            timer->device = -1;
         }
 
-        if (timer->timerPort) {
-            dprintf("Freeing timer port %p\n", timer->timerPort);
-            IExec->FreeSysObject(ASOT_PORT, timer->timerPort);
-            timer->timerPort = NULL;
-        }
+        dprintf("Freeing timer request %p\n", timer->request);
+        IExec->FreeSysObject(ASOT_IOREQUEST, timer->request);
+        timer->request = NULL;
+    }
+
+    if (timer->port) {
+        dprintf("Freeing timer port %p\n", timer->port);
+        IExec->FreeSysObject(ASOT_PORT, timer->port);
+        timer->port = NULL;
     }
 }
 
 BOOL
 OS4_TimerCreate(OS4_TimerInstance * timer)
 {
-    BOOL success = FALSE;
-
     dprintf("Creating timer %p for task %p\n", timer, IExec->FindTask(NULL));
 
     if (!timer) {
         return FALSE;
     }
 
-    timer->timerPort = IExec->AllocSysObject(ASOT_PORT, NULL);
-
-    if (timer->timerPort) {
-    	timer->timerRequest = IExec->AllocSysObjectTags(ASOT_IOREQUEST,
-                                                        ASOIOR_ReplyPort, timer->timerPort,
-                                                        ASOIOR_Size, sizeof(struct TimeRequest),
-                                                        TAG_DONE);
-
-        if (timer->timerRequest) {
-            if (!(IExec->OpenDevice("timer.device", UNIT_WAITUNTIL, (struct IORequest *)timer->timerRequest, 0))) {
-                success = TRUE;
-            } else {
-                dprintf("Failed to open timer.device\n");
-            }
-        } else {
-            dprintf("Failed to allocate timer request\n");
-        }
-    } else {
-        dprintf("Failed to allocate timer port\n");
-    }
-
     timer->requestSent = FALSE;
+    timer->device = -1;
+    timer->port = IExec->AllocSysObject(ASOT_PORT, NULL);
 
-    if (!success) {
-        OS4_TimerCleanup(timer);
+    if (!timer->port) {
+        dprintf("Failed to allocate timer port\n");
+        return FALSE;
     }
 
-    return success;
+    timer->request = IExec->AllocSysObjectTags(ASOT_IOREQUEST,
+                                               ASOIOR_ReplyPort, timer->port,
+                                               ASOIOR_Size, sizeof(struct TimeRequest),
+                                               TAG_DONE);
+
+    if (!timer->request) {
+        dprintf("Failed to allocate timer request\n");
+        OS4_TimerCleanup(timer);
+        return FALSE;
+    }
+
+    timer->device = IExec->OpenDevice("timer.device", UNIT_WAITECLOCK, (struct IORequest *)timer->request, 0);
+
+    if (timer->device) {
+        dprintf("Failed to open timer.device\n");
+        OS4_TimerCleanup(timer);
+        return FALSE;
+    }
+
+    return TRUE;
 }
 
 void
@@ -147,11 +154,11 @@ OS4_TimerDestroy(OS4_TimerInstance * timer)
 {
     dprintf("Destroying timer %p for task %p\n", timer, IExec->FindTask(NULL));
 
-    if (timer && timer->timerRequest && timer->requestSent) {
-        if (!IExec->CheckIO((struct IORequest *)timer->timerRequest)) {
-            IExec->AbortIO((struct IORequest *)timer->timerRequest);
-            IExec->WaitIO((struct IORequest *)timer->timerRequest);
+    if (timer && timer->request && timer->requestSent) {
+        if (!IExec->CheckIO((struct IORequest *)timer->request)) {
+            IExec->AbortIO((struct IORequest *)timer->request);
         }
+        IExec->WaitIO((struct IORequest *)timer->request);
     }
 
     OS4_TimerCleanup(timer);
@@ -160,9 +167,6 @@ OS4_TimerDestroy(OS4_TimerInstance * timer)
 ULONG
 OS4_TimerSetAlarm(OS4_TimerInstance * timer, Uint32 alarmTicks)
 {
-    const ULONG seconds = alarmTicks / 1000;
-    struct TimeVal now;
-
     if (!SDL2_ITimer) {
         dprintf("Timer subsystem not initialized\n");
         return 0;
@@ -170,20 +174,27 @@ OS4_TimerSetAlarm(OS4_TimerInstance * timer, Uint32 alarmTicks)
 
     //dprintf("Called for timer %p, ticks %u\n", timer, alarmTicks);
 
-    if (timer && timer->timerRequest && timer->timerPort) {
-        timer->timerRequest->Request.io_Command = TR_ADDREQUEST;
-        timer->timerRequest->Time.Seconds = seconds;
-        timer->timerRequest->Time.Microseconds  = (alarmTicks - (seconds * 1000)) * 1000;
+    if (timer && timer->request && timer->port) {
+        const Uint64 seconds = alarmTicks / 1000;
+        const Uint64 remainder = alarmTicks % 1000;
 
-        SDL2_ITimer->GetSysTime(&now);
-        SDL2_ITimer->AddTime(&timer->timerRequest->Time, &now);
+        OS4_ClockVal clock, now;
 
-        IExec->SetSignal(0, 1L << timer->timerPort->mp_SigBit);
-        IExec->SendIO((struct IORequest *)timer->timerRequest);
+        SDL2_ITimer->ReadEClock(&now.u.cv);
+
+        clock.u.ticks = seconds * OS4_TimerFrequency + remainder * OS4_TimerFrequency / 1000;
+        clock.u.ticks += now.u.ticks;
+
+        timer->request->Request.io_Command = TR_ADDREQUEST;
+        timer->request->Time.Seconds = clock.u.cv.ev_hi;
+        timer->request->Time.Microseconds  = clock.u.cv.ev_lo;
+
+        IExec->SetSignal(0, 1L << timer->port->mp_SigBit);
+        IExec->SendIO((struct IORequest *)timer->request);
         timer->requestSent = TRUE;
 
         // Return the alarm signal for Wait() use
-        return 1L << timer->timerPort->mp_SigBit;
+        return 1L << timer->port->mp_SigBit;
     }
 
     return 0;
@@ -192,12 +203,11 @@ OS4_TimerSetAlarm(OS4_TimerInstance * timer, Uint32 alarmTicks)
 void
 OS4_TimerClearAlarm(OS4_TimerInstance * timer)
 {
-    if (timer && timer->timerRequest && timer->requestSent) {
-        if (!IExec->CheckIO((struct IORequest *)timer->timerRequest)) {
-            IExec->AbortIO((struct IORequest *)timer->timerRequest);
+    if (timer && timer->request && timer->requestSent) {
+        if (!IExec->CheckIO((struct IORequest *)timer->request)) {
+            IExec->AbortIO((struct IORequest *)timer->request);
         }
-
-        IExec->WaitIO((struct IORequest *)timer->timerRequest);
+        IExec->WaitIO((struct IORequest *)timer->request);
         timer->requestSent = FALSE;
     }
 }
@@ -207,17 +217,21 @@ OS4_TimerDelay(Uint32 ticks)
 {
     OS4_TimerInstance* timer = OS4_ThreadGetTimer();
 
-    if (timer) {
-        const ULONG alarmSig = OS4_TimerSetAlarm(timer, ticks);
-        if (alarmSig) {
-            const ULONG sigsReceived = IExec->Wait(alarmSig | SIGBREAKF_CTRL_C);
-
-            OS4_TimerClearAlarm(timer);
-            return (sigsReceived & alarmSig) == alarmSig;
-        }
+    if (!timer) {
+        return FALSE;
     }
 
-    return FALSE;
+    const ULONG alarmSig = OS4_TimerSetAlarm(timer, ticks);
+
+    if (!alarmSig) {
+        return FALSE;
+    }
+
+    const ULONG sigsReceived = IExec->Wait(alarmSig | SIGBREAKF_CTRL_C);
+
+    OS4_TimerClearAlarm(timer);
+
+    return (sigsReceived & alarmSig) == alarmSig;
 }
 
 void
@@ -235,7 +249,7 @@ OS4_TimerGetTime(struct TimeVal * timeval)
         return;
     }
 
-    SDL2_ITimer->GetSysTime(timeval);
+    SDL2_ITimer->GetUpTime(timeval);
     SDL2_ITimer->SubTime(timeval, &OS4_StartTime);
 }
 
