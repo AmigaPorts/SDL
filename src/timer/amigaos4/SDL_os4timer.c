@@ -227,7 +227,7 @@ OS4_TimerDelay(Uint32 ticks)
         return FALSE;
     }
 
-    const ULONG sigsReceived = IExec->Wait(alarmSig | SIGBREAKF_CTRL_C);
+    const ULONG sigsReceived = IExec->Wait(alarmSig);
 
     OS4_TimerClearAlarm(timer);
 

@@ -32,7 +32,6 @@
 #include <dos/dos.h>
 
 #define MUTEX_SIGNAL SIGBREAKF_CTRL_F
-#define BREAK_SIGNAL SIGBREAKF_CTRL_C
 
 struct SDL_semaphore
 {
@@ -90,14 +89,8 @@ SDL_DestroySemaphore(SDL_sem * sem)
                 OS4_WaiterNode* node;
 
                 while ((node = (OS4_WaiterNode *)IExec->RemHead((struct List *)&sem->waiters))) {
-                    dprintf("Interrupting waiting task %p\n", node->task);
-
+                    dprintf("Removing waiting task %p\n", node->task);
                     node->queued = FALSE;
-                    IExec->Signal(node->task, BREAK_SIGNAL);
-
-                    /* Reschedule tasks */
-                    IExec->MutexRelease(sem->mutex);
-                    IExec->MutexObtain(sem->mutex);
                 }
             }
 
@@ -158,7 +151,7 @@ SDL_SemWaitTimeout(SDL_sem * sem, Uint32 timeout)
         if (wait) {
             //dprintf("Semaphore %p signals before wait 0x%X, count %u\n", sem, IExec->SetSignal(0L, 0L), sem->count);
 
-            const ULONG signals = IExec->Wait(MUTEX_SIGNAL | BREAK_SIGNAL | alarmSignal);
+            const ULONG signals = IExec->Wait(MUTEX_SIGNAL | alarmSignal);
 
             IExec->MutexObtain(sem->mutex);
 
@@ -177,14 +170,6 @@ SDL_SemWaitTimeout(SDL_sem * sem, Uint32 timeout)
             }
 
             IExec->MutexRelease(sem->mutex);
-
-            if (signals & BREAK_SIGNAL) {
-                dprintf("Semaphore %p interrupted\n", sem);
-                if (timer) {
-                    OS4_TimerClearAlarm(timer);
-                }
-                return SDL_MUTEX_TIMEDOUT;
-            }
 
             if (signals & alarmSignal) {
                 //dprintf("Semaphore %p timer triggered\n");

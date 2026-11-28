@@ -31,6 +31,12 @@
 #include "SDL_events.h"
 #include "SDL_events_c.h"
 
+#ifdef __AMIGAOS4__
+#include <proto/exec.h>
+#include <libraries/dos.h>
+#include "../main/amigaos4/SDL_os4debug.h"
+#endif
+
 #if defined(HAVE_SIGNAL_H) || defined(HAVE_SIGACTION)
 #define HAVE_SIGNAL_SUPPORT 1
 #endif
@@ -185,6 +191,13 @@ void SDL_SendPendingSignalEvents(void)
         SDL_OnApplicationDidBecomeActive();
     }
 #endif
+#endif
+
+#ifdef __AMIGAOS4__
+    if (IExec->SetSignal(0L, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) {
+        dprintf("CTRL-C pressed\n");
+        SDL_SendQuit();
+    }
 #endif
 }
 
