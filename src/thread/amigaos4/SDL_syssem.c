@@ -165,8 +165,7 @@ SDL_WaitSemaphoreTimeoutNS(SDL_Semaphore * sem, Sint64 timeout)
 
         if (wait) {
             //dprintf("Semaphore %p signals before wait 0x%X, count %u\n", sem, IExec->SetSignal(0L, 0L), sem->count);
-
-            const ULONG signals = IExec->Wait(MUTEX_SIGNAL | BREAK_SIGNAL | alarmSignal);
+            const ULONG signals = IExec->Wait(MUTEX_SIGNAL | alarmSignal);
 
             IExec->MutexObtain(sem->mutex);
             if (node.queued) {
@@ -184,14 +183,6 @@ SDL_WaitSemaphoreTimeoutNS(SDL_Semaphore * sem, Sint64 timeout)
             }
 
             IExec->MutexRelease(sem->mutex);
-
-            if (signals & BREAK_SIGNAL) {
-                dprintf("Semaphore %p interrupted\n", sem);
-                if (timer) {
-                    OS4_TimerClearAlarm(timer);
-                }
-                return SDL_SetError("Timed out");
-            }
 
             if (signals & alarmSignal) {
                 //dprintf("Semaphore %p timer triggered\n");
