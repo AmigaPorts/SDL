@@ -34,7 +34,6 @@
 #include <proto/dos.h>
 
 #define CHILD_SIGNAL SIGBREAKF_CTRL_D
-#define BREAK_SIGNAL SIGBREAKF_CTRL_C
 
 typedef struct OS4_SafeList
 {
@@ -89,7 +88,7 @@ static bool OS4_WaitForChildThreads(void)
 
     for (iter = control.children.list.mlh_Head; iter->mln_Succ; iter = iter->mln_Succ) {
         OS4_ThreadNode* node = (OS4_ThreadNode *)iter;
-        dprintf("Sending CTRL-C to %s\n", node->thread->name);
+        dprintf("Sending CTRL-C to %s\n", ((struct Node *)node->task)->ln_Name);
         IExec->Signal(node->task, SIGBREAKF_CTRL_C);
     }
 
@@ -389,14 +388,9 @@ SDL_SYS_WaitThread(SDL_Thread * thread)
         const bool found = OS4_StartJoining(&node, thread);
 
         if (found) {
-            const ULONG signals = IExec->Wait(CHILD_SIGNAL | BREAK_SIGNAL);
+            IExec->Wait(CHILD_SIGNAL);
 
             OS4_StopJoining(&node);
-
-            if (signals & BREAK_SIGNAL) {
-                dprintf("Break signal\n");
-                return;
-            }
 
             dprintf("Some child thread terminated\n");
         } else {

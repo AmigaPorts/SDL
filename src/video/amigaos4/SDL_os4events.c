@@ -889,13 +889,21 @@ OS4_HandleAppMessages(SDL_VideoDevice *_this, struct MsgPort * msgPort)
     }
 }
 
-void
-OS4_PumpEvents(SDL_VideoDevice *_this)
+static void OS4_HandleControlC()
 {
-    SDL_VideoData *data = (SDL_VideoData *) _this->internal;
+    if (IExec->SetSignal(0L, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) {
+        dprintf("CTRL-C pressed\n");
+        SDL_SendQuit();
+    }
+}
+
+void OS4_PumpEvents(SDL_VideoDevice *_this)
+{
+    SDL_VideoData *data = _this->internal;
 
     OS4_HandleIdcmpMessages(_this, data->userPort);
     OS4_HandleAppMessages(_this, data->appMsgPort);
+    OS4_HandleControlC();
 }
 
-#endif /* SDL_VIDEO_DRIVER_AMIGAOS4 */
+#endif // SDL_VIDEO_DRIVER_AMIGAOS4
