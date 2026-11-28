@@ -30,9 +30,10 @@ struct TimeVal;
 
 typedef struct OS4_TimerInstance
 {
-    struct MsgPort* timerPort;
-    struct TimeRequest* timerRequest;
+    struct MsgPort* port;
+    struct TimeRequest* request;
     BOOL requestSent;
+    BYTE device;
 } OS4_TimerInstance;
 
 void OS4_InitTimerSubSystem(void);
