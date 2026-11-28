@@ -32,7 +32,6 @@
 #include <dos/dos.h>
 
 #define MUTEX_SIGNAL SIGBREAKF_CTRL_F
-#define BREAK_SIGNAL SIGBREAKF_CTRL_C
 
 struct SDL_Semaphore
 {
@@ -97,14 +96,8 @@ SDL_DestroySemaphore(SDL_Semaphore * sem)
             OS4_WaiterNode* node;
 
             while ((node = (OS4_WaiterNode *)IExec->RemHead((struct List *)&sem->waiters))) {
-                dprintf("Interrupting waiting task %p\n", node->task);
-
+                dprintf("Removing waiting task %p\n", node->task);
                 node->queued = false;
-                IExec->Signal(node->task, BREAK_SIGNAL);
-
-                // Reschedule tasks. TODO: check if this is valid?
-                IExec->MutexRelease(sem->mutex);
-                IExec->MutexObtain(sem->mutex);
             }
         }
 
