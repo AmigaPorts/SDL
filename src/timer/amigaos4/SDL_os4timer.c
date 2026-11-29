@@ -37,10 +37,9 @@
 
 #include "../../main/amigaos4/SDL_os4debug.h"
 
-static struct TimeVal OS4_StartTime;
-
 static struct TimerIFace* SDL2_ITimer;
 
+static Uint64 OS4_StartTicks;
 static ULONG OS4_TimerFrequency;
 
 typedef struct OS4_ClockVal {
@@ -56,7 +55,7 @@ void OS4_InitTimerSubSystem(void)
     dprintf("Called\n");
 
     struct ExecBase* sysbase = (struct ExecBase *)IExec->Data.LibBase;
-    struct Library* timerBase = (struct Library *)IExec->FindName(&sysbase->DeviceList, "timer.device");
+    struct Library* timerBase = (struct Library *)IExec->FindName(&sysbase->DeviceList, TIMERNAME);
 
     SDL2_ITimer = (struct TimerIFace *)IExec->GetInterface(timerBase, "main", 1, NULL);
 
@@ -67,10 +66,9 @@ void OS4_InitTimerSubSystem(void)
         return;
     }
 
-    SDL2_ITimer->GetUpTime(&OS4_StartTime);
-
-    struct EClockVal cv;
-    OS4_TimerFrequency = SDL2_ITimer->ReadEClock(&cv);
+    OS4_ClockVal value;
+    OS4_TimerFrequency = SDL2_ITimer->ReadEClock(&value.u.cv);
+    OS4_StartTicks = value.u.ticks;
 
     dprintf("Timer frequency %lu Hz\n", OS4_TimerFrequency);
 }
@@ -138,7 +136,7 @@ OS4_TimerCreate(OS4_TimerInstance * timer)
         return FALSE;
     }
 
-    timer->device = IExec->OpenDevice("timer.device", UNIT_WAITECLOCK, (struct IORequest *)timer->request, 0);
+    timer->device = IExec->OpenDevice(TIMERNAME, UNIT_WAITECLOCK, (struct IORequest *)timer->request, 0);
 
     if (timer->device) {
         dprintf("Failed to open timer.device\n");
@@ -234,23 +232,11 @@ OS4_TimerDelay(Uint32 ticks)
     return (sigsReceived & alarmSig) == alarmSig;
 }
 
-void
-OS4_TimerGetTime(struct TimeVal * timeval)
+Uint64
+OS4_TimerGetTicks64(void)
 {
-    if (!timeval) {
-        dprintf("NULL timeval\n");
-        return;
-    }
-
-    if (!SDL2_ITimer) {
-        dprintf("Timer subsystem not initialized\n");
-        timeval->Seconds = 0;
-        timeval->Microseconds = 0;
-        return;
-    }
-
-    SDL2_ITimer->GetUpTime(timeval);
-    SDL2_ITimer->SubTime(timeval, &OS4_StartTime);
+    const Uint64 ticks = OS4_TimerGetCounter() - OS4_StartTicks;
+    return 1000 * ticks / OS4_TimerFrequency;
 }
 
 Uint64
