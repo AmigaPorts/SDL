@@ -51,10 +51,7 @@ SDL_GetTicks64(void)
         SDL_TicksInit();
     }
 
-    struct TimeVal cur;
-    OS4_TimerGetTime(&cur);
-
-    return cur.Seconds * 1000 + cur.Microseconds / 1000;
+    return OS4_TimerGetTicks64();
 }
 
 Uint64

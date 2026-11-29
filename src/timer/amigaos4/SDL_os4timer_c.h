@@ -44,7 +44,7 @@ void OS4_TimerDestroy(OS4_TimerInstance * timer);
 ULONG OS4_TimerSetAlarm(OS4_TimerInstance * timer, Uint32 alarmTicks);
 void OS4_TimerClearAlarm(OS4_TimerInstance * timer);
 BOOL OS4_TimerDelay(Uint32 ticks);
-void OS4_TimerGetTime(struct TimeVal * timeval);
+Uint64 OS4_TimerGetTicks64(void);
 Uint64 OS4_TimerGetCounter(void);
 Uint64 OS4_TimerGetFrequency(void);
 
