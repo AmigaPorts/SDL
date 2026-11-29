@@ -41,13 +41,12 @@ SDL_GetBasePath(void)
 
     size_t len = SDL_strlen(basePath) + 1;
 
-    buffer = (char *) SDL_malloc(len);
+    buffer = (char *) SDL_calloc(1, len);
     if (!buffer) {
         SDL_OutOfMemory();
         return NULL;
     }
 
-    SDL_memset(buffer, 0, len);
     SDL_snprintf(buffer, len, "%s", basePath);
 
     return buffer;
@@ -106,28 +105,36 @@ SDL_GetPrefPath(const char *org, const char *app)
         return NULL;
     }
 
-    if (org) {
+    if (!app) {
+        SDL_InvalidParamError("app");
+        return NULL;
+    }
+
+    if (!org) {
+        org = "";
+    }
+
+    if (*org) {
         len += SDL_strlen(org) + 1;
     }
 
-    if (app) {
+    if (*app) {
         len += SDL_strlen(app) + 1;
     }
 
-    buffer = (char *) SDL_malloc(len);
+    buffer = (char *) SDL_calloc(1, len);
     if (!buffer) {
         SDL_OutOfMemory();
         return NULL;
     }
 
-    SDL_memset(buffer, 0, len);
     SDL_snprintf(buffer, len, envPath);
 
-    if (org) {
+    if (*org) {
         SDL_snprintf(buffer + SDL_strlen(buffer), len - SDL_strlen(buffer), "%s/", org);
     }
 
-    if (app) {
+    if (*app) {
         SDL_snprintf(buffer + SDL_strlen(buffer), len - SDL_strlen(buffer), "%s/", app);
     }
 
