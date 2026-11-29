@@ -123,7 +123,6 @@ OS4_FindApplicationName(_THIS)
 {
     SDL_VideoData *data = (SDL_VideoData *) _this->driverdata;
 
-    size_t size;
     const size_t maxPathLen = 255;
     char pathBuffer[maxPathLen];
 
@@ -136,13 +135,7 @@ OS4_FindApplicationName(_THIS)
         SDL_snprintf(pathBuffer, maxPathLen, "%s", ((struct Node *)me)->ln_Name);
     }
 
-    size = SDL_strlen(pathBuffer) + 1;
-
-    data->appName = SDL_malloc(size);
-
-    if (data->appName) {
-        SDL_snprintf(data->appName, size, pathBuffer);
-    }
+    data->appName = SDL_strdup(pathBuffer);
 
     dprintf("Application name: '%s'\n", data->appName);
 }
