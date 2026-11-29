@@ -1872,9 +1872,13 @@ on the backend side, after we know the screen size. */
     if (flags & SDL_WINDOW_FULLSCREEN) {
         /* Create screen before window */
         SDL_DisplayMode fullscreen_mode;
-        if (SDL_GetWindowDisplayMode(window, &fullscreen_mode) == 0) {
-            if (SDL_SetDisplayModeForDisplay(SDL_GetDisplayForWindow(window), &fullscreen_mode) == 0) {
-            }
+        if (SDL_GetWindowDisplayMode(window, &fullscreen_mode) < 0) {
+            SDL_DestroyWindow(window);
+            return NULL;
+        }
+        if (SDL_SetDisplayModeForDisplay(SDL_GetDisplayForWindow(window), &fullscreen_mode) < 0) {
+            SDL_DestroyWindow(window);
+            return NULL;
         }
     }
 #endif

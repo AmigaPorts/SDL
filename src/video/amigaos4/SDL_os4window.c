@@ -564,13 +564,19 @@ OS4_CreateWindow(_THIS, SDL_Window * window)
     struct Window *syswin = NULL;
 
     if (OS4_IsFullscreen(window)) {
-        /* Create screen before window */
         if (OS4_SetupWindowData(_this, window, NULL) < 0) {
             return -1;
         }
 
-        /* Creates system window eventually */
+        // Creates system window eventually
         OS4_SetWindowFullscreen(_this, window, SDL_GetDisplayForWindow(window), SDL_TRUE);
+
+        SDL_WindowData *data = window->driverdata;
+
+        if (!data->syswin) {
+            return -1;
+        }
+
         return 0;
     } else {
         if (!(syswin = OS4_CreateSystemWindow(_this, window, NULL))) {
