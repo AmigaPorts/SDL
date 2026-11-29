@@ -235,8 +235,18 @@ OS4_TimerDelay(Uint32 ticks)
 Uint64
 OS4_TimerGetTicks64(void)
 {
+    if (!SDL2_ITimer) {
+        dprintf("Timer subsystem not initialized\n");
+        return 0;
+    }
+
+    if (OS4_TimerFrequency == 0) {
+        dprintf("Timer frequency is zero\n");
+        return 0;
+    }
+
     const Uint64 ticks = OS4_TimerGetCounter() - OS4_StartTicks;
-    return 1000 * ticks / OS4_TimerFrequency;
+    return (ticks / OS4_TimerFrequency) * 1000 + (ticks % OS4_TimerFrequency) * 1000 / OS4_TimerFrequency;
 }
 
 Uint64
@@ -257,6 +267,10 @@ OS4_TimerGetCounter(void)
 Uint64
 OS4_TimerGetFrequency(void)
 {
+    if (OS4_TimerFrequency == 0) {
+        dprintf("Timer frequency is zero\n");
+    }
+
     return OS4_TimerFrequency;
 }
 
