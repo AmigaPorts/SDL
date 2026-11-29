@@ -32,8 +32,6 @@
 #include <intuition/gadgetclass.h>
 #include <intuition/menuclass.h>
 
-#include <unistd.h>
-
 #include "SDL_os4video.h"
 #include "SDL_os4shape.h"
 #include "SDL_os4window.h"
@@ -92,7 +90,7 @@ OS4_WaitForResize(_THIS, SDL_Window * window, int * width, int * height)
         dprintf("Waiting for Intuition %d\n", counter);
         dprintf("System window size (%d * %d), SDL window size (%d * %d)\n",
             w, h, window->w, window->h);
-        usleep(1000);
+        SDL_Delay(1);
     }
 
     if (width) {
