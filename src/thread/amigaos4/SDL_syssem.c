@@ -121,7 +121,7 @@ SDL_SemWaitTimeout(SDL_sem * sem, Uint32 timeout)
     ULONG alarmSignal = 0;
     OS4_TimerInstance* timer = NULL;
 
-    if (timeout > 0) {
+    if (timeout > 0 && timeout != SDL_MUTEX_MAXWAIT) {
         timer = OS4_ThreadGetTimer();
         alarmSignal = OS4_TimerSetAlarm(timer, timeout);
     }
@@ -185,7 +185,7 @@ SDL_SemWaitTimeout(SDL_sem * sem, Uint32 timeout)
         }
     }
 
-    if (timeout) {
+    if (timer) {
         OS4_TimerClearAlarm(timer);
     }
 
