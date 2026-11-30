@@ -53,6 +53,7 @@ bool OS4_CreateDirTree(const char *path)
 
     if (len < 1) {
         dprintf("Empty string\n");
+        SDL_free(temp);
         return false;
     }
 
@@ -85,13 +86,12 @@ char *SDL_SYS_GetBasePath(void)
 
     size_t len = SDL_strlen(basePath) + 1;
 
-    buffer = (char *) SDL_malloc(len);
+    buffer = (char *) SDL_calloc(1, len);
     if (!buffer) {
         SDL_OutOfMemory();
         return NULL;
     }
 
-    SDL_memset(buffer, 0, len);
     SDL_snprintf(buffer, len, "%s", basePath);
 
     return buffer;
@@ -104,7 +104,6 @@ char *SDL_SYS_GetExeName(void)
         return NULL;
     }
 
-    size_t size;
     const size_t maxPathLen = 255;
     char pathBuffer[maxPathLen];
     char* appName = NULL;
@@ -118,12 +117,7 @@ char *SDL_SYS_GetExeName(void)
         SDL_snprintf(pathBuffer, maxPathLen, "%s", ((struct Node *)me)->ln_Name);
     }
 
-    size = SDL_strlen(pathBuffer) + 1;
-    appName = SDL_malloc(size);
-
-    if (appName) {
-        SDL_snprintf(appName, size, pathBuffer);
-    }
+    appName = SDL_strdup(pathBuffer);
 
     dprintf("Application name: '%s'\n", appName);
     return appName;
@@ -135,28 +129,27 @@ char *SDL_SYS_GetPrefPath(const char *org, const char *app)
     size_t len = SDL_strlen(envPath) + 1;
     char* buffer = NULL;
 
-    if (org) {
+    if (*org) {
         len += SDL_strlen(org) + 1;
     }
 
-    if (app) {
+    if (*app) {
         len += SDL_strlen(app) + 1;
     }
 
-    buffer = (char *) SDL_malloc(len);
+    buffer = (char *) SDL_calloc(1, len);
     if (!buffer) {
         SDL_OutOfMemory();
         return NULL;
     }
 
-    SDL_memset(buffer, 0, len);
     SDL_snprintf(buffer, len, envPath);
 
-    if (org && *org) {
+    if (*org) {
         SDL_snprintf(buffer + SDL_strlen(buffer), len - SDL_strlen(buffer), "%s/", org);
     }
 
-    if (app) {
+    if (*app) {
         SDL_snprintf(buffer + SDL_strlen(buffer), len - SDL_strlen(buffer), "%s/", app);
     }
 
@@ -201,28 +194,41 @@ char *SDL_SYS_GetCurrentDirectory(void)
     }
 
     BPTR lock = IDOS->GetCurrentDir();
-    if (lock) {
-        char buffer[MAX_DOS_PATH];
-        const int32 success = IDOS->NameFromLock(lock, buffer, sizeof(buffer));
-        if (success) {
-            const size_t len = SDL_strlen(buffer) + 1;
-            char* result = SDL_malloc(len);
-            if (result) {
-                SDL_snprintf(result, len, "%s", buffer);
-                dprintf("Current dir: %s\n", result);
-                return result;
-            } else {
-                SDL_OutOfMemory();
-                dprintf("Failed to allocate path buffer\n");
-            }
-        } else {
-            dprintf("Failed to get name from lock (err %ld)\n", IDOS->IoErr());
-        }
-    } else {
+
+    if (!lock) {
         dprintf("Failed to get the lock to the current directory\n");
+        return NULL;
     }
 
-    return NULL;
+    char buffer[MAX_DOS_PATH];
+
+    const int32 success = IDOS->NameFromLock(lock, buffer, sizeof(buffer));
+
+    if (!success) {
+        dprintf("Failed to get name from lock (err %ld)\n", IDOS->IoErr());
+        return NULL;
+    }
+
+    const size_t bufferLen = SDL_strlen(buffer);
+    const size_t len = bufferLen + 2;
+    const char lastChar = buffer[bufferLen - 1];
+
+    char* result = SDL_malloc(len);
+
+    if (!result) {
+        SDL_OutOfMemory();
+        dprintf("Failed to allocate path buffer\n");
+        return NULL;
+    }
+
+    if (lastChar == ':') {
+        SDL_snprintf(result, len, "%s", buffer);
+    } else {
+        SDL_snprintf(result, len, "%s/", buffer);
+    }
+
+    dprintf("Current dir: %s\n", result);
+    return result;
 }
 
-#endif /* SDL_FILESYSTEM_AMIGAOS4 */
+#endif // SDL_FILESYSTEM_AMIGAOS4
