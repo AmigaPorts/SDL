@@ -52,35 +52,40 @@ bool SDL_SYS_EnumerateDirectory(const char *path, SDL_EnumerateDirectoryCallback
 
     APTR context = IDOS->ObtainDirContextTags(EX_StringNameInput, path, EX_DataFields, (EXF_NAME|EXF_LINK|EXF_TYPE), TAG_DONE);
 
+    if (!context) {
+        dprintf("Failed to obtain dir context for '%s' (err %ld)\n", path, IDOS->IoErr());
+        SDL_SetError("Failed to obtain dir context");
+        return false;
+    }
+
+    char dirname[1024];
+    const size_t len = strlen(path);
+    const char last = path[len - 1];
+    const bool hasSeparator = (last == ':') || (last == '/');
+
+    SDL_snprintf(dirname, sizeof(dirname), "%s%s", path, hasSeparator ? "" : "/");
+
     bool success = true;
+    struct ExamineData *data;
 
-    if (context) {
-        char dirname[1024];
-        const size_t len = strlen(path);
-        const char last = path[len - 1];
-        const bool hasSeparator = (last == ':') || (last == '/');
-
-        snprintf(dirname, sizeof(dirname), "%s%s", path, hasSeparator ? "" : "/");
-
-        struct ExamineData *data;
-
-        while ((data = IDOS->ExamineDir(context))) {
-            // TODO: link handling
-            if (EXD_IS_FILE(data) || EXD_IS_DIRECTORY(data)) {
-                const int result = cb(userdata, dirname, data->Name);
-                if (result == SDL_ENUM_SUCCESS) {
-                    dprintf("Enumerating dir '%s' stopped after item '%s'\n", dirname, data->Name);
-                    success = true;
-                    break;
-                } else if (result == SDL_ENUM_FAILURE) {
-                    dprintf("Callback returned error while enumerating dir '%s', item '%s'\n", dirname, data->Name);
-                    SDL_SetError("Callback returned error");
-                    success = false;
-                    break;
-                }
+    while ((data = IDOS->ExamineDir(context))) {
+        // TODO: link handling
+        if (EXD_IS_FILE(data) || EXD_IS_DIRECTORY(data)) {
+            const int result = cb(userdata, dirname, data->Name);
+            if (result == SDL_ENUM_SUCCESS) {
+                dprintf("Enumerating dir '%s' stopped after item '%s'\n", dirname, data->Name);
+                success = true;
+                break;
+            } else if (result == SDL_ENUM_FAILURE) {
+                dprintf("Callback returned error while enumerating dir '%s', item '%s'\n", dirname, data->Name);
+                SDL_SetError("Callback returned error");
+                success = false;
+                break;
             }
         }
+    }
 
+    if (data == NULL) {
         const int32 err = IDOS->IoErr();
 
         if (ERROR_NO_MORE_ENTRIES != err) {
@@ -88,13 +93,9 @@ bool SDL_SYS_EnumerateDirectory(const char *path, SDL_EnumerateDirectoryCallback
             SDL_SetError("Error while examining path");
             success = false;
         }
-
-        IDOS->ReleaseDirContext(context);
-    } else {
-        dprintf("Failed to obtain dir context for '%s' (err %ld)\n", path, IDOS->IoErr());
-        SDL_SetError("Failed to obtain dir context");
-        success = false;
     }
+
+    IDOS->ReleaseDirContext(context);
 
     return success;
 }
@@ -142,6 +143,18 @@ bool SDL_SYS_RenamePath(const char *oldpath, const char *newpath)
     return true;
 }
 
+static bool OS4_CloseFile(BPTR file, const char* name)
+{
+    const int32 success = IDOS->Close(file);
+
+    if (!success) {
+        dprintf("Closing '%s' failed\n", name);
+        return false;
+    }
+
+    return true;
+}
+
 bool SDL_SYS_CopyFile(const char *oldpath, const char *newpath)
 {
     if (!IDOS) {
@@ -149,18 +162,56 @@ bool SDL_SYS_CopyFile(const char *oldpath, const char *newpath)
         return false;
     }
 
-    char buffer[1024];
-    snprintf(buffer, sizeof(buffer), "Copy CLONE BUFFER=32768 %s %s", oldpath, newpath);
+    const size_t maxlen = 4096;
 
-    const int32 result = IDOS->SystemTags(buffer, TAG_DONE);
-
-    if (result == 0) {
-        dprintf("File %s copied to %s\n", oldpath, newpath);
-        return true;
+    char* buffer = (char *)SDL_malloc(maxlen);
+    if (!buffer) {
+        dprintf("Failed to allocate buffer\n");
+        return false;
     }
 
-    dprintf("System(%s) failed with %ld\n", buffer, result);
-    return false;
+    BPTR oldFile = IDOS->Open(oldpath, MODE_OLDFILE);
+
+    if (!oldFile) {
+        dprintf("Failed to open '%s'\n", oldpath);
+        SDL_free(buffer);
+        return false;
+    }
+
+    BPTR newFile = IDOS->Open(newpath, MODE_NEWFILE);
+
+    if (!newFile) {
+        dprintf("Failed to open '%s'\n", newpath);
+        OS4_CloseFile(oldFile, oldpath);
+        SDL_free(buffer);
+        return false;
+    }
+
+    bool result = false;
+    int32 readLen = 0;
+    int32 writeLen = 0;
+
+    while ((readLen = IDOS->Read(oldFile, buffer, maxlen)) > 0) {
+        writeLen = IDOS->Write(newFile, buffer, readLen);
+        if (writeLen != readLen) {
+            dprintf("Failed to write %ld bytes (error %ld)\n", readLen, IDOS->IoErr());
+            break;
+        }
+    }
+
+    if (readLen == -1) {
+        dprintf("Failed to read (error %ld)\n", IDOS->IoErr());
+    } else if (readLen == 0) {
+        dprintf("All read\n");
+        result = true;
+    }
+
+    const bool result2 = OS4_CloseFile(oldFile, oldpath);
+    const bool result3 = OS4_CloseFile(newFile, newpath);
+
+    SDL_free(buffer);
+
+    return result && result2 && result3;
 }
 
 bool SDL_SYS_CreateDirectory(const char *path)
@@ -177,25 +228,25 @@ bool SDL_SYS_GetPathInfo(const char *path, SDL_PathInfo *info)
 
     struct ExamineData *data = IDOS->ExamineObjectTags(EX_StringNameInput, path, TAG_DONE);
 
-    if (data) {
-        if (EXD_IS_FILE(data)) {
-            info->type = SDL_PATHTYPE_FILE;
-            info->size = data->FileSize;
-        } else if (EXD_IS_DIRECTORY(data)) {
-            info->type = SDL_PATHTYPE_DIRECTORY;
-        } else {
-            info->type = SDL_PATHTYPE_OTHER;
-        }
-
-        // TODO: time fields are nanoseconds since Jan 1, 1970.
-
-        IDOS->FreeDosObject(DOS_EXAMINEDATA, data);
-    } else {
+    if (!data) {
         dprintf("Failed to examine object '%s' (err %ld)\n", path, IDOS->IoErr());
         SDL_SetError("Failed to examine object");
         info->type = SDL_PATHTYPE_NONE;
         return false;
     }
+
+    if (EXD_IS_FILE(data)) {
+        info->type = SDL_PATHTYPE_FILE;
+        info->size = data->FileSize;
+    } else if (EXD_IS_DIRECTORY(data)) {
+        info->type = SDL_PATHTYPE_DIRECTORY;
+    } else {
+        info->type = SDL_PATHTYPE_OTHER;
+    }
+
+    // TODO: time fields are nanoseconds since Jan 1, 1970.
+
+    IDOS->FreeDosObject(DOS_EXAMINEDATA, data);
 
     return true;
 }
