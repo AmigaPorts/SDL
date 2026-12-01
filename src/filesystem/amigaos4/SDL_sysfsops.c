@@ -73,7 +73,7 @@ bool SDL_SYS_EnumerateDirectory(const char *path, SDL_EnumerateDirectoryCallback
                 success = true;
                 break;
             } else if (result == SDL_ENUM_FAILURE) {
-                SDL_SetError("Callback returned error while enumerating dir '%s', item '%s'\n", dirname, data->Name);
+                SDL_SetError("Callback returned error while enumerating dir '%s', item '%s'", dirname, data->Name);
                 success = false;
                 break;
             }
@@ -110,7 +110,7 @@ bool SDL_SYS_RemovePath(const char *path)
         if (err == ERROR_OBJECT_NOT_FOUND) {
             dprintf("Object doesn't exist -> success\n");
         } else {
-            return SDL_SetError("Failed to delete path");
+            return SDL_SetError("Failed to delete path (err %ld)", err);
         }
     }
 
