@@ -35,27 +35,23 @@
 bool SDL_SYS_EnumerateDirectory(const char *path, SDL_EnumerateDirectoryCallback cb, void *userdata)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
-        return false;
+        return SDL_SetError("IDOS nullptr");
     }
 
     if (!cb) {
-        dprintf("Callback nullptr\n");
-        return false;
+        return SDL_SetError("Callback nullptr");
     }
 
     // TODO: volumes when path is empty?
 
     if (*path == '\0') {
-        return false;
+        return SDL_SetError("Empty path");
     }
 
     APTR context = IDOS->ObtainDirContextTags(EX_StringNameInput, path, EX_DataFields, (EXF_NAME|EXF_LINK|EXF_TYPE), TAG_DONE);
 
     if (!context) {
-        dprintf("Failed to obtain dir context for '%s' (err %ld)\n", path, IDOS->IoErr());
-        SDL_SetError("Failed to obtain dir context");
-        return false;
+        return SDL_SetError("Failed to obtain dir context for '%s' (err %ld)", path, IDOS->IoErr());
     }
 
     char dirname[1024];
@@ -77,8 +73,7 @@ bool SDL_SYS_EnumerateDirectory(const char *path, SDL_EnumerateDirectoryCallback
                 success = true;
                 break;
             } else if (result == SDL_ENUM_FAILURE) {
-                dprintf("Callback returned error while enumerating dir '%s', item '%s'\n", dirname, data->Name);
-                SDL_SetError("Callback returned error");
+                SDL_SetError("Callback returned error while enumerating dir '%s', item '%s'\n", dirname, data->Name);
                 success = false;
                 break;
             }
@@ -89,8 +84,7 @@ bool SDL_SYS_EnumerateDirectory(const char *path, SDL_EnumerateDirectoryCallback
         const int32 err = IDOS->IoErr();
 
         if (ERROR_NO_MORE_ENTRIES != err) {
-            dprintf("Error %ld while examining path '%s'\n", err, path);
-            SDL_SetError("Error while examining path");
+            SDL_SetError("Error %ld while examining path '%s'", err, path);
             success = false;
         }
     }
@@ -103,8 +97,7 @@ bool SDL_SYS_EnumerateDirectory(const char *path, SDL_EnumerateDirectoryCallback
 bool SDL_SYS_RemovePath(const char *path)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
-        return false;
+        return SDL_SetError("IDOS nullptr");
     }
 
     const int32 success = IDOS->Delete(path);
@@ -127,8 +120,7 @@ bool SDL_SYS_RemovePath(const char *path)
 bool SDL_SYS_RenamePath(const char *oldpath, const char *newpath)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
-        return false;
+        return SDL_SetError("IDOS nullptr");
     }
 
     const int32 success = IDOS->Rename(oldpath, newpath);
@@ -136,8 +128,7 @@ bool SDL_SYS_RenamePath(const char *oldpath, const char *newpath)
     if (success) {
         dprintf("'%s' renamed to '%s'\n", oldpath, newpath);
     } else {
-        dprintf("Failed to rename '%s' to '%s' (err %ld)\n", oldpath, newpath, IDOS->IoErr());
-        return SDL_SetError("Failed to rename path");
+        return SDL_SetError("Failed to rename '%s' to '%s' (err %ld)", oldpath, newpath, IDOS->IoErr());
     }
 
     return true;
@@ -148,8 +139,7 @@ static bool OS4_CloseFile(BPTR file, const char* name)
     const int32 success = IDOS->Close(file);
 
     if (!success) {
-        dprintf("Closing '%s' failed\n", name);
-        return false;
+        return SDL_SetError("Closing '%s' failed", name);
     }
 
     return true;
@@ -158,33 +148,29 @@ static bool OS4_CloseFile(BPTR file, const char* name)
 bool SDL_SYS_CopyFile(const char *oldpath, const char *newpath)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
-        return false;
+        return SDL_SetError("IDOS nullptr");
     }
 
-    const size_t maxlen = 4096;
+    const size_t maxlen = 32 * 1024;
 
     char* buffer = (char *)SDL_malloc(maxlen);
     if (!buffer) {
-        dprintf("Failed to allocate buffer\n");
-        return false;
+        return SDL_OutOfMemory();
     }
 
     BPTR oldFile = IDOS->Open(oldpath, MODE_OLDFILE);
 
     if (!oldFile) {
-        dprintf("Failed to open '%s'\n", oldpath);
         SDL_free(buffer);
-        return false;
+        return SDL_SetError("Failed to open '%s'", oldpath);
     }
 
     BPTR newFile = IDOS->Open(newpath, MODE_NEWFILE);
 
     if (!newFile) {
-        dprintf("Failed to open '%s'\n", newpath);
         OS4_CloseFile(oldFile, oldpath);
         SDL_free(buffer);
-        return false;
+        return SDL_SetError("Failed to open '%s'", newpath);
     }
 
     bool result = false;
@@ -194,15 +180,15 @@ bool SDL_SYS_CopyFile(const char *oldpath, const char *newpath)
     while ((readLen = IDOS->Read(oldFile, buffer, maxlen)) > 0) {
         writeLen = IDOS->Write(newFile, buffer, readLen);
         if (writeLen != readLen) {
-            dprintf("Failed to write %ld bytes (error %ld)\n", readLen, IDOS->IoErr());
+            SDL_SetError("Failed to write %ld bytes (error %ld)", readLen, IDOS->IoErr());
             break;
         }
     }
 
     if (readLen == -1) {
-        dprintf("Failed to read (error %ld)\n", IDOS->IoErr());
+        SDL_SetError("Failed to read (error %ld)", IDOS->IoErr());
     } else if (readLen == 0) {
-        dprintf("All read\n");
+        dprintf("All read from %s\n", oldpath);
         result = true;
     }
 
@@ -222,17 +208,14 @@ bool SDL_SYS_CreateDirectory(const char *path)
 bool SDL_SYS_GetPathInfo(const char *path, SDL_PathInfo *info)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
-        return false;
+        return SDL_SetError("IDOS nullptr");
     }
 
     struct ExamineData *data = IDOS->ExamineObjectTags(EX_StringNameInput, path, TAG_DONE);
 
     if (!data) {
-        dprintf("Failed to examine object '%s' (err %ld)\n", path, IDOS->IoErr());
-        SDL_SetError("Failed to examine object");
         info->type = SDL_PATHTYPE_NONE;
-        return false;
+        return SDL_SetError("Failed to examine object '%s' (err %ld)", path, IDOS->IoErr());
     }
 
     if (EXD_IS_FILE(data)) {
