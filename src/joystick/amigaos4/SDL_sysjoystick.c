@@ -317,6 +317,8 @@ AMIGAINPUT_Open(SDL_Joystick *joystick, SDL_JoystickDevice *device)
 
     if (!result) {
         SDL_IAIN->AIN_ReleaseDevice(joystickData.context, handle);
+        SDL_free(joystick->hwdata);
+        joystick->hwdata = NULL;
         return SDL_SetError("Failed to query joystick data");
     }
 
