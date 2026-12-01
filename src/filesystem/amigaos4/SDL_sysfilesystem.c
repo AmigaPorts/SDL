@@ -38,23 +38,20 @@ bool OS4_CreateDirTree(const char *path)
     bool success = false;
 
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
-        return false;
+        return SDL_SetError("IDOS nullptr");
     }
 
     char* temp = SDL_strdup(path);
 
     if (!temp) {
-        dprintf("Failed to create temporary path\n");
-        return false;
+        return SDL_SetError("Failed to create temporary path");
     }
 
     const size_t len = SDL_strlen(temp);
 
     if (len < 1) {
-        dprintf("Empty string\n");
         SDL_free(temp);
-        return false;
+        return SDL_SetError("Empty string");
     }
 
     if (temp[len - 1] == '/') {
@@ -71,6 +68,8 @@ bool OS4_CreateDirTree(const char *path)
         if (err == ERROR_OBJECT_EXISTS) {
             dprintf("Object already exists -> success\n");
             success = true;
+        } else {
+            SDL_SetError("CreateDirTree() failed");
         }
     }
 
@@ -100,7 +99,7 @@ char *SDL_SYS_GetBasePath(void)
 char *SDL_SYS_GetExeName(void)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
+        SDL_SetError("IDOS nullptr");
         return NULL;
     }
 
@@ -178,7 +177,6 @@ char *SDL_SYS_GetUserFolder(SDL_Folder folder)
             }
             break;
         default:
-            dprintf("Unsupported user folder %d\n", folder);
             SDL_SetError("Unsupported user folder");
             break;
     }
@@ -189,14 +187,14 @@ char *SDL_SYS_GetUserFolder(SDL_Folder folder)
 char *SDL_SYS_GetCurrentDirectory(void)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
+        SDL_SetError("IDOS nullptr");
         return NULL;
     }
 
     BPTR lock = IDOS->GetCurrentDir();
 
     if (!lock) {
-        dprintf("Failed to get the lock to the current directory\n");
+        SDL_SetError("Failed to get the lock to the current directory");
         return NULL;
     }
 
@@ -205,7 +203,7 @@ char *SDL_SYS_GetCurrentDirectory(void)
     const int32 success = IDOS->NameFromLock(lock, buffer, sizeof(buffer));
 
     if (!success) {
-        dprintf("Failed to get name from lock (err %ld)\n", IDOS->IoErr());
+        SDL_SetError("Failed to get name from lock (err %ld)", IDOS->IoErr());
         return NULL;
     }
 
@@ -217,7 +215,6 @@ char *SDL_SYS_GetCurrentDirectory(void)
 
     if (!result) {
         SDL_OutOfMemory();
-        dprintf("Failed to allocate path buffer\n");
         return NULL;
     }
 
