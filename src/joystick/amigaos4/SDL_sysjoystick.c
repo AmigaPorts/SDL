@@ -205,6 +205,7 @@ AMIGAINPUT_Init(void)
     joystickData.context = SDL_IAIN->AIN_CreateContext(1, NULL);
 
     if (!joystickData.context) {
+        AMIGAINPUT_CloseLibrary();
         return SDL_SetError("Failed to create AmigaInput context");
     }
 
