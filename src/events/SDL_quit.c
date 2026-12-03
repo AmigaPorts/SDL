@@ -32,9 +32,14 @@
 #include "SDL_events_c.h"
 
 #ifdef __AMIGAOS4__
+
 #include <proto/exec.h>
-#include <libraries/dos.h>
+#include <dos/dos.h>
+
 #include "../main/amigaos4/SDL_os4debug.h"
+
+static SDL_bool amigaos4_control_c_enabled = SDL_FALSE;
+
 #endif
 
 #if defined(HAVE_SIGNAL_H) || defined(HAVE_SIGACTION)
@@ -155,6 +160,11 @@ static void SDL_QuitQuit_Internal(void)
 
 int SDL_QuitInit(void)
 {
+#ifdef __AMIGAOS4__
+    amigaos4_control_c_enabled = !SDL_GetHintBoolean(SDL_HINT_NO_SIGNAL_HANDLERS, SDL_FALSE);
+    dprintf("Control-C handling is %s\n", amigaos4_control_c_enabled ? "enabled" : "disabled" );
+#endif
+
 #ifdef HAVE_SIGNAL_SUPPORT
     if (!SDL_GetHintBoolean(SDL_HINT_NO_SIGNAL_HANDLERS, SDL_FALSE)) {
         return SDL_QuitInit_Internal();
@@ -196,7 +206,7 @@ void SDL_SendPendingSignalEvents(void)
 #endif
 
 #ifdef __AMIGAOS4__
-    if (IExec->SetSignal(0L, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) {
+    if (amigaos4_control_c_enabled && (IExec->SetSignal(0L, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)) {
         dprintf("CTRL-C pressed\n");
         SDL_SendQuit();
     }
