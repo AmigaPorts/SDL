@@ -1,15 +1,13 @@
-================================================================================
-SDL 3 requirements
-================================================================================
+# AmigaOS 4
 
-AmigaOS 4.1 Final Edition
-MiniGL (optional)
-OpenGL ES 2.0 (optional)
-Mesa (optional)
+## SDL 3 requirements
 
-================================================================================
-Installation
-================================================================================
+    AmigaOS 4.1 Final Edition
+    MiniGL (optional)
+    OpenGL ES 2.0 (optional)
+    Mesa (optional)
+
+## Installation
 
 There is an installer script that can be used to install shared objects, prefs
 program and the SDK.
@@ -17,9 +15,7 @@ program and the SDK.
 Installer script creates soft link from libSDL3.so to the latest libSDL3-x.y.so
 file.
 
-================================================================================
-Building SDL 3 library
-================================================================================
+## Building SDL 3 library
 
     # non-debug variant
     gmake -f Makefile.amigaos4
@@ -29,18 +25,14 @@ Building SDL 3 library
 
     At the moment configure script and CMake are not supported.
 
-================================================================================
-Using SDL 3 in your projects
-================================================================================
+## Using SDL 3 in your projects
 
     #include <SDL3/SDL.h>
     ...do magical SDL3 things...
 
     gcc helloworld.c -use-dynld -lSDL3
 
-================================================================================
-Setting REGAPP_Description
-================================================================================
+## Setting REGAPP_Description
 
 Set SDL_HINT_APP_NAME before SDL_Init():
 
@@ -48,9 +40,7 @@ Set SDL_HINT_APP_NAME before SDL_Init():
 
 Or set SDL_PROP_APP_METADATA_NAME_STRING property before SDL_Init().
 
-================================================================================
-About SDL_Renderers
-================================================================================
+## About SDL_Renderers
 
 A renderer is a subsystem that can do 2D drawing. There are 4 renderers:
 software, OpenGL, OpenGL ES 2.0 and compositing.
@@ -80,38 +70,34 @@ It's possible to enable VSYNC with:
 There is a benchmark tool called sdl3benchmark which was written to test
 available renderers.
 
-================================================================================
-About ENV variables
-================================================================================
+## About ENV variables
 
 Advanced users may use ENV variables to control some things in SDL3. Some
 variables supported by the SDL_Renderer subsystem:
 
 Driver selection:
 
-setenv SDL_RENDER_DRIVER "software"
-setenv SDL_RENDER_DRIVER "compositing"
-setenv SDL_RENDER_DRIVER "opengl"
-setenv SDL_RENDER_DRIVER "opengles2"
+    setenv SDL_RENDER_DRIVER "software"
+    setenv SDL_RENDER_DRIVER "compositing"
+    setenv SDL_RENDER_DRIVER "opengl"
+    setenv SDL_RENDER_DRIVER "opengles2"
 
 VSYNC:
 
-setenv SDL_RENDER_VSYNC 1 # Enable
-setenv SDL_RENDER_VSYNC 0 # Disable
+    setenv SDL_RENDER_VSYNC 1 # Enable
+    setenv SDL_RENDER_VSYNC 0 # Disable
 
 It must be noted that these variables apply only to those applications that
 actually use the SDL_Renderer subsystem, and not 3D games.
 
 Screensaver control:
 
-setenv SDL_VIDEO_ALLOW_SCREENSAVER 1 # Enable
-setenv SDL_VIDEO_ALLOW_SCREENSAVER 0 # Disable
+    setenv SDL_VIDEO_ALLOW_SCREENSAVER 1 # Enable
+    setenv SDL_VIDEO_ALLOW_SCREENSAVER 0 # Disable
 
 Please check also SDL3 preferences program.
 
-================================================================================
-About OpenGL
-================================================================================
+## About OpenGL
 
 If you want to draw accelerated 3D graphics or use explicitly OpenGL functions,
 you have to create an OpenGL context, instead of an SDL_Renderer.
@@ -137,9 +123,7 @@ headers in separate directories and use preprocessor to include correct ones.
 
 Alternatively you can disable unwanted OpenGL libraries from build config.
 
-================================================================================
-About Joysticks
-================================================================================
+## Joysticks and gamepads
 
 AmigaInput-compatible joysticks can be used with SDL3. At the moment game
 controller database contains the following entries:
@@ -168,19 +152,15 @@ Joysticks can be tested using testcontroller tool. New game controller mappings
 can be generated using the same tool. Mappings can be then added to the game
 controller database.
 
-================================================================================
-Buffered File I/O
-================================================================================
+## Buffered file I/O
 
 File I/O is in unbuffered mode by default. To go into buffered mode, call
 
-SDL_SetBooleanProperty(SDL_GetGlobalProperties(), SDL_PROP_IOSTREAM_AMIGAOS4_USE_BUFFERED, true);
+    SDL_SetBooleanProperty(SDL_GetGlobalProperties(), SDL_PROP_IOSTREAM_AMIGAOS4_USE_BUFFERED, true);
 
 before opening iostreams. Buffered mode uses FOpen() instead of Open().
 
-================================================================================
-WinUAE / QEMU
-================================================================================
+## WinUAE / QEMU
 
 Because emulators doesn't support hardware-accelerated compositing or 3D, you
 may need to use the following software:
@@ -188,9 +168,7 @@ may need to use the following software:
 - http://os4depot.net/index.php?function=showfile&file=graphics/misc/patchcompositetags.lha
 - http://os4depot.net/index.php?function=showfile&file=library/graphics/wazp3d.lha
 
-================================================================================
-Tips
-================================================================================
+## Tips
 
 If you are already familiar with SDL 2, or porting SDL 2 code, it's worth
 checking the migration guide at:
@@ -200,9 +178,7 @@ https://wiki.libsdl.org/SDL3/README/migration
 Always check the return values of functions and in error case you can get more
 information using SDL_GetError() function!
 
-================================================================================
-Limitations
-================================================================================
+## Limitations
 
 Altivec support is disabled for compatibility reasons. It should be possible to
 enable in private builds.
@@ -213,8 +189,12 @@ is no Vulkan backend for AmigaOS either.
 Compositing renderer doesn't support triangle geometry API properly. Use
 "software" or "opengles2" driver if you need it.
 
-================================================================================
-Project page and bug tracker
-================================================================================
+## Project page and bug tracker
 
 https://github.com/AmigaPorts/SDL
+
+## AI policy
+
+Please don't send AI-generated patches to main branch which
+contains AmigaOS 4 code. They shall not be merged due to
+upstream policy.
