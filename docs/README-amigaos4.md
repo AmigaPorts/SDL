@@ -1,15 +1,13 @@
-================================================================================
-SDL 2 requirements
-================================================================================
+# AmigaOS 4
 
-AmigaOS 4.1 Final Edition
-MiniGL (optional)
-OpenGL ES 2.0 (optional)
-Mesa (optional)
+## SDL 2 requirements
 
-================================================================================
-Installation
-================================================================================
+    AmigaOS 4.1 Final Edition
+    MiniGL (optional)
+    OpenGL ES 2.0 (optional)
+    Mesa (optional)
+
+## Installation
 
 There is an installer script that can be used to install shared objects, prefs
 program and the SDK. Many current SDL2 applications are linked statically but
@@ -19,9 +17,7 @@ Installer script creates soft link from libSDL2.so to the latest libSDL2-2.x.so
 file. SDL2 version numbering changed after 2.0.22 release: next stable release
 had version 2.24.0.
 
-================================================================================
-Building SDL 2 library
-================================================================================
+## Building SDL 2 library
 
     # non-debug variant
     gmake -f Makefile.amigaos4
@@ -31,26 +27,20 @@ Building SDL 2 library
 
     At the moment configure script and CMake are not supported.
 
-================================================================================
-Using SDL 2 in your projects
-================================================================================
+## Using SDL 2 in your projects
 
     #include "SDL2/SDL.h"
     ...do magical SDL2 things...
 
     gcc helloworld.c -use-dynld -lSDL2
 
-================================================================================
-Setting REGAPP_Description
-================================================================================
+## Setting REGAPP_Description
 
 Set SDL_HINT_APP_NAME before SDL_Init():
 
     SDL_SetHint(SDL_HINT_APP_NAME, "Some description");
 
-================================================================================
-About SDL_Renderers
-================================================================================
+## About SDL_Renderers
 
 A renderer is a subsystem that can do 2D drawing. There are 4 renderers:
 software, OpenGL, OpenGL ES 2.0 and compositing.
@@ -80,43 +70,39 @@ It's possible to enable VSYNC with:
 There is a benchmark tool called sdl2benchmark which was written to test
 available renderers.
 
-================================================================================
-About ENV variables
-================================================================================
+## About ENV variables
 
 Advanced users may use ENV variables to control some things in SDL2.
 Some variables supported by the SDL_Renderer subsystem:
 
 Batch drawing:
 
-setenv SDL_RENDER_BATCHING 1 # Enable
-setenv SDL_RENDER_BATCHING 0 # Disable
+    setenv SDL_RENDER_BATCHING 1 # Enable
+    setenv SDL_RENDER_BATCHING 0 # Disable
 
 Driver selection:
 
-setenv SDL_RENDER_DRIVER "software"
-setenv SDL_RENDER_DRIVER "compositing"
-setenv SDL_RENDER_DRIVER "opengl"
-setenv SDL_RENDER_DRIVER "opengles2"
+    setenv SDL_RENDER_DRIVER "software"
+    setenv SDL_RENDER_DRIVER "compositing"
+    setenv SDL_RENDER_DRIVER "opengl"
+    setenv SDL_RENDER_DRIVER "opengles2"
 
 VSYNC:
 
-setenv SDL_RENDER_VSYNC 1 # Enable
-setenv SDL_RENDER_VSYNC 0 # Disable
+    setenv SDL_RENDER_VSYNC 1 # Enable
+    setenv SDL_RENDER_VSYNC 0 # Disable
 
 It must be noted that these variables apply only to those applications that
 actually use the SDL_Renderer subsystem, and not 3D games.
 
 Screensaver control:
 
-setenv SDL_VIDEO_ALLOW_SCREENSAVER 1 # Enable
-setenv SDL_VIDEO_ALLOW_SCREENSAVER 0 # Disable
+    setenv SDL_VIDEO_ALLOW_SCREENSAVER 1 # Enable
+    setenv SDL_VIDEO_ALLOW_SCREENSAVER 0 # Disable
 
 Please check also SDL2 preferences program.
 
-================================================================================
-About OpenGL
-================================================================================
+## About OpenGL
 
 If you want to draw accelerated 3D graphics or use explicitly OpenGL functions,
 you have to create an OpenGL context, instead of an SDL_Renderer.
@@ -142,9 +128,7 @@ headers in separate directories and use preprocessor to include correct ones.
 
 Alternatively you can disable unwanted OpenGL libraries from build config.
 
-================================================================================
-About Joysticks
-================================================================================
+## Joysticks and gamepads
 
 AmigaInput-compatible joysticks can be used with SDL2. In addition to legacy
 joystick API, SDL supports new game controller API which uses a predefined
@@ -175,9 +159,7 @@ Joysticks can be tested using testjoystick tool. New game controller mappings
 can be generated using controllermap tool. New mappings can be then added to
 the game controller database.
 
-================================================================================
-WinUAE / QEMU
-================================================================================
+## WinUAE / QEMU
 
 Because emulators doesn't support hardware-accelerated compositing or 3D, you
 may need to use the following software:
@@ -185,9 +167,7 @@ may need to use the following software:
 - http://os4depot.net/index.php?function=showfile&file=graphics/misc/patchcompositetags.lha
 - http://os4depot.net/index.php?function=showfile&file=library/graphics/wazp3d.lha
 
-================================================================================
-Tips
-================================================================================
+## Tips
 
 If you are already familiar with SDL 1.2, or porting SDL 1.2 code, it's worth
 checking the migration guide at:
@@ -197,9 +177,7 @@ https://wiki.libsdl.org/SDL2/MigrationGuide
 Always check the return values of functions and in error case you can get more
 information using SDL_GetError() function!
 
-================================================================================
-Limitations
-================================================================================
+## Limitations
 
 Altivec support is disabled for compatibility reasons. It should be possible to
 enable in private builds.
@@ -210,8 +188,6 @@ AmigaOS either.
 Compositing renderer doesn't support color modulation for triangle geometry. Use
 "software" or "opengles2" driver if you need it.
 
-================================================================================
-Project page and bug tracker
-================================================================================
+## Project page and bug tracker
 
 https://github.com/AmigaPorts/SDL
