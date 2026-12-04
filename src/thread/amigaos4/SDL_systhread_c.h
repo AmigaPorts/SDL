@@ -24,11 +24,11 @@
 
 #include "../../timer/amigaos4/SDL_os4timer_c.h"
 
-typedef struct Task* SYS_ThreadHandle;
+typedef struct Task *SYS_ThreadHandle;
 
 void OS4_InitThreadSubSystem(void);
 void OS4_QuitThreadSubSystem(void);
 
-OS4_TimerInstance* OS4_ThreadGetTimer(void);
+OS4_TimerInstance *OS4_ThreadGetTimer(void);
 
 #endif

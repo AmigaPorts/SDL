@@ -22,8 +22,8 @@
 #include "SDL_internal.h"
 
 #define TO_STR2(x) #x
-#define TO_STR(x) TO_STR2(x)
+#define TO_STR(x)  TO_STR2(x)
 
 #ifdef __AMIGADATE__
-static const char* const version __attribute__ ((used)) = "\0$VER: libSDL3.so " TO_STR(SDL_MINOR_VERSION) "." TO_STR(SDL_MICRO_VERSION) " (" __AMIGADATE__ ")\0";
+static const char *const version __attribute__((used)) = "\0$VER: libSDL3.so " TO_STR(SDL_MINOR_VERSION) "." TO_STR(SDL_MICRO_VERSION) " (" __AMIGADATE__ ")\0";
 #endif

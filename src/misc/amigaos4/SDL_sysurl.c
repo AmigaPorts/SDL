@@ -27,8 +27,7 @@
 
 #include <proto/dos.h>
 
-bool
-SDL_SYS_OpenURL(const char *url)
+bool SDL_SYS_OpenURL(const char *url)
 {
     if (!IDOS) {
         dprintf("IDOS nullptr\n");

@@ -29,18 +29,18 @@
 
 struct SDL_PrivateAudioData
 {
-    struct MsgPort       *ahiReplyPort;
-    struct AHIRequest    *ahiRequest[2];
-    uint32                ahiType;
-    int                   currentBuffer; // buffer number to fill
-    struct AHIRequest    *link;          // point to previous I/O request sent (both recording and playing)
+    struct MsgPort *ahiReplyPort;
+    struct AHIRequest *ahiRequest[2];
+    uint32 ahiType;
+    int currentBuffer;       // buffer number to fill
+    struct AHIRequest *link; // point to previous I/O request sent (both recording and playing)
 
-    Uint32                lastCaptureTicks;
-    Uint32                audioBufferSize;
-    Uint8                *audioBuffer[2];
+    Uint32 lastCaptureTicks;
+    Uint32 audioBufferSize;
+    Uint8 *audioBuffer[2];
 
-    bool                  deviceOpen;
-    BYTE                  device;
+    bool deviceOpen;
+    BYTE device;
 };
 
 typedef struct SDL_PrivateAudioData OS4AudioData;

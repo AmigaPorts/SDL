@@ -34,46 +34,44 @@ static bool
 OS4_IsBlendModeSupported(SDL_BlendMode mode)
 {
     switch (mode) {
-        case SDL_BLENDMODE_NONE:
-        case SDL_BLENDMODE_BLEND:
-        case SDL_BLENDMODE_ADD:
-            //dprintf("Texture blend mode: %d\n", mode);
-            return true;
-        default:
-            dprintf("Not supported blend mode %d\n", mode);
-            return false;
+    case SDL_BLENDMODE_NONE:
+    case SDL_BLENDMODE_BLEND:
+    case SDL_BLENDMODE_ADD:
+        // dprintf("Texture blend mode: %d\n", mode);
+        return true;
+    default:
+        dprintf("Not supported blend mode %d\n", mode);
+        return false;
     }
 }
 
-bool
-OS4_CreateTexture(SDL_Renderer * renderer, SDL_Texture * texture, SDL_PropertiesID create_props)
+bool OS4_CreateTexture(SDL_Renderer *renderer, SDL_Texture *texture, SDL_PropertiesID create_props)
 {
     int bpp = 0;
     OS4_TextureData *texturedata;
     PIX_FMT format = PIXF_NONE;
-    const char* reason = NULL;
+    const char *reason = NULL;
 
     switch (texture->format) {
-        case SDL_PIXELFORMAT_ARGB8888:
-            format = PIXF_A8R8G8B8;
-            reason = "texture";
-            bpp = 32;
-            break;
-        case SDL_PIXELFORMAT_IYUV:
-        case SDL_PIXELFORMAT_YV12:
-            format = PIXF_YUV420P;
-            reason = "YUV420P texture";
-            bpp = 12;
-            break;
-        default:
-            return SDL_SetError("Not supported texture format");
+    case SDL_PIXELFORMAT_ARGB8888:
+        format = PIXF_A8R8G8B8;
+        reason = "texture";
+        bpp = 32;
+        break;
+    case SDL_PIXELFORMAT_IYUV:
+    case SDL_PIXELFORMAT_YV12:
+        format = PIXF_YUV420P;
+        reason = "YUV420P texture";
+        bpp = 12;
+        break;
+    default:
+        return SDL_SetError("Not supported texture format");
     }
 
-    //dprintf("Allocation VRAM bitmap %d*%d*%d for texture\n", texture->w, texture->h, bpp);
+    // dprintf("Allocation VRAM bitmap %d*%d*%d for texture\n", texture->w, texture->h, bpp);
 
     texturedata = SDL_calloc(1, sizeof(*texturedata));
-    if (!texturedata)
-    {
+    if (!texturedata) {
         dprintf("Failed to allocate driver data\n");
         return SDL_OutOfMemory();
     }
@@ -86,7 +84,7 @@ OS4_CreateTexture(SDL_Renderer * renderer, SDL_Texture * texture, SDL_Properties
     }
 
     /* Check texture parameters just for debug */
-    //OS4_IsColorModEnabled(texture);
+    // OS4_IsColorModEnabled(texture);
     OS4_IsBlendModeSupported(texture->blendMode);
 
     texture->internal = texturedata;
@@ -95,11 +93,11 @@ OS4_CreateTexture(SDL_Renderer * renderer, SDL_Texture * texture, SDL_Properties
 }
 
 static bool
-OS4_ModulateRGB(SDL_Texture * texture, Uint8 * src, int pitch)
+OS4_ModulateRGB(SDL_Texture *texture, Uint8 *src, int pitch)
 {
     bool result = false;
 
-    OS4_TextureData *texturedata = (OS4_TextureData *) texture->internal;
+    OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
     if (texturedata->finalbitmap) {
         APTR baseaddress;
@@ -145,9 +143,9 @@ OS4_ModulateRGB(SDL_Texture * texture, Uint8 * src, int pitch)
 }
 
 static bool
-OS4_NeedRemodulation(SDL_Texture * texture)
+OS4_NeedRemodulation(SDL_Texture *texture)
 {
-    OS4_TextureData *texturedata = (OS4_TextureData *) texture->internal;
+    OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
     if (texture->color.r != texturedata->r ||
         texture->color.g != texturedata->g ||
@@ -160,13 +158,12 @@ OS4_NeedRemodulation(SDL_Texture * texture)
     return false;
 }
 
-bool
-OS4_SetTextureColorMod(SDL_Renderer * renderer, SDL_Texture * texture)
+bool OS4_SetTextureColorMod(SDL_Renderer *renderer, SDL_Texture *texture)
 {
     /* Modulate only when needed, it's CPU heavy */
     if (OS4_IsColorModEnabled(texture) && OS4_NeedRemodulation(texture)) {
-        OS4_RenderData *data = (OS4_RenderData *) renderer->internal;
-        OS4_TextureData *texturedata = (OS4_TextureData *) texture->internal;
+        OS4_RenderData *data = (OS4_RenderData *)renderer->internal;
+        OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
         if (!texturedata->rambuf) {
             struct BitMap *oldRastPortBM;
@@ -219,19 +216,18 @@ OS4_SetTextureColorMod(SDL_Renderer * renderer, SDL_Texture * texture)
     return true;
 }
 
-bool
-OS4_UpdateTexture(SDL_Renderer * renderer, SDL_Texture * texture,
-                 const SDL_Rect * rect, const void *pixels, int pitch)
+bool OS4_UpdateTexture(SDL_Renderer *renderer, SDL_Texture *texture,
+                       const SDL_Rect *rect, const void *pixels, int pitch)
 {
-    OS4_TextureData *texturedata = (OS4_TextureData *) texture->internal;
+    OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
 #ifdef SDL_HAVE_YUV
     if (texture->format == SDL_PIXELFORMAT_IYUV || texture->format == SDL_PIXELFORMAT_YV12) {
-        const Uint8* yPlane = pixels;
-        const Uint8* secondPlane = yPlane + rect->h * pitch;
-        const Uint8* thirdPlane = secondPlane + ((rect->h + 1) / 2) * ((pitch + 1) / 2);
-        const Uint8* uPlane;
-        const Uint8* vPlane;
+        const Uint8 *yPlane = pixels;
+        const Uint8 *secondPlane = yPlane + rect->h * pitch;
+        const Uint8 *thirdPlane = secondPlane + ((rect->h + 1) / 2) * ((pitch + 1) / 2);
+        const Uint8 *uPlane;
+        const Uint8 *vPlane;
         const int yPitch = pitch;
         const int uvPitch = (pitch + 1) / 2;
 
@@ -283,7 +279,8 @@ OS4_UpdateTexture(SDL_Renderer * renderer, SDL_Texture * texture,
 }
 
 #ifdef SDL_HAVE_YUV
-struct YUVInfo {
+struct YUVInfo
+{
     Uint8 *yPtr;
     Uint8 *uPtr;
     Uint8 *vPtr;
@@ -292,14 +289,13 @@ struct YUVInfo {
     int vPitch;
 };
 
-bool
-OS4_UpdateTextureYUV(SDL_Renderer *renderer, SDL_Texture *texture,
-                            const SDL_Rect *rect,
-                            const Uint8 *Yplane, int Ypitch,
-                            const Uint8 *Uplane, int Upitch,
-                            const Uint8 *Vplane, int Vpitch)
+bool OS4_UpdateTextureYUV(SDL_Renderer *renderer, SDL_Texture *texture,
+                          const SDL_Rect *rect,
+                          const Uint8 *Yplane, int Ypitch,
+                          const Uint8 *Uplane, int Upitch,
+                          const Uint8 *Vplane, int Vpitch)
 {
-    OS4_TextureData *texturedata = (OS4_TextureData *) texture->internal;
+    OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
     if (texture->format != SDL_PIXELFORMAT_IYUV && texture->format != SDL_PIXELFORMAT_YV12) {
         dprintf("Unsupported pixel format %d\n", texture->format);
@@ -317,9 +313,9 @@ OS4_UpdateTextureYUV(SDL_Renderer *renderer, SDL_Texture *texture,
         struct YUVInfo src;
         struct YUVInfo dst;
 
-        src.yPtr = (Uint8*)Yplane;
-        src.uPtr = (Uint8*)Uplane;
-        src.vPtr = (Uint8*)Vplane;
+        src.yPtr = (Uint8 *)Yplane;
+        src.uPtr = (Uint8 *)Uplane;
+        src.vPtr = (Uint8 *)Vplane;
         src.yPitch = Ypitch;
         src.uPitch = Upitch;
         src.vPitch = Vpitch;
@@ -331,8 +327,8 @@ OS4_UpdateTextureYUV(SDL_Renderer *renderer, SDL_Texture *texture,
         dst.uPitch = info.UBytesPerRow;
         dst.vPitch = info.VBytesPerRow;
 
-        //dprintf("YMemory %p, UMemory %p, VMemory %p, YBytesPerRow %u, UBytesPerRow %u, VBytesPerRow %u\n",
-        //        dst.yPtr, dst.uPtr, dst.vPtr, dst.yPitch, dst.uPitch, dst.vPitch);
+        // dprintf("YMemory %p, UMemory %p, VMemory %p, YBytesPerRow %u, UBytesPerRow %u, VBytesPerRow %u\n",
+        //         dst.yPtr, dst.uPtr, dst.vPtr, dst.yPitch, dst.uPitch, dst.vPitch);
 
         dst.yPtr += rect->x + rect->y * dst.yPitch;
 
@@ -369,16 +365,15 @@ OS4_UpdateTextureYUV(SDL_Renderer *renderer, SDL_Texture *texture,
 }
 #endif
 
-bool
-OS4_LockTexture(SDL_Renderer * renderer, SDL_Texture * texture,
-               const SDL_Rect * rect, void **pixels, int *pitch)
+bool OS4_LockTexture(SDL_Renderer *renderer, SDL_Texture *texture,
+                     const SDL_Rect *rect, void **pixels, int *pitch)
 {
-    OS4_TextureData *texturedata = (OS4_TextureData *) texture->internal;
+    OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
     APTR baseaddress;
     uint32 bytesperrow;
 
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (texture->format != SDL_PIXELFORMAT_ARGB8888) {
         // TODO: support YUV?
@@ -394,8 +389,8 @@ OS4_LockTexture(SDL_Renderer * renderer, SDL_Texture * texture,
 
     if (texturedata->lock) {
         *pixels =
-             (void *) ((Uint8 *) baseaddress + rect->y * bytesperrow +
-                  rect->x * 4);
+            (void *)((Uint8 *)baseaddress + rect->y * bytesperrow +
+                     rect->x * 4);
 
         *pitch = bytesperrow;
 
@@ -406,12 +401,11 @@ OS4_LockTexture(SDL_Renderer * renderer, SDL_Texture * texture,
     return SDL_SetError("Lock failed");
 }
 
-void
-OS4_UnlockTexture(SDL_Renderer * renderer, SDL_Texture * texture)
+void OS4_UnlockTexture(SDL_Renderer *renderer, SDL_Texture *texture)
 {
-    OS4_TextureData *texturedata = (OS4_TextureData *) texture->internal;
+    OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (texturedata->lock) {
         IGraphics->UnlockBitMap(texturedata->lock);
@@ -419,31 +413,29 @@ OS4_UnlockTexture(SDL_Renderer * renderer, SDL_Texture * texture)
     }
 }
 
-bool
-OS4_SetRenderTarget(SDL_Renderer * renderer, SDL_Texture * texture)
+bool OS4_SetRenderTarget(SDL_Renderer *renderer, SDL_Texture *texture)
 {
-    OS4_RenderData *data = (OS4_RenderData *) renderer->internal;
+    OS4_RenderData *data = (OS4_RenderData *)renderer->internal;
 
     if (texture) {
-        OS4_TextureData *texturedata = (OS4_TextureData *) texture->internal;
+        OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
         data->target = texturedata->bitmap;
 
-        //dprintf("Render target texture %p (bitmap %p)\n", texture, data->target);
+        // dprintf("Render target texture %p (bitmap %p)\n", texture, data->target);
     } else {
         data->target = data->bitmap;
-        //dprintf("Render target window\n");
+        // dprintf("Render target window\n");
     }
     return true;
 }
 
-void
-OS4_DestroyTexture(SDL_Renderer * renderer, SDL_Texture * texture)
+void OS4_DestroyTexture(SDL_Renderer *renderer, SDL_Texture *texture)
 {
-    OS4_TextureData *texturedata = (OS4_TextureData *) texture->internal;
+    OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
     if (texturedata) {
         if (texturedata->bitmap) {
-            //dprintf("Freeing texture bitmap %p\n", texturedata->bitmap);
+            // dprintf("Freeing texture bitmap %p\n", texturedata->bitmap);
 
             IGraphics->FreeBitMap(texturedata->bitmap);
             texturedata->bitmap = NULL;

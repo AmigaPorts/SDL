@@ -36,8 +36,7 @@ SDL_GetPerformanceFrequency(void)
     return OS4_TimerGetFrequency();
 }
 
-void
-SDL_SYS_DelayNS(Uint64 ns)
+void SDL_SYS_DelayNS(Uint64 ns)
 {
     OS4_TimerDelayNS(ns);
 }

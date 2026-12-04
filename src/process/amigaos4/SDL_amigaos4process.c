@@ -29,7 +29,8 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 
-struct SDL_ProcessData {
+struct SDL_ProcessData
+{
     uint32 pid;
     int32 exitCode;
 };
@@ -42,9 +43,9 @@ static void OS4_CleanupStream(void *userdata, void *value)
     SDL_ClearProperty(process->props, property);
 }
 
-static bool OS4_SetupStream(SDL_Process *process, BPTR bptr, const char* name, const char *mode, const char *property)
+static bool OS4_SetupStream(SDL_Process *process, BPTR bptr, const char *name, const char *mode, const char *property)
 {
-    dprintf("Setting %p (%s) to non-blocking mode\n", (void*)bptr, name);
+    dprintf("Setting %p (%s) to non-blocking mode\n", (void *)bptr, name);
     const int32 oldBlockingMode = IDOS->SetBlockingMode(bptr, SBM_NON_BLOCKING);
 
     if (oldBlockingMode <= 0) {
@@ -79,14 +80,13 @@ static bool OS4_GetStreamBPTR(SDL_PropertiesID props, const char *property, BPTR
     return true;
 }
 
-
-static char* OS4_MakeCommandLine(char* const *args)
+static char *OS4_MakeCommandLine(char *const *args)
 {
     uint32 index = 0;
 
     size_t len = 0;
 
-    while(args[index]) {
+    while (args[index]) {
         len += SDL_strlen(args[index]) + 1;
         index++;
     }
@@ -115,13 +115,13 @@ static char* OS4_MakeCommandLine(char* const *args)
     return command;
 }
 
-static char** OS4_MakeEnvVariables(char **envp)
+static char **OS4_MakeEnvVariables(char **envp)
 {
     // Convert from "variable=value" to "variable", "value" form
 
     uint32 index = 0;
     while (envp[index]) {
-        char* p = envp[index++];
+        char *p = envp[index++];
 
         while (*p) {
             if (*p == '=') {
@@ -134,14 +134,14 @@ static char** OS4_MakeEnvVariables(char **envp)
 
     dprintf("%lu variables found\n", index);
 
-    char** result = SDL_calloc(sizeof(char*) * (2 * index + 1), 1);
+    char **result = SDL_calloc(sizeof(char *) * (2 * index + 1), 1);
 
     if (result) {
         index = 0;
-        while(envp[index]) {
+        while (envp[index]) {
             result[2 * index] = SDL_strdup(envp[index]);
             result[2 * index + 1] = SDL_strdup(envp[index] + SDL_strlen(envp[index]) + 1);
-            //dprintf("'%s': '%s'\n", result[2 * index], result[2 * index +1]);
+            // dprintf("'%s': '%s'\n", result[2 * index], result[2 * index +1]);
             index++;
         }
     } else {
@@ -153,7 +153,7 @@ static char** OS4_MakeEnvVariables(char **envp)
     return result;
 }
 
-static void OS4_FreeEnvVariables(char** variables)
+static void OS4_FreeEnvVariables(char **variables)
 {
     int index = 0;
     while (variables[index]) {
@@ -176,7 +176,7 @@ static void OS4_FinalCode(int32 returnCode, int32 finalData, struct ExecBase *sy
     data->exitCode = returnCode;
 }
 
-#define READ_END 0
+#define READ_END  0
 #define WRITE_END 1
 
 static BPTR OS4_OpenNil()
@@ -218,7 +218,7 @@ static bool OS4_CreatePipe(BPTR *pipe, const char *reason)
         return SDL_SetError("Failed to open %s pipe\n", reason);
     }
 
-	struct ExamineData *data = IDOS->ExamineObjectTags(EX_FileHandleInput, pipe[WRITE_END], TAG_DONE);
+    struct ExamineData *data = IDOS->ExamineObjectTags(EX_FileHandleInput, pipe[WRITE_END], TAG_DONE);
 
     if (data) {
         char name[256];
@@ -253,7 +253,7 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
         return SDL_SetError("IDOS nullptr");
     }
 
-    char * const *args = SDL_GetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, NULL);
+    char *const *args = SDL_GetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, NULL);
 
     SDL_ProcessIO stdin_option = (SDL_ProcessIO)SDL_GetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_NULL);
     SDL_ProcessIO stdout_option = (SDL_ProcessIO)SDL_GetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_INHERITED);
@@ -425,7 +425,7 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
         }
     }
 
-    if (inputHandle == ZERO)  {
+    if (inputHandle == ZERO) {
         dprintf("input handle ZERO\n");
     }
 
@@ -440,18 +440,18 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
     dprintf("Process is%s background\n", process->background ? "" : " not");
 
     const int32 error = IDOS->SystemTags(command,
-                                   SYS_Asynch, TRUE,
-                                   SYS_Input, inputHandle,
-                                   SYS_Output, outputHandle,
-                                   SYS_Error, errorHandle,
-                                   NP_Child, TRUE,
-                                   NP_CloseInput, inputHandle != ZERO,
-                                   NP_CloseOutput, outputHandle != ZERO,
-                                   NP_CloseError, errorHandle != ZERO,
-                                   NP_FinalData, data,
-                                   NP_FinalCode, OS4_FinalCode,
-                                   NP_LocalVars, variables,
-                                   TAG_DONE);
+                                         SYS_Asynch, TRUE,
+                                         SYS_Input, inputHandle,
+                                         SYS_Output, outputHandle,
+                                         SYS_Error, errorHandle,
+                                         NP_Child, TRUE,
+                                         NP_CloseInput, inputHandle != ZERO,
+                                         NP_CloseOutput, outputHandle != ZERO,
+                                         NP_CloseError, errorHandle != ZERO,
+                                         NP_FinalData, data,
+                                         NP_FinalCode, OS4_FinalCode,
+                                         NP_LocalVars, variables,
+                                         TAG_DONE);
 
     const int32 ioErr = IDOS->IoErr();
 
@@ -518,7 +518,7 @@ static int32 OS4_ProcessHook(struct Hook *hook, uint32 pid, struct Process *proc
 {
     if (pid == process->pr_ProcessID) {
         dprintf("Send SIGBREAKF_C to PID %lu (%p)\n", pid, process);
-        IExec->Signal((struct Task*)process, SIGBREAKF_CTRL_C);
+        IExec->Signal((struct Task *)process, SIGBREAKF_CTRL_C);
         return TRUE;
     }
 
@@ -564,7 +564,7 @@ bool SDL_SYS_WaitProcess(SDL_Process *process, bool block, int *exitcode)
             dprintf("Found, exitCode %ld\n", process->internal->exitCode);
         } else {
             dprintf("Failed, error %ld\n", IDOS->IoErr());
-            //return SDL_SetError("Failed to wait process");
+            // return SDL_SetError("Failed to wait process");
         }
         *exitcode = process->internal->exitCode;
     } else {
@@ -605,4 +605,3 @@ void SDL_SYS_DestroyProcess(SDL_Process *process)
 }
 
 #endif // SDL_PROCESS_AMIGAOS4
-

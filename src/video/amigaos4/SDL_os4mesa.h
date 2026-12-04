@@ -26,11 +26,11 @@
 extern bool OS4_Mesa_LoadLibrary(SDL_VideoDevice *_this, const char *path);
 extern SDL_FunctionPointer OS4_Mesa_GetProcAddress(SDL_VideoDevice *_this, const char *proc);
 extern void OS4_Mesa_UnloadLibrary(SDL_VideoDevice *_this);
-extern SDL_GLContext OS4_Mesa_CreateContext(SDL_VideoDevice *_this, SDL_Window * window);
-extern bool OS4_Mesa_MakeCurrent(SDL_VideoDevice *_this, SDL_Window * window, SDL_GLContext context);
-extern bool OS4_Mesa_SwapWindow(SDL_VideoDevice *_this, SDL_Window * window);
+extern SDL_GLContext OS4_Mesa_CreateContext(SDL_VideoDevice *_this, SDL_Window *window);
+extern bool OS4_Mesa_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GLContext context);
+extern bool OS4_Mesa_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window);
 extern bool OS4_Mesa_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context);
 
-extern void OS4_Mesa_UpdateWindowPointer(SDL_VideoDevice *_this, SDL_Window * window);
+extern void OS4_Mesa_UpdateWindowPointer(SDL_VideoDevice *_this, SDL_Window *window);
 
 #endif /* SDL_os4mesa_h_ */

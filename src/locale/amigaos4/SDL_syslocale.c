@@ -21,13 +21,12 @@
 
 #include "SDL_internal.h"
 #include "../SDL_syslocale.h"
-//#include "../../main/amigaos4/SDL_os4debug.h"
+// #include "../../main/amigaos4/SDL_os4debug.h"
 
-//#include <proto/exec.h>
-//#include <proto/locale.h>
+// #include <proto/exec.h>
+// #include <proto/locale.h>
 
-bool
-SDL_SYS_GetPreferredLocales(char *buf, size_t buflen)
+bool SDL_SYS_GetPreferredLocales(char *buf, size_t buflen)
 {
     snprintf(buf, buflen, "en_GB, en");
 

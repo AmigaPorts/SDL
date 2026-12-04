@@ -26,9 +26,9 @@
 #include <stdio.h>
 #include <stdarg.h>
 
-extern struct Interface* INewlib;
+extern struct Interface *INewlib;
 
-void OS4_DebugPrintF(const char* const fmt, ...)
+void OS4_DebugPrintF(const char *const fmt, ...)
 {
     if (!INewlib) {
         IExec->DebugPrintF("INewlib nullptr\n");
@@ -50,5 +50,3 @@ void OS4_DebugPrintF(const char* const fmt, ...)
 
     va_end(ap);
 }
-
-

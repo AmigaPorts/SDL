@@ -25,10 +25,10 @@
 
 #include "../SDL_sysrender.h"
 
-extern int OS4_RenderDrawPoints(SDL_Renderer * renderer,
-    const SDL_Point * points, int count, SDL_BlendMode mode, Uint8 a, Uint8 r, Uint8 g, Uint8 b);
+extern int OS4_RenderDrawPoints(SDL_Renderer *renderer,
+                                const SDL_Point *points, int count, SDL_BlendMode mode, Uint8 a, Uint8 r, Uint8 g, Uint8 b);
 
-extern int OS4_RenderDrawLines(SDL_Renderer * renderer,
-    const SDL_Point * points, int count, SDL_BlendMode mode, Uint8 a, Uint8 r, Uint8 g, Uint8 b);
+extern int OS4_RenderDrawLines(SDL_Renderer *renderer,
+                               const SDL_Point *points, int count, SDL_BlendMode mode, Uint8 a, Uint8 r, Uint8 g, Uint8 b);
 
 #endif

@@ -33,7 +33,8 @@
 
 #include "../../main/amigaos4/SDL_os4debug.h"
 
-typedef struct SDL_SharedObject {
+typedef struct SDL_SharedObject
+{
     Elf32_Handle elf_handle;
     APTR shared_object;
 } SDL_SharedObject;
@@ -113,8 +114,7 @@ SDL_LoadFunction(SDL_SharedObject *handle, const char *name)
     return symbol;
 }
 
-void
-SDL_UnloadObject(SDL_SharedObject *handle)
+void SDL_UnloadObject(SDL_SharedObject *handle)
 {
     if (!IElf) {
         dprintf("IElf nullptr\n");
@@ -125,15 +125,15 @@ SDL_UnloadObject(SDL_SharedObject *handle)
 #ifdef DEBUG
         Elf32_Error result =
 #endif
-        IElf->DLClose(handle->elf_handle, handle->shared_object);
+            IElf->DLClose(handle->elf_handle, handle->shared_object);
 
-        dprintf("DLClose %s\n", (result == ELF32_NO_ERROR) ? "OK" : "failed" );
+        dprintf("DLClose %s\n", (result == ELF32_NO_ERROR) ? "OK" : "failed");
 
-/* BUG: testloadso crashes on Final Edition...removed this block for now, until a solution is found.
-        IElf->CloseElfTags(
-            oh->elf_handle,
-            TAG_DONE);
-*/
+        /* BUG: testloadso crashes on Final Edition...removed this block for now, until a solution is found.
+                IElf->CloseElfTags(
+                    oh->elf_handle,
+                    TAG_DONE);
+        */
         SDL_free(handle);
     }
 }

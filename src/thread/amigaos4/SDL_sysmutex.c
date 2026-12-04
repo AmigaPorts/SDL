@@ -38,7 +38,7 @@ struct SDL_Mutex
 SDL_Mutex *
 SDL_CreateMutex(void)
 {
-    SDL_Mutex* mutex = (SDL_Mutex *) SDL_malloc(sizeof(*mutex));
+    SDL_Mutex *mutex = (SDL_Mutex *)SDL_malloc(sizeof(*mutex));
 
     if (!mutex) {
         SDL_OutOfMemory();
@@ -46,8 +46,8 @@ SDL_CreateMutex(void)
     }
 
     mutex->mtx = IExec->AllocSysObjectTags(ASOT_MUTEX,
-        ASOMUTEX_Recursive, TRUE,
-        TAG_DONE);
+                                           ASOMUTEX_Recursive, TRUE,
+                                           TAG_DONE);
 
     if (!mutex->mtx) {
         dprintf("Failed to allocate mutex\n");
@@ -61,8 +61,7 @@ SDL_CreateMutex(void)
     return mutex;
 }
 
-void
-SDL_DestroyMutex(SDL_Mutex * mutex)
+void SDL_DestroyMutex(SDL_Mutex *mutex)
 {
     if (!mutex) {
         dprintf("Mutex is NULL\n");
@@ -75,10 +74,9 @@ SDL_DestroyMutex(SDL_Mutex * mutex)
     SDL_free(mutex);
 }
 
-void
-SDL_LockMutex(SDL_Mutex * mutex)
+void SDL_LockMutex(SDL_Mutex *mutex)
 {
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (!mutex) {
         dprintf("Mutex is NULL\n");
@@ -87,19 +85,17 @@ SDL_LockMutex(SDL_Mutex * mutex)
 
     IExec->MutexObtain(mutex->mtx);
 
-    //dprintf("Locked mutex %p\n", mutex);
+    // dprintf("Locked mutex %p\n", mutex);
 }
 
-bool
-SDL_TryLockMutex(SDL_Mutex * mutex)
+bool SDL_TryLockMutex(SDL_Mutex *mutex)
 {
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (!mutex) {
         dprintf("Mutex is NULL\n");
         return true;
     }
-
 
     if (!IExec->MutexAttempt(mutex->mtx)) {
         return false;
@@ -108,10 +104,9 @@ SDL_TryLockMutex(SDL_Mutex * mutex)
     return true;
 }
 
-void
-SDL_UnlockMutex(SDL_Mutex * mutex)
+void SDL_UnlockMutex(SDL_Mutex *mutex)
 {
-    //dprintf("Unlocking mutex %p\n", mutex);
+    // dprintf("Unlocking mutex %p\n", mutex);
 
     if (!mutex) {
         dprintf("Mutex is NULL\n");

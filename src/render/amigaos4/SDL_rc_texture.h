@@ -34,31 +34,31 @@ typedef struct
     Uint8 *rambuf; /* Work buffer for color modulation */
 } OS4_TextureData;
 
-extern bool OS4_CreateTexture(SDL_Renderer * renderer, SDL_Texture * texture, SDL_PropertiesID create_props);
+extern bool OS4_CreateTexture(SDL_Renderer *renderer, SDL_Texture *texture, SDL_PropertiesID create_props);
 
-extern bool OS4_SetTextureColorMod(SDL_Renderer * renderer,
-                                 SDL_Texture * texture);
+extern bool OS4_SetTextureColorMod(SDL_Renderer *renderer,
+                                   SDL_Texture *texture);
 
-extern bool OS4_UpdateTexture(SDL_Renderer * renderer, SDL_Texture * texture,
-                            const SDL_Rect * rect, const void *pixels,
-                            int pitch);
+extern bool OS4_UpdateTexture(SDL_Renderer *renderer, SDL_Texture *texture,
+                              const SDL_Rect *rect, const void *pixels,
+                              int pitch);
 
 #ifdef SDL_HAVE_YUV
 extern bool OS4_UpdateTextureYUV(SDL_Renderer *renderer, SDL_Texture *texture,
-                            const SDL_Rect *rect,
-                            const Uint8 *Yplane, int Ypitch,
-                            const Uint8 *Uplane, int Upitch,
-                            const Uint8 *Vplane, int Vpitch);
+                                 const SDL_Rect *rect,
+                                 const Uint8 *Yplane, int Ypitch,
+                                 const Uint8 *Uplane, int Upitch,
+                                 const Uint8 *Vplane, int Vpitch);
 #endif
 
-extern bool OS4_SetRenderTarget(SDL_Renderer * renderer, SDL_Texture * texture);
+extern bool OS4_SetRenderTarget(SDL_Renderer *renderer, SDL_Texture *texture);
 
-extern bool OS4_LockTexture(SDL_Renderer * renderer, SDL_Texture * texture,
-                          const SDL_Rect * rect, void **pixels, int *pitch);
+extern bool OS4_LockTexture(SDL_Renderer *renderer, SDL_Texture *texture,
+                            const SDL_Rect *rect, void **pixels, int *pitch);
 
-extern void OS4_UnlockTexture(SDL_Renderer * renderer, SDL_Texture * texture);
+extern void OS4_UnlockTexture(SDL_Renderer *renderer, SDL_Texture *texture);
 
-extern void OS4_DestroyTexture(SDL_Renderer * renderer, SDL_Texture * texture);
+extern void OS4_DestroyTexture(SDL_Renderer *renderer, SDL_Texture *texture);
 
 extern void OS4_SetTextureScaleMode(SDL_Renderer *renderer, SDL_Texture *texture, SDL_ScaleMode scaleMode);
 

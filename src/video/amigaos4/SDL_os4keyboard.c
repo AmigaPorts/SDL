@@ -37,13 +37,13 @@
 
 #include "../../main/amigaos4/SDL_os4debug.h"
 
-static ULONG* unicodeMappingTable;
+static ULONG *unicodeMappingTable;
 
 static SDL_Keycode
 OS4_MapRawKey(SDL_VideoDevice *_this, int code)
 {
     struct InputEvent ie;
-    char buffer[2] = {0, 0};
+    char buffer[2] = { 0, 0 };
 
     ie.ie_Class = IECLASS_RAWKEY;
     ie.ie_SubClass = 0;
@@ -69,7 +69,7 @@ OS4_TranslateUnicode(SDL_VideoDevice *_this, uint16 code, uint32 qualifier, APTR
 
     ie.ie_Class = IECLASS_RAWKEY;
     ie.ie_SubClass = 0;
-    ie.ie_Code  = code & ~(IECODE_UP_PREFIX);
+    ie.ie_Code = code & ~(IECODE_UP_PREFIX);
     ie.ie_Qualifier = qualifier;
     ie.ie_EventAddress = iaddress; /* Enables dead key support */
 
@@ -110,12 +110,11 @@ OS4_UpdateKeymap(SDL_VideoDevice *_this)
     SDL_SetKeymap(keymap, false);
 }
 
-bool
-OS4_SetClipboardText(SDL_VideoDevice *_this, const char *text)
+bool OS4_SetClipboardText(SDL_VideoDevice *_this, const char *text)
 {
     const LONG result = ITextClip->WriteClipVector(text, SDL_strlen(text));
 
-    //dprintf("Result %s\n", result ? "OK" : "NOK");
+    // dprintf("Result %s\n", result ? "OK" : "NOK");
 
     return result ? true : false;
 }
@@ -129,14 +128,14 @@ OS4_GetClipboardText(SDL_VideoDevice *_this)
 
     const LONG result = ITextClip->ReadClipVector(&from, &size);
 
-    //dprintf("Read '%s' (%d bytes) from clipboard\n", from, size);
+    // dprintf("Read '%s' (%d bytes) from clipboard\n", from, size);
 
     if (result) {
         if (size) {
             to = SDL_malloc(++size);
 
             if (to) {
-               SDL_strlcpy(to, from, size);
+                SDL_strlcpy(to, from, size);
             } else {
                 dprintf("Failed to allocate memory\n");
             }
@@ -150,8 +149,7 @@ OS4_GetClipboardText(SDL_VideoDevice *_this)
     return to;
 }
 
-bool
-OS4_HasClipboardText(SDL_VideoDevice *_this)
+bool OS4_HasClipboardText(SDL_VideoDevice *_this)
 {
     /* This is silly but is there a better way to check? */
     char *to = OS4_GetClipboardText(_this);
@@ -169,12 +167,11 @@ OS4_HasClipboardText(SDL_VideoDevice *_this)
     return false;
 }
 
-void
-OS4_InitKeyboard(SDL_VideoDevice *_this)
+void OS4_InitKeyboard(SDL_VideoDevice *_this)
 {
     OS4_UpdateKeymap(_this);
 
-    //SDL_SetScancodeName(SDL_SCANCODE_APPLICATION, "Menu");
+    // SDL_SetScancodeName(SDL_SCANCODE_APPLICATION, "Menu");
     SDL_SetScancodeName(SDL_SCANCODE_LGUI, "Left Amiga");
     SDL_SetScancodeName(SDL_SCANCODE_RGUI, "Right Amiga");
     SDL_SetScancodeName(SDL_SCANCODE_LCTRL, "Control");
@@ -200,8 +197,7 @@ OS4_InitKeyboard(SDL_VideoDevice *_this)
     }
 }
 
-void
-OS4_QuitKeyboard(SDL_VideoDevice *_this)
+void OS4_QuitKeyboard(SDL_VideoDevice *_this)
 {
 }
 

@@ -43,8 +43,7 @@ OS4_OGLES2_LogLibraryError()
     return SDL_SetError("No OpenGL ES 2 library available");
 }
 
-bool
-OS4_OGLES2_LoadLibrary(SDL_VideoDevice *_this, const char * path)
+bool OS4_OGLES2_LoadLibrary(SDL_VideoDevice *_this, const char *path)
 {
     dprintf("Called %d\n", _this->gl_config.driver_loaded);
 
@@ -58,7 +57,7 @@ OS4_OGLES2_LoadLibrary(SDL_VideoDevice *_this, const char * path)
     }
 
     if (!IOGLES2) {
-        IOGLES2 = (struct OGLES2IFace *) OS4_GetInterface(OGLES2base);
+        IOGLES2 = (struct OGLES2IFace *)OS4_GetInterface(OGLES2base);
     }
 
     if (!IOGLES2) {
@@ -71,7 +70,7 @@ OS4_OGLES2_LoadLibrary(SDL_VideoDevice *_this, const char * path)
 }
 
 SDL_FunctionPointer
-OS4_OGLES2_GetProcAddress(SDL_VideoDevice *_this, const char * proc)
+OS4_OGLES2_GetProcAddress(SDL_VideoDevice *_this, const char *proc)
 {
     void *func = NULL;
 
@@ -89,17 +88,16 @@ OS4_OGLES2_GetProcAddress(SDL_VideoDevice *_this, const char * proc)
     return func;
 }
 
-void
-OS4_OGLES2_UnloadLibrary(SDL_VideoDevice *_this)
+void OS4_OGLES2_UnloadLibrary(SDL_VideoDevice *_this)
 {
     dprintf("Called %d\n", _this->gl_config.driver_loaded);
 
-    OS4_DropInterface((void *) &IOGLES2);
+    OS4_DropInterface((void *)&IOGLES2);
     OS4_CloseLibrary(&OGLES2base);
 }
 
 SDL_GLContext
-OS4_OGLES2_CreateContext(SDL_VideoDevice *_this, SDL_Window * window)
+OS4_OGLES2_CreateContext(SDL_VideoDevice *_this, SDL_Window *window)
 {
     dprintf("Called\n");
 
@@ -126,7 +124,7 @@ OS4_OGLES2_CreateContext(SDL_VideoDevice *_this, SDL_Window * window)
     }
 
     dprintf("Depth buffer size %d, stencil buffer size %d\n",
-        _this->gl_config.depth_size, _this->gl_config.stencil_size);
+            _this->gl_config.depth_size, _this->gl_config.stencil_size);
 
     data->glContext = aglCreateContextTags2(
         &errCode,
@@ -138,22 +136,21 @@ OS4_OGLES2_CreateContext(SDL_VideoDevice *_this, SDL_Window * window)
 
     if (!data->glContext) {
         dprintf("Failed to create OpenGL ES 2 context for window '%s' (error code %lu)\n",
-            window->title, errCode);
+                window->title, errCode);
 
         SDL_SetError("Failed to create OpenGL ES 2 context");
         return NULL;
     }
 
     dprintf("OpenGL ES 2 context %p created for window '%s'\n",
-        data->glContext, window->title);
+            data->glContext, window->title);
 
     aglMakeCurrent(data->glContext);
     glViewport(0, 0, window->w, window->h);
     return (SDL_GLContext)data->glContext;
 }
 
-bool
-OS4_OGLES2_MakeCurrent(SDL_VideoDevice *_this, SDL_Window * window, SDL_GLContext context)
+bool OS4_OGLES2_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GLContext context)
 {
     if (!window || !context) {
         dprintf("Called (window %p, context %p)\n", window, context);
@@ -167,10 +164,9 @@ OS4_OGLES2_MakeCurrent(SDL_VideoDevice *_this, SDL_Window * window, SDL_GLContex
     return true;
 }
 
-bool
-OS4_OGLES2_SwapWindow(SDL_VideoDevice *_this, SDL_Window * window)
+bool OS4_OGLES2_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (!IOGLES2) {
         return OS4_OGLES2_LogLibraryError();
@@ -193,8 +189,7 @@ OS4_OGLES2_SwapWindow(SDL_VideoDevice *_this, SDL_Window * window)
     return true;
 }
 
-bool
-OS4_OGLES2_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
+bool OS4_OGLES2_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
 {
     dprintf("Called with context=%p\n", context);
 
@@ -231,8 +226,7 @@ OS4_OGLES2_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
     return true;
 }
 
-void
-OS4_OGLES2_UpdateWindowPointer(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_OGLES2_UpdateWindowPointer(SDL_VideoDevice *_this, SDL_Window *window)
 {
     if (!IOGLES2) {
         OS4_OGLES2_LogLibraryError();

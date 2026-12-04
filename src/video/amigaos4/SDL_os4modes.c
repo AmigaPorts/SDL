@@ -31,7 +31,7 @@
 #include "../../main/amigaos4/SDL_os4debug.h"
 
 static bool
-OS4_GetDisplayMode(ULONG id, SDL_DisplayMode * mode)
+OS4_GetDisplayMode(ULONG id, SDL_DisplayMode *mode)
 {
     SDL_DisplayModeData *data;
     APTR handle;
@@ -54,7 +54,7 @@ OS4_GetDisplayMode(ULONG id, SDL_DisplayMode * mode)
         return false;
     }
 
-    data = (SDL_DisplayModeData *) SDL_malloc(sizeof(*data));
+    data = (SDL_DisplayModeData *)SDL_malloc(sizeof(*data));
     if (!data) {
         return SDL_OutOfMemory();
     }
@@ -134,8 +134,7 @@ OS4_UnlockPubScreen(SDL_VideoDevice *_this)
     }
 }
 
-bool
-OS4_InitModes(SDL_VideoDevice *_this)
+bool OS4_InitModes(SDL_VideoDevice *_this)
 {
     SDL_VideoData *data = _this->internal;
     SDL_VideoDisplay display;
@@ -145,7 +144,7 @@ OS4_InitModes(SDL_VideoDevice *_this)
 
     dprintf("Called\n");
 
-    displaydata = (SDL_DisplayData *) SDL_calloc(sizeof(*displaydata), 1);
+    displaydata = (SDL_DisplayData *)SDL_calloc(sizeof(*displaydata), 1);
     if (!displaydata) {
         return SDL_OutOfMemory();
     }
@@ -175,8 +174,7 @@ OS4_InitModes(SDL_VideoDevice *_this)
     return true;
 }
 
-bool
-OS4_GetDisplayBounds(SDL_VideoDevice *_this, SDL_VideoDisplay * display, SDL_Rect * rect)
+bool OS4_GetDisplayBounds(SDL_VideoDevice *_this, SDL_VideoDisplay *display, SDL_Rect *rect)
 {
     SDL_DisplayModeData *data = display->current_mode->internal;
 
@@ -190,8 +188,7 @@ OS4_GetDisplayBounds(SDL_VideoDevice *_this, SDL_VideoDisplay * display, SDL_Rec
     return true;
 }
 
-bool
-OS4_GetDisplayModes(SDL_VideoDevice *_this, SDL_VideoDisplay * display)
+bool OS4_GetDisplayModes(SDL_VideoDevice *_this, SDL_VideoDisplay *display)
 {
     SDL_DisplayMode mode;
     ULONG id = INVALID_ID;
@@ -215,8 +212,7 @@ OS4_GetDisplayModes(SDL_VideoDevice *_this, SDL_VideoDisplay * display)
     return true;
 }
 
-void
-OS4_CloseScreen(SDL_VideoDevice *_this, struct Screen * screen, SDL_VideoDisplay *display)
+void OS4_CloseScreen(SDL_VideoDevice *_this, struct Screen *screen, SDL_VideoDisplay *display)
 {
     if (!screen) {
         dprintf("Screen NULL\n");
@@ -246,8 +242,7 @@ OS4_CloseScreen(SDL_VideoDevice *_this, struct Screen * screen, SDL_VideoDisplay
     }
 }
 
-bool
-OS4_SetDisplayMode(SDL_VideoDevice *_this, SDL_VideoDisplay * display, SDL_DisplayMode * mode)
+bool OS4_SetDisplayMode(SDL_VideoDevice *_this, SDL_VideoDisplay *display, SDL_DisplayMode *mode)
 {
     SDL_DisplayData *displaydata = display->internal;
     SDL_DisplayModeData *data = mode->internal;
@@ -255,40 +250,40 @@ OS4_SetDisplayMode(SDL_VideoDevice *_this, SDL_VideoDisplay * display, SDL_Displ
     const int bpp = SDL_BITSPERPIXEL(mode->format);
 
     displaydata->screen = IIntuition->OpenScreenTags(NULL,
-        SA_Width,       mode->w,
-        SA_Height,      mode->h,
-        SA_Depth,       bpp,
-        SA_DisplayID,   data->modeid,
-        SA_Quiet,       TRUE,
-        SA_Title,       SDL_GetExeName(),
-        SA_ShowTitle,   FALSE,
-        SA_ErrorCode,   &openError,
-        SA_LikeWorkbench, TRUE,
-        SA_Compositing, FALSE,
-        SA_Behind,      TRUE,
-        TAG_DONE);
+                                                     SA_Width, mode->w,
+                                                     SA_Height, mode->h,
+                                                     SA_Depth, bpp,
+                                                     SA_DisplayID, data->modeid,
+                                                     SA_Quiet, TRUE,
+                                                     SA_Title, SDL_GetExeName(),
+                                                     SA_ShowTitle, FALSE,
+                                                     SA_ErrorCode, &openError,
+                                                     SA_LikeWorkbench, TRUE,
+                                                     SA_Compositing, FALSE,
+                                                     SA_Behind, TRUE,
+                                                     TAG_DONE);
 
     dprintf("Opened screen id 0x%lX (%lu): %d*%d*%d (address %p)\n",
-        data->modeid, data->modeid, mode->w, mode->h, bpp, displaydata->screen);
+            data->modeid, data->modeid, mode->w, mode->h, bpp, displaydata->screen);
 
     if (!displaydata->screen) {
         switch (openError) {
-            case OSERR_NOMONITOR:
-                return SDL_SetError("Monitor for display mode not available");
-            case OSERR_NOCHIPS:
-                return SDL_SetError("Newer custom chips required");
-            case OSERR_NOMEM:
-            case OSERR_NOCHIPMEM:
-                return SDL_OutOfMemory();
-            case OSERR_PUBNOTUNIQUE:
-                return SDL_SetError("Public screen name not unique");
-            case OSERR_UNKNOWNMODE:
-            case OSERR_TOODEEP:
-                return SDL_SetError("Unknown display mode");
-            case OSERR_ATTACHFAIL:
-                return SDL_SetError("Attachment failed");
-            default:
-                return SDL_SetError("OpenScreen failed");
+        case OSERR_NOMONITOR:
+            return SDL_SetError("Monitor for display mode not available");
+        case OSERR_NOCHIPS:
+            return SDL_SetError("Newer custom chips required");
+        case OSERR_NOMEM:
+        case OSERR_NOCHIPMEM:
+            return SDL_OutOfMemory();
+        case OSERR_PUBNOTUNIQUE:
+            return SDL_SetError("Public screen name not unique");
+        case OSERR_UNKNOWNMODE:
+        case OSERR_TOODEEP:
+            return SDL_SetError("Unknown display mode");
+        case OSERR_ATTACHFAIL:
+            return SDL_SetError("Attachment failed");
+        default:
+            return SDL_SetError("OpenScreen failed");
         }
     }
 
@@ -299,8 +294,7 @@ OS4_SetDisplayMode(SDL_VideoDevice *_this, SDL_VideoDisplay * display, SDL_Displ
     return true;
 }
 
-void
-OS4_QuitModes(SDL_VideoDevice *_this)
+void OS4_QuitModes(SDL_VideoDevice *_this)
 {
     dprintf("Called\n");
 

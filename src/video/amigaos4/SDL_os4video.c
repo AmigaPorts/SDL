@@ -55,8 +55,8 @@
 static bool OS4_VideoInit(SDL_VideoDevice *_this);
 static void OS4_VideoQuit(SDL_VideoDevice *_this);
 
-bool (*OS4_ResizeGlContext)(SDL_VideoDevice *_this, SDL_Window * window) = NULL;
-void (*OS4_UpdateGlWindowPointer)(SDL_VideoDevice *_this, SDL_Window * window) = NULL;
+bool (*OS4_ResizeGlContext)(SDL_VideoDevice *_this, SDL_Window *window) = NULL;
+void (*OS4_UpdateGlWindowPointer)(SDL_VideoDevice *_this, SDL_Window *window) = NULL;
 
 static bool
 OS4_GL_SetSwapInterval(SDL_VideoDevice *_this, int interval)
@@ -64,21 +64,21 @@ OS4_GL_SetSwapInterval(SDL_VideoDevice *_this, int interval)
     SDL_VideoData *data = _this->internal;
 
     switch (interval) {
-        case 0:
-        case 1:
-            data->vsyncEnabled = interval ? TRUE : FALSE;
-            dprintf("VSYNC %d\n", interval);
-            return true;
-        default:
-            dprintf("Unsupported interval %d\n", interval);
-            return false;
+    case 0:
+    case 1:
+        data->vsyncEnabled = interval ? TRUE : FALSE;
+        dprintf("VSYNC %d\n", interval);
+        return true;
+    default:
+        dprintf("Unsupported interval %d\n", interval);
+        return false;
     }
 }
 
 static bool
-OS4_GL_GetSwapInterval(SDL_VideoDevice *_this, int* interval)
+OS4_GL_GetSwapInterval(SDL_VideoDevice *_this, int *interval)
 {
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     SDL_VideoData *data = _this->internal;
 
@@ -90,7 +90,7 @@ OS4_GL_GetSwapInterval(SDL_VideoDevice *_this, int* interval)
 static bool
 OS4_SuspendScreenSaver(SDL_VideoDevice *_this)
 {
-    SDL_VideoData *data = (SDL_VideoData *) _this->internal;
+    SDL_VideoData *data = (SDL_VideoData *)_this->internal;
 
     if (data->appId) {
         const BOOL state = (_this->suspend_screensaver == false);
@@ -112,15 +112,15 @@ OS4_SuspendScreenSaver(SDL_VideoDevice *_this)
 static void
 OS4_RegisterApplication(SDL_VideoDevice *_this)
 {
-    SDL_VideoData *data = (SDL_VideoData *) _this->internal;
+    SDL_VideoData *data = (SDL_VideoData *)_this->internal;
 
-    const char* description = OS4_GetString(MSG_APP_APPLICATION);
-    const char* hint = SDL_GetHint(SDL_HINT_APP_NAME);
+    const char *description = OS4_GetString(MSG_APP_APPLICATION);
+    const char *hint = SDL_GetHint(SDL_HINT_APP_NAME);
 
     if (hint) {
         description = hint;
     } else {
-        const char* name = SDL_GetStringProperty(SDL_GetGlobalProperties(), SDL_PROP_APP_METADATA_NAME_STRING, NULL);
+        const char *name = SDL_GetStringProperty(SDL_GetGlobalProperties(), SDL_PROP_APP_METADATA_NAME_STRING, NULL);
         if (name) {
             description = name;
         }
@@ -143,7 +143,7 @@ OS4_RegisterApplication(SDL_VideoDevice *_this)
 static void
 OS4_UnregisterApplication(SDL_VideoDevice *_this)
 {
-    SDL_VideoData *data = (SDL_VideoData *) _this->internal;
+    SDL_VideoData *data = (SDL_VideoData *)_this->internal;
 
     BOOL result = IApplication->UnregisterApplication(data->appId,
                                                       TAG_DONE);
@@ -158,7 +158,7 @@ OS4_UnregisterApplication(SDL_VideoDevice *_this)
 static bool
 OS4_AllocSystemResources(SDL_VideoDevice *_this)
 {
-    SDL_VideoData *data = (SDL_VideoData *) _this->internal;
+    SDL_VideoData *data = (SDL_VideoData *)_this->internal;
 
     dprintf("Called\n");
 
@@ -188,16 +188,15 @@ OS4_AllocSystemResources(SDL_VideoDevice *_this)
     }
 
     if (!(data->inputReq = IExec->AllocSysObjectTags(ASOT_IOREQUEST,
-                                             ASOIOR_Size,       sizeof(struct IOStdReq),
-                                             ASOIOR_ReplyPort,  data->inputPort,
-                                             TAG_DONE))) {
+                                                     ASOIOR_Size, sizeof(struct IOStdReq),
+                                                     ASOIOR_ReplyPort, data->inputPort,
+                                                     TAG_DONE))) {
 
         SDL_SetError("Couldn't allocate input request");
         return false;
     }
 
-    if (IExec->OpenDevice("input.device", 0, (struct IORequest *)data->inputReq, 0))
-    {
+    if (IExec->OpenDevice("input.device", 0, (struct IORequest *)data->inputReq, 0)) {
         SDL_SetError("Couldn't open input.device");
         return false;
     }
@@ -214,7 +213,7 @@ OS4_AllocSystemResources(SDL_VideoDevice *_this)
 static void
 OS4_FreeSystemResources(SDL_VideoDevice *_this)
 {
-    SDL_VideoData *data = (SDL_VideoData *) _this->internal;
+    SDL_VideoData *data = (SDL_VideoData *)_this->internal;
 
     dprintf("Called\n");
 
@@ -222,8 +221,8 @@ OS4_FreeSystemResources(SDL_VideoDevice *_this)
 
     if (data->inputReq) {
         dprintf("Closing input.device\n");
-        //IExec->AbortIO((struct IORequest *)data->inputReq);
-        //IExec->WaitIO((struct IORequest *)data->inputReq);
+        // IExec->AbortIO((struct IORequest *)data->inputReq);
+        // IExec->WaitIO((struct IORequest *)data->inputReq);
         IExec->CloseDevice((struct IORequest *)data->inputReq);
 
         dprintf("Freeing IORequest\n");
@@ -241,7 +240,7 @@ OS4_FreeSystemResources(SDL_VideoDevice *_this)
         dprintf("Replying app messages\n");
 
         while ((msg = IExec->GetMsg(data->appMsgPort))) {
-            IExec->ReplyMsg((struct Message *) msg);
+            IExec->ReplyMsg((struct Message *)msg);
         }
 
         dprintf("Freeing app message port\n");
@@ -262,7 +261,7 @@ OS4_FreeSystemResources(SDL_VideoDevice *_this)
 }
 
 static void
-OS4_DeleteDevice(SDL_VideoDevice * device)
+OS4_DeleteDevice(SDL_VideoDevice *device)
 {
     dprintf("Called\n");
 
@@ -274,7 +273,7 @@ OS4_DeleteDevice(SDL_VideoDevice * device)
 
 #ifdef SDL_VIDEO_OPENGL
 static void
-OS4_SetMiniGLFunctions(SDL_VideoDevice * device)
+OS4_SetMiniGLFunctions(SDL_VideoDevice *device)
 {
     device->GL_GetProcAddress = OS4_MiniGL_GetProcAddress;
     device->GL_UnloadLibrary = OS4_MiniGL_UnloadLibrary;
@@ -284,7 +283,7 @@ OS4_SetMiniGLFunctions(SDL_VideoDevice * device)
     device->GL_SwapWindow = OS4_MiniGL_SwapWindow;
     device->GL_CreateContext = OS4_MiniGL_CreateContext;
     device->GL_DestroyContext = OS4_MiniGL_DestroyContext;
-    //device->GL_DefaultProfileConfig = OS4_MiniGL_DefaultProfileConfig;
+    // device->GL_DefaultProfileConfig = OS4_MiniGL_DefaultProfileConfig;
 
     OS4_ResizeGlContext = OS4_MiniGL_ResizeContext;
     OS4_UpdateGlWindowPointer = NULL;
@@ -296,7 +295,7 @@ OS4_IsMiniGL(SDL_VideoDevice *_this)
     if ((_this->gl_config.profile_mask == 0) &&
         (_this->gl_config.major_version == 1) &&
         (_this->gl_config.minor_version == 3)) {
-            return true;
+        return true;
     }
 
     return false;
@@ -305,7 +304,7 @@ OS4_IsMiniGL(SDL_VideoDevice *_this)
 
 #ifdef SDL_VIDEO_OPENGL_ES2
 static void
-OS4_SetOGLES2Functions(SDL_VideoDevice * device)
+OS4_SetOGLES2Functions(SDL_VideoDevice *device)
 {
     device->GL_GetProcAddress = OS4_OGLES2_GetProcAddress;
     device->GL_UnloadLibrary = OS4_OGLES2_UnloadLibrary;
@@ -315,7 +314,7 @@ OS4_SetOGLES2Functions(SDL_VideoDevice * device)
     device->GL_SwapWindow = OS4_OGLES2_SwapWindow;
     device->GL_CreateContext = OS4_OGLES2_CreateContext;
     device->GL_DestroyContext = OS4_OGLES2_DestroyContext;
-    //device->GL_DefaultProfileConfig = OS4_OGLES2_DefaultProfileConfig;
+    // device->GL_DefaultProfileConfig = OS4_OGLES2_DefaultProfileConfig;
 
     OS4_ResizeGlContext = NULL;
     OS4_UpdateGlWindowPointer = OS4_OGLES2_UpdateWindowPointer;
@@ -327,7 +326,7 @@ OS4_IsOGLES2(SDL_VideoDevice *_this)
     if ((_this->gl_config.profile_mask == SDL_GL_CONTEXT_PROFILE_ES) &&
         (_this->gl_config.major_version == 2) &&
         (_this->gl_config.minor_version == 0)) {
-            return true;
+        return true;
     }
 
     return false;
@@ -336,7 +335,7 @@ OS4_IsOGLES2(SDL_VideoDevice *_this)
 
 #ifdef SDL_VIDEO_OPENGL_MESA
 static void
-OS4_SetMesaFunctions(SDL_VideoDevice * device)
+OS4_SetMesaFunctions(SDL_VideoDevice *device)
 {
     device->GL_GetProcAddress = OS4_Mesa_GetProcAddress;
     device->GL_UnloadLibrary = OS4_Mesa_UnloadLibrary;
@@ -346,7 +345,7 @@ OS4_SetMesaFunctions(SDL_VideoDevice * device)
     device->GL_SwapWindow = OS4_Mesa_SwapWindow;
     device->GL_CreateContext = OS4_Mesa_CreateContext;
     device->GL_DestroyContext = OS4_Mesa_DestroyContext;
-    //device->GL_DefaultProfileConfig = OS4_Mesa_DefaultProfileConfig;
+    // device->GL_DefaultProfileConfig = OS4_Mesa_DefaultProfileConfig;
 
     OS4_ResizeGlContext = NULL;
     OS4_UpdateGlWindowPointer = OS4_Mesa_UpdateWindowPointer;
@@ -357,32 +356,31 @@ OS4_IsMesa(SDL_VideoDevice *_this)
 {
     const int version = _this->gl_config.major_version * 10 + _this->gl_config.minor_version;
 
-    switch(_this->gl_config.profile_mask) {
-        case SDL_GL_CONTEXT_PROFILE_ES:
-            return ((version == 20) ||
-                    (version >= 30 && version <= 32));
-        case SDL_GL_CONTEXT_PROFILE_CORE:
-            return (version >= 32);
-        default:
-            return ((version >= 10 && version <= 15) ||
-                    (version >= 20 && version <= 21) ||
-                    (version >= 30 && version <= 33) ||
-                    (version >= 40 && version <= 46));
+    switch (_this->gl_config.profile_mask) {
+    case SDL_GL_CONTEXT_PROFILE_ES:
+        return ((version == 20) ||
+                (version >= 30 && version <= 32));
+    case SDL_GL_CONTEXT_PROFILE_CORE:
+        return (version >= 32);
+    default:
+        return ((version >= 10 && version <= 15) ||
+                (version >= 20 && version <= 21) ||
+                (version >= 30 && version <= 33) ||
+                (version >= 40 && version <= 46));
     }
-
 
     return false;
 }
 #endif
 
 static bool
-OS4_LoadGlLibrary(SDL_VideoDevice *_this, const char * path)
+OS4_LoadGlLibrary(SDL_VideoDevice *_this, const char *path)
 {
     dprintf("Profile_mask %d, major ver %d, minor ver %d, path %s\n",
-        _this->gl_config.profile_mask,
-        _this->gl_config.major_version,
-        _this->gl_config.minor_version,
-        path);
+            _this->gl_config.profile_mask,
+            _this->gl_config.major_version,
+            _this->gl_config.minor_version,
+            path);
 
 #ifdef SDL_VIDEO_OPENGL
     if (OS4_IsMiniGL(_this)) {
@@ -413,22 +411,22 @@ OS4_LoadGlLibrary(SDL_VideoDevice *_this, const char * path)
 }
 
 static void
-OS4_SetFunctionPointers(SDL_VideoDevice * device)
+OS4_SetFunctionPointers(SDL_VideoDevice *device)
 {
     device->VideoInit = OS4_VideoInit;
     device->VideoQuit = OS4_VideoQuit;
-    //device->ResetTouch = OS4_ResetTouch;
+    // device->ResetTouch = OS4_ResetTouch;
 
     device->GetDisplayBounds = OS4_GetDisplayBounds;
-    //device->GetDisplayUsableBounds = OS4_GetDisplayUsableBounds;
-    //device->GetDisplayDPI = OS4_GetDisplayDPI;
+    // device->GetDisplayUsableBounds = OS4_GetDisplayUsableBounds;
+    // device->GetDisplayDPI = OS4_GetDisplayDPI;
 
     device->GetDisplayModes = OS4_GetDisplayModes;
     device->SetDisplayMode = OS4_SetDisplayMode;
 
     device->CreateSDLWindow = OS4_CreateWindow;
     device->SetWindowTitle = OS4_SetWindowTitle;
-    //device->SetWindowIcon = OS4_SetWindowIcon;
+    // device->SetWindowIcon = OS4_SetWindowIcon;
     device->SetWindowPosition = OS4_SetWindowPosition;
     device->SetWindowSize = OS4_SetWindowSize;
 
@@ -453,8 +451,8 @@ OS4_SetFunctionPointers(SDL_VideoDevice * device)
     device->SetWindowAlwaysOnTop = OS4_SetWindowAlwaysOnTop;
 
     device->SetWindowFullscreen = OS4_SetWindowFullscreen;
-    //device->SetWindowGammaRamp = OS4_SetWindowGammaRamp;
-    //device->GetWindowGammaRamp = OS4_GetWindowGammaRamp;
+    // device->SetWindowGammaRamp = OS4_SetWindowGammaRamp;
+    // device->GetWindowGammaRamp = OS4_GetWindowGammaRamp;
 
     device->SetWindowMouseGrab = OS4_SetWindowMouseGrab;
     // device->SetWindowKeyboardGrab = OS4_SetWindowKeyboardGrab;
@@ -465,7 +463,7 @@ OS4_SetFunctionPointers(SDL_VideoDevice * device)
     device->UpdateWindowFramebuffer = OS4_UpdateWindowFramebuffer;
     device->DestroyWindowFramebuffer = OS4_DestroyWindowFramebuffer;
 
-    //device->OnWindowEnter = OS4_OnWindowEnter;
+    // device->OnWindowEnter = OS4_OnWindowEnter;
     device->FlashWindow = OS4_FlashWindow;
 
     device->GL_LoadLibrary = OS4_LoadGlLibrary;
@@ -474,22 +472,22 @@ OS4_SetFunctionPointers(SDL_VideoDevice * device)
     device->PumpEvents = OS4_PumpEvents;
     device->SuspendScreenSaver = OS4_SuspendScreenSaver;
 
-    //device->StartTextInput = OS4_StartTextInput;
-    //device->StopTextInput = OS4_StopTextInput;
-    //device->SetTextInputRect = OS4_SetTextInputRect;
+    // device->StartTextInput = OS4_StartTextInput;
+    // device->StopTextInput = OS4_StopTextInput;
+    // device->SetTextInputRect = OS4_SetTextInputRect;
 
-    //device->SetTextInputRect = OS4_SetTextInputRect;
-    //device->ShowScreenKeyboard = OS4_ShowScreenKeyboard;
-    //device->HideScreenKeyboard = OS4_HideScreenKeyboard;
-    //device->IsScreenKeyboardShown = OS4_IsScreenKeyboardShown;
+    // device->SetTextInputRect = OS4_SetTextInputRect;
+    // device->ShowScreenKeyboard = OS4_ShowScreenKeyboard;
+    // device->HideScreenKeyboard = OS4_HideScreenKeyboard;
+    // device->IsScreenKeyboardShown = OS4_IsScreenKeyboardShown;
 
     device->SetClipboardText = OS4_SetClipboardText;
     device->GetClipboardText = OS4_GetClipboardText;
     device->HasClipboardText = OS4_HasClipboardText;
-    //device->ShowMessageBox = OS4_ShowMessageBox; Can be called without video initialization
+    // device->ShowMessageBox = OS4_ShowMessageBox; Can be called without video initialization
 
     device->SetWindowHitTest = OS4_SetWindowHitTest;
-    //device->AcceptDragAndDrop = OS4_AcceptDragAndDrop;
+    // device->AcceptDragAndDrop = OS4_AcceptDragAndDrop;
 
     device->free = OS4_DeleteDevice;
 }
@@ -501,10 +499,10 @@ OS4_CreateDevice(void)
     SDL_VideoData *data;
 
     /* Initialize all variables that we clean on shutdown */
-    device = (SDL_VideoDevice *) SDL_calloc(1, sizeof(SDL_VideoDevice));
+    device = (SDL_VideoDevice *)SDL_calloc(1, sizeof(SDL_VideoDevice));
 
     if (device) {
-        data = (SDL_VideoData *) SDL_calloc(1, sizeof(SDL_VideoData));
+        data = (SDL_VideoData *)SDL_calloc(1, sizeof(SDL_VideoData));
     } else {
         data = NULL;
     }
@@ -540,8 +538,7 @@ VideoBootStrap AMIGAOS4_bootstrap = {
     OS4_ShowMessageBox
 };
 
-bool
-OS4_VideoInit(SDL_VideoDevice *_this)
+bool OS4_VideoInit(SDL_VideoDevice *_this)
 {
     dprintf("Called\n");
 
@@ -571,8 +568,7 @@ OS4_VideoInit(SDL_VideoDevice *_this)
     return true;
 }
 
-void
-OS4_VideoQuit(SDL_VideoDevice *_this)
+void OS4_VideoQuit(SDL_VideoDevice *_this)
 {
     dprintf("Called\n");
 
@@ -588,7 +584,7 @@ OS4_GetSharedMessagePort()
     SDL_VideoDevice *vd = SDL_GetVideoDevice();
 
     if (vd) {
-        SDL_VideoData *data = (SDL_VideoData *) vd->internal;
+        SDL_VideoData *data = (SDL_VideoData *)vd->internal;
         if (data) {
             return data->userPort;
         }

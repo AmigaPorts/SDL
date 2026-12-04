@@ -35,22 +35,22 @@
 
 struct SDL_Semaphore
 {
-    APTR mutex; // Protects the control block
-    Uint32 count; // Current value
+    APTR mutex;             // Protects the control block
+    Uint32 count;           // Current value
     struct MinList waiters; // Task waiting on this semaphore
 };
 
 typedef struct OS4_WaiterNode
 {
     struct MinNode node;
-    struct Task* task;
+    struct Task *task;
     bool queued;
 } OS4_WaiterNode;
 
 SDL_Semaphore *
 SDL_CreateSemaphore(Uint32 initial_value)
 {
-    SDL_Semaphore* sem = (SDL_Semaphore *) SDL_malloc(sizeof(*sem));
+    SDL_Semaphore *sem = (SDL_Semaphore *)SDL_malloc(sizeof(*sem));
 
     if (!sem) {
         SDL_OutOfMemory();
@@ -58,8 +58,8 @@ SDL_CreateSemaphore(Uint32 initial_value)
     }
 
     sem->mutex = IExec->AllocSysObjectTags(ASOT_MUTEX,
-        ASOMUTEX_Recursive, TRUE,
-        TAG_DONE);
+                                           ASOMUTEX_Recursive, TRUE,
+                                           TAG_DONE);
 
     if (!sem->mutex) {
         dprintf("Failed to allocate mutex\n");
@@ -77,8 +77,7 @@ SDL_CreateSemaphore(Uint32 initial_value)
     return (sem);
 }
 
-void
-SDL_DestroySemaphore(SDL_Semaphore * sem)
+void SDL_DestroySemaphore(SDL_Semaphore *sem)
 {
     if (!sem) {
         dprintf("Semaphore is NULL\n");
@@ -90,10 +89,10 @@ SDL_DestroySemaphore(SDL_Semaphore * sem)
     if (sem->mutex) {
         IExec->MutexObtain(sem->mutex);
 
-		if (!IsMinListEmpty(&sem->waiters)) {
+        if (!IsMinListEmpty(&sem->waiters)) {
             dprintf("Semaphore %p has waiters\n", sem);
 
-            OS4_WaiterNode* node;
+            OS4_WaiterNode *node;
 
             while ((node = (OS4_WaiterNode *)IExec->RemHead((struct List *)&sem->waiters))) {
                 dprintf("Removing waiting task %p\n", node->task);
@@ -110,8 +109,7 @@ SDL_DestroySemaphore(SDL_Semaphore * sem)
     SDL_free(sem);
 }
 
-bool
-SDL_WaitSemaphoreTimeoutNS(SDL_Semaphore * sem, Sint64 timeout)
+bool SDL_WaitSemaphoreTimeoutNS(SDL_Semaphore *sem, Sint64 timeout)
 {
     if (!sem) {
         dprintf("Semaphore is NULL\n");
@@ -124,10 +122,10 @@ SDL_WaitSemaphoreTimeoutNS(SDL_Semaphore * sem, Sint64 timeout)
 
     bool wait = true;
 
-    struct Task* task = IExec->FindTask(NULL);
+    struct Task *task = IExec->FindTask(NULL);
 
     ULONG alarmSignal = 0;
-    OS4_TimerInstance* timer = NULL;
+    OS4_TimerInstance *timer = NULL;
 
     if (timeout > 0) {
         timer = OS4_ThreadGetTimer();
@@ -144,7 +142,7 @@ SDL_WaitSemaphoreTimeoutNS(SDL_Semaphore * sem, Sint64 timeout)
             wait = false;
         } else {
             if (timeout == 0) {
-                //dprintf("Semaphore %p trying timed out\n", sem);
+                // dprintf("Semaphore %p trying timed out\n", sem);
                 IExec->MutexRelease(sem->mutex);
                 return SDL_SetError("Timed out");
             }
@@ -157,7 +155,7 @@ SDL_WaitSemaphoreTimeoutNS(SDL_Semaphore * sem, Sint64 timeout)
         IExec->MutexRelease(sem->mutex);
 
         if (wait) {
-            //dprintf("Semaphore %p signals before wait 0x%X, count %u\n", sem, IExec->SetSignal(0L, 0L), sem->count);
+            // dprintf("Semaphore %p signals before wait 0x%X, count %u\n", sem, IExec->SetSignal(0L, 0L), sem->count);
             const ULONG signals = IExec->Wait(MUTEX_SIGNAL | alarmSignal);
 
             IExec->MutexObtain(sem->mutex);
@@ -178,7 +176,7 @@ SDL_WaitSemaphoreTimeoutNS(SDL_Semaphore * sem, Sint64 timeout)
             IExec->MutexRelease(sem->mutex);
 
             if (signals & alarmSignal) {
-                //dprintf("Semaphore %p timer triggered\n");
+                // dprintf("Semaphore %p timer triggered\n");
                 if (timer) {
                     OS4_TimerClearAlarm(timer);
                 }
@@ -195,14 +193,14 @@ SDL_WaitSemaphoreTimeoutNS(SDL_Semaphore * sem, Sint64 timeout)
         OS4_TimerClearAlarm(timer);
     }
 
-    //dprintf("Semaphore %p obtained\n", sem);
+    // dprintf("Semaphore %p obtained\n", sem);
 
     return true;
 }
 
 // Returns the current count of the semaphore
 Uint32
-SDL_GetSemaphoreValue(SDL_Semaphore * sem)
+SDL_GetSemaphoreValue(SDL_Semaphore *sem)
 {
     Uint32 value;
 
@@ -223,8 +221,7 @@ SDL_GetSemaphoreValue(SDL_Semaphore * sem)
     return value;
 }
 
-void
-SDL_SignalSemaphore(SDL_Semaphore * sem)
+void SDL_SignalSemaphore(SDL_Semaphore *sem)
 {
     if (!sem) {
         dprintf("Semaphore is NULL\n");
@@ -236,13 +233,13 @@ SDL_SignalSemaphore(SDL_Semaphore * sem)
         return;
     }
 
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     IExec->MutexObtain(sem->mutex);
 
     sem->count++;
 
-    OS4_WaiterNode* node = (OS4_WaiterNode *)IExec->RemHead((struct List *)&sem->waiters);
+    OS4_WaiterNode *node = (OS4_WaiterNode *)IExec->RemHead((struct List *)&sem->waiters);
 
     if (node) {
         node->queued = false;
@@ -250,7 +247,7 @@ SDL_SignalSemaphore(SDL_Semaphore * sem)
         IExec->Signal(node->task, MUTEX_SIGNAL);
     }
 
-    //dprintf("Semaphore %p value %u\n", sem, sem->count);
+    // dprintf("Semaphore %p value %u\n", sem, sem->count);
 
     IExec->MutexRelease(sem->mutex);
 }

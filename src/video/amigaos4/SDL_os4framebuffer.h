@@ -23,8 +23,8 @@
 #ifndef SDL_os4framebuffer_h_
 #define SDL_os4framebuffer_h_
 
-extern bool OS4_CreateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window * window, Uint32 * format, void ** pixels, int *pitch);
-extern bool OS4_UpdateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window * window, const SDL_Rect * rects, int numrects);
-extern void OS4_DestroyWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window * window);
+extern bool OS4_CreateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window *window, Uint32 *format, void **pixels, int *pitch);
+extern bool OS4_UpdateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window *window, const SDL_Rect *rects, int numrects);
+extern void OS4_DestroyWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window *window);
 
 #endif /* SDL_os4framebuffer_h_ */

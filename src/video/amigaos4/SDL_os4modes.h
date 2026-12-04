@@ -26,20 +26,20 @@
 // TODO: we have only one Display but might have multiple fullscreen windows
 struct SDL_DisplayData
 {
-    struct Screen *			screen;
+    struct Screen *screen;
 };
 
 struct SDL_DisplayModeData
 {
-    ULONG					modeid;
-    LONG					x;
-    LONG					y;
+    ULONG modeid;
+    LONG x;
+    LONG y;
 };
 
 extern bool OS4_InitModes(SDL_VideoDevice *_this);
-extern bool OS4_GetDisplayBounds(SDL_VideoDevice *_this, SDL_VideoDisplay * display, SDL_Rect * rect);
-extern bool OS4_GetDisplayModes(SDL_VideoDevice *_this, SDL_VideoDisplay * display);
-extern bool OS4_SetDisplayMode(SDL_VideoDevice *_this, SDL_VideoDisplay * display, SDL_DisplayMode * mode);
+extern bool OS4_GetDisplayBounds(SDL_VideoDevice *_this, SDL_VideoDisplay *display, SDL_Rect *rect);
+extern bool OS4_GetDisplayModes(SDL_VideoDevice *_this, SDL_VideoDisplay *display);
+extern bool OS4_SetDisplayMode(SDL_VideoDevice *_this, SDL_VideoDisplay *display, SDL_DisplayMode *mode);
 extern void OS4_QuitModes(SDL_VideoDevice *_this);
 
 extern void OS4_CloseScreen(SDL_VideoDevice *_this, struct Screen *screen, SDL_VideoDisplay *display);

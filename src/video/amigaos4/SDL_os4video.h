@@ -33,26 +33,26 @@
 
 struct SDL_VideoData
 {
-    uint32                  appId;
+    uint32 appId;
 
-    struct Screen          *publicScreen;
+    struct Screen *publicScreen;
 
-    struct MsgPort         *userPort;
-    struct MsgPort         *appMsgPort;
+    struct MsgPort *userPort;
+    struct MsgPort *appMsgPort;
 
-    struct MsgPort         *inputPort;
-    struct IOStdReq        *inputReq;
+    struct MsgPort *inputPort;
+    struct IOStdReq *inputReq;
 
-    struct InputIFace       *iInput;
+    struct InputIFace *iInput;
 
-    BOOL                    vsyncEnabled;
+    BOOL vsyncEnabled;
 };
 
-#define IInput ((SDL_VideoData *) _this->internal)->iInput
+#define IInput ((SDL_VideoData *)_this->internal)->iInput
 
-extern SDL_DECLSPEC struct MsgPort * OS4_GetSharedMessagePort();
+extern SDL_DECLSPEC struct MsgPort *OS4_GetSharedMessagePort();
 
-extern bool (*OS4_ResizeGlContext)(SDL_VideoDevice *_this, SDL_Window * window);
-extern void (*OS4_UpdateGlWindowPointer)(SDL_VideoDevice *_this, SDL_Window * window);
+extern bool (*OS4_ResizeGlContext)(SDL_VideoDevice *_this, SDL_Window *window);
+extern void (*OS4_UpdateGlWindowPointer)(SDL_VideoDevice *_this, SDL_Window *window);
 
 #endif // SDL_os4video_h_

@@ -47,7 +47,7 @@ OS4_Mesa_LogLibraryError()
 }
 
 static bool
-OS4_Mesa_CreateWindowDrawable(SDL_VideoDevice *_this, const SDL_WindowData * data)
+OS4_Mesa_CreateWindowDrawable(SDL_VideoDevice *_this, const SDL_WindowData *data)
 {
     dprintf("red_size %d, green_size %d, blue_size %d, alpha_size %d, depth_size %d, stencil_size %d, double_buffer %d\n",
             _this->gl_config.red_size,
@@ -88,7 +88,7 @@ OS4_Mesa_CreateWindowDrawable(SDL_VideoDevice *_this, const SDL_WindowData * dat
 }
 
 static void
-OS4_Mesa_DestroyDrawable(MesaDrawable* drawable)
+OS4_Mesa_DestroyDrawable(MesaDrawable *drawable)
 {
     if (!drawable || !*drawable) {
         dprintf("MesaDrawable NULL\n");
@@ -104,7 +104,7 @@ OS4_Mesa_DestroyDrawable(MesaDrawable* drawable)
 }
 
 static bool
-OS4_Mesa_MakeCurrent2(const SDL_WindowData * data)
+OS4_Mesa_MakeCurrent2(const SDL_WindowData *data)
 {
     const MesaStatus status = IMesa->MesaMakeCurrent(data->glContext, data->glDrawable, data->glDrawable);
     if (status != MESA_STATUS_OK) {
@@ -125,7 +125,7 @@ OS4_Mesa_UnbindCurrent()
 }
 
 static void
-OS4_Mesa_DestroyContext2(SDL_WindowData * data)
+OS4_Mesa_DestroyContext2(SDL_WindowData *data)
 {
     const MesaStatus status = IMesa->MesaDestroyContext((MesaContext)data->glContext);
     if (status != MESA_STATUS_OK) {
@@ -135,8 +135,7 @@ OS4_Mesa_DestroyContext2(SDL_WindowData * data)
     data->glContext = NULL;
 }
 
-bool
-OS4_Mesa_LoadLibrary(SDL_VideoDevice *_this, const char * path)
+bool OS4_Mesa_LoadLibrary(SDL_VideoDevice *_this, const char *path)
 {
     dprintf("Called %d\n", _this->gl_config.driver_loaded);
 
@@ -150,7 +149,7 @@ OS4_Mesa_LoadLibrary(SDL_VideoDevice *_this, const char * path)
     }
 
     if (!IMesa) {
-        IMesa = (struct MesaIFace *) OS4_GetInterface(Mesabase);
+        IMesa = (struct MesaIFace *)OS4_GetInterface(Mesabase);
     }
 
     if (!IMesa) {
@@ -163,7 +162,7 @@ OS4_Mesa_LoadLibrary(SDL_VideoDevice *_this, const char * path)
 }
 
 SDL_FunctionPointer
-OS4_Mesa_GetProcAddress(SDL_VideoDevice *_this, const char * proc)
+OS4_Mesa_GetProcAddress(SDL_VideoDevice *_this, const char *proc)
 {
     void *func = NULL;
 
@@ -181,17 +180,16 @@ OS4_Mesa_GetProcAddress(SDL_VideoDevice *_this, const char * proc)
     return func;
 }
 
-void
-OS4_Mesa_UnloadLibrary(SDL_VideoDevice *_this)
+void OS4_Mesa_UnloadLibrary(SDL_VideoDevice *_this)
 {
     dprintf("Called %d\n", _this->gl_config.driver_loaded);
 
-    OS4_DropInterface((void *) &IMesa);
+    OS4_DropInterface((void *)&IMesa);
     OS4_CloseLibrary(&Mesabase);
 }
 
 SDL_GLContext
-OS4_Mesa_CreateContext(SDL_VideoDevice *_this, SDL_Window * window)
+OS4_Mesa_CreateContext(SDL_VideoDevice *_this, SDL_Window *window)
 {
     dprintf("Called\n");
 
@@ -207,7 +205,7 @@ OS4_Mesa_CreateContext(SDL_VideoDevice *_this, SDL_Window * window)
 
         OS4_Mesa_UnbindCurrent();
         OS4_Mesa_DestroyContext2(data);
-        OS4_Mesa_DestroyDrawable((MesaDrawable*)&data->glDrawable);
+        OS4_Mesa_DestroyDrawable((MesaDrawable *)&data->glDrawable);
     }
 
     if (!data->syswin) {
@@ -243,24 +241,24 @@ OS4_Mesa_CreateContext(SDL_VideoDevice *_this, SDL_Window * window)
     const MesaStatus status = IMesa->MesaCreateContext(data->glDrawable, contextTags, (MesaContext *)&data->glContext);
     if (status != MESA_STATUS_OK) {
         dprintf("MesaCreateContext() failed %d\n", status);
-        OS4_Mesa_DestroyDrawable((MesaDrawable*)&data->glDrawable);
+        OS4_Mesa_DestroyDrawable((MesaDrawable *)&data->glDrawable);
         return NULL;
     }
 
     if (!data->glContext) {
         dprintf("Failed to create Mesa context for window '%s'\n", window->title);
         SDL_SetError("Failed to create Mesa context");
-        OS4_Mesa_DestroyDrawable((MesaDrawable*)&data->glDrawable);
+        OS4_Mesa_DestroyDrawable((MesaDrawable *)&data->glDrawable);
         return NULL;
     }
 
     dprintf("Mesa context %p created for window '%s'\n",
-        data->glContext, window->title);
+            data->glContext, window->title);
 
     if (!OS4_Mesa_MakeCurrent2(data)) {
         OS4_Mesa_UnbindCurrent();
         OS4_Mesa_DestroyContext2(data);
-        OS4_Mesa_DestroyDrawable((MesaDrawable*)&data->glDrawable);
+        OS4_Mesa_DestroyDrawable((MesaDrawable *)&data->glDrawable);
         return NULL;
     }
 
@@ -268,8 +266,7 @@ OS4_Mesa_CreateContext(SDL_VideoDevice *_this, SDL_Window * window)
     return (SDL_GLContext)data->glContext;
 }
 
-bool
-OS4_Mesa_MakeCurrent(SDL_VideoDevice *_this, SDL_Window * window, SDL_GLContext context)
+bool OS4_Mesa_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GLContext context)
 {
     if (!IMesa) {
         return OS4_Mesa_LogLibraryError();
@@ -303,10 +300,9 @@ OS4_Mesa_MakeCurrent(SDL_VideoDevice *_this, SDL_Window * window, SDL_GLContext 
     return true;
 }
 
-bool
-OS4_Mesa_SwapWindow(SDL_VideoDevice *_this, SDL_Window * window)
+bool OS4_Mesa_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (!IMesa) {
         return OS4_Mesa_LogLibraryError();
@@ -334,8 +330,7 @@ OS4_Mesa_SwapWindow(SDL_VideoDevice *_this, SDL_Window * window)
     return true;
 }
 
-bool
-OS4_Mesa_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
+bool OS4_Mesa_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
 {
     dprintf("Called with context=%p\n", context);
 
@@ -374,8 +369,7 @@ OS4_Mesa_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
     return true;
 }
 
-void
-OS4_Mesa_UpdateWindowPointer(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_Mesa_UpdateWindowPointer(SDL_VideoDevice *_this, SDL_Window *window)
 {
     if (!IMesa) {
         OS4_Mesa_LogLibraryError();

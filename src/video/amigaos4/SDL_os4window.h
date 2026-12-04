@@ -27,7 +27,7 @@
 
 #include "../SDL_sysvideo.h"
 
-#define POINTER_GRAB_TIMEOUT        20  /* Number of ticks before pointer grab needs to be reactivated */
+#define POINTER_GRAB_TIMEOUT 20 /* Number of ticks before pointer grab needs to be reactivated */
 
 #define GID_ICONIFY 123
 
@@ -37,7 +37,8 @@ typedef struct HitTestInfo
     SDL_Point point;
 } HitTestInfo;
 
-typedef enum EMenu {
+typedef enum EMenu
+{
     MID_Iconify = 1,
     MID_About,
     MID_LaunchPrefs,
@@ -46,78 +47,78 @@ typedef enum EMenu {
 
 struct SDL_WindowData
 {
-    SDL_Window      * sdlwin;
-    struct Window   * syswin;
-    struct BitMap   * bitmap;
-    struct AppWindow * appWin;
-    struct AppIcon  * appIcon;
-    Object          * menuObject;
+    SDL_Window *sdlwin;
+    struct Window *syswin;
+    struct BitMap *bitmap;
+    struct AppWindow *appWin;
+    struct AppIcon *appIcon;
+    Object *menuObject;
 
-    Uint32            pointerGrabTicks;
+    Uint32 pointerGrabTicks;
 
-    void            * glContext; // Common for MiniGL/OGLES2/Mesa
+    void *glContext; // Common for MiniGL/OGLES2/Mesa
 
 #ifdef SDL_VIDEO_OPENGL // MiniGL only
-    struct BitMap   * glFrontBuffer;
-    struct BitMap   * glBackBuffer;
+    struct BitMap *glFrontBuffer;
+    struct BitMap *glBackBuffer;
 #endif
 
 #ifdef SDL_VIDEO_OPENGL_MESA
-    void            * glDrawable;
+    void *glDrawable;
 #endif
 
-    HitTestInfo       hti;
+    HitTestInfo hti;
 
-    struct Gadget   * gadget;
-    struct Image    * image;
+    struct Gadget *gadget;
+    struct Image *image;
 
-    BOOL              wasMaximized; /* Remember state when going to fullscreen mode, or back */
+    BOOL wasMaximized; /* Remember state when going to fullscreen mode, or back */
 };
 
-extern void OS4_GetWindowSize(struct Window * window, int * width, int * height);
-extern void OS4_WaitForResize(SDL_Window * window, int * width, int * height);
+extern void OS4_GetWindowSize(struct Window *window, int *width, int *height);
+extern void OS4_WaitForResize(SDL_Window *window, int *width, int *height);
 
-extern bool OS4_CreateWindow(SDL_VideoDevice *this, SDL_Window * window, SDL_PropertiesID create_props);
-extern void OS4_SetWindowTitle(SDL_VideoDevice *this, SDL_Window * window);
-//extern void OS4_SetWindowIcon(SDL_VideoDevice *this, SDL_Window * window, SDL_Surface * icon);
-extern void OS4_SetWindowBox(SDL_VideoDevice *this, SDL_Window * window, SDL_Rect * rect);
-extern bool OS4_SetWindowPosition(SDL_VideoDevice *this, SDL_Window * window);
-extern void OS4_SetWindowSize(SDL_VideoDevice *this, SDL_Window * window);
-extern void OS4_ShowWindow(SDL_VideoDevice *this, SDL_Window * window);
-extern void OS4_HideWindow(SDL_VideoDevice *this, SDL_Window * window);
-extern void OS4_RaiseWindow(SDL_VideoDevice *this, SDL_Window * window);
+extern bool OS4_CreateWindow(SDL_VideoDevice *this, SDL_Window *window, SDL_PropertiesID create_props);
+extern void OS4_SetWindowTitle(SDL_VideoDevice *this, SDL_Window *window);
+// extern void OS4_SetWindowIcon(SDL_VideoDevice *this, SDL_Window * window, SDL_Surface * icon);
+extern void OS4_SetWindowBox(SDL_VideoDevice *this, SDL_Window *window, SDL_Rect *rect);
+extern bool OS4_SetWindowPosition(SDL_VideoDevice *this, SDL_Window *window);
+extern void OS4_SetWindowSize(SDL_VideoDevice *this, SDL_Window *window);
+extern void OS4_ShowWindow(SDL_VideoDevice *this, SDL_Window *window);
+extern void OS4_HideWindow(SDL_VideoDevice *this, SDL_Window *window);
+extern void OS4_RaiseWindow(SDL_VideoDevice *this, SDL_Window *window);
 
-extern void OS4_SetWindowMinMaxSize(SDL_VideoDevice *this, SDL_Window * window);
+extern void OS4_SetWindowMinMaxSize(SDL_VideoDevice *this, SDL_Window *window);
 
-extern void OS4_MaximizeWindow(SDL_VideoDevice *this, SDL_Window * window);
-extern void OS4_MinimizeWindow(SDL_VideoDevice *this, SDL_Window * window);
-extern void OS4_RestoreWindow(SDL_VideoDevice *this, SDL_Window * window);
+extern void OS4_MaximizeWindow(SDL_VideoDevice *this, SDL_Window *window);
+extern void OS4_MinimizeWindow(SDL_VideoDevice *this, SDL_Window *window);
+extern void OS4_RestoreWindow(SDL_VideoDevice *this, SDL_Window *window);
 
-extern void OS4_SetWindowResizable(SDL_VideoDevice *this, SDL_Window * window, bool resizable);
-extern void OS4_SetWindowAlwaysOnTop(SDL_VideoDevice *this, SDL_Window * window, bool on_top);
+extern void OS4_SetWindowResizable(SDL_VideoDevice *this, SDL_Window *window, bool resizable);
+extern void OS4_SetWindowAlwaysOnTop(SDL_VideoDevice *this, SDL_Window *window, bool on_top);
 
-extern void OS4_SetWindowBordered(SDL_VideoDevice *this, SDL_Window * window, bool bordered);
-extern SDL_FullscreenResult OS4_SetWindowFullscreen(SDL_VideoDevice *this, SDL_Window * window, SDL_VideoDisplay * display, SDL_FullscreenOp fullscreen);
-//extern bool OS4_SetWindowGammaRamp(SDL_VideoDevice *this, SDL_Window * window, const Uint16 * ramp);
-//extern bool OS4_GetWindowGammaRamp(SDL_VideoDevice *this, SDL_Window * window, Uint16 * ramp);
+extern void OS4_SetWindowBordered(SDL_VideoDevice *this, SDL_Window *window, bool bordered);
+extern SDL_FullscreenResult OS4_SetWindowFullscreen(SDL_VideoDevice *this, SDL_Window *window, SDL_VideoDisplay *display, SDL_FullscreenOp fullscreen);
+// extern bool OS4_SetWindowGammaRamp(SDL_VideoDevice *this, SDL_Window * window, const Uint16 * ramp);
+// extern bool OS4_GetWindowGammaRamp(SDL_VideoDevice *this, SDL_Window * window, Uint16 * ramp);
 
-extern bool OS4_SetWindowGrabPrivate(SDL_VideoDevice *this, struct Window * w, bool activate);
-extern bool OS4_SetWindowMouseGrab(SDL_VideoDevice *this, SDL_Window * window, bool grabbed);
-//extern void OS4_SetWindowKeyboardGrab(SDL_VideoDevice *this, SDL_Window * window, bool grabbed);
+extern bool OS4_SetWindowGrabPrivate(SDL_VideoDevice *this, struct Window *w, bool activate);
+extern bool OS4_SetWindowMouseGrab(SDL_VideoDevice *this, SDL_Window *window, bool grabbed);
+// extern void OS4_SetWindowKeyboardGrab(SDL_VideoDevice *this, SDL_Window * window, bool grabbed);
 
-extern void OS4_DestroyWindow(SDL_VideoDevice *this, SDL_Window * window);
+extern void OS4_DestroyWindow(SDL_VideoDevice *this, SDL_Window *window);
 
-//extern void OS4_OnWindowEnter(SDL_VideoDevice *this, SDL_Window * window);
-extern bool OS4_FlashWindow(SDL_VideoDevice *this, SDL_Window * window, SDL_FlashOperation operation);
+// extern void OS4_OnWindowEnter(SDL_VideoDevice *this, SDL_Window * window);
+extern bool OS4_FlashWindow(SDL_VideoDevice *this, SDL_Window *window, SDL_FlashOperation operation);
 
-//extern void OS4_UpdateClipCursor(SDL_Window *window);
+// extern void OS4_UpdateClipCursor(SDL_Window *window);
 
-extern bool OS4_SetWindowHitTest(SDL_Window * window, bool enabled);
+extern bool OS4_SetWindowHitTest(SDL_Window *window, bool enabled);
 
-extern bool OS4_SetWindowOpacity(SDL_VideoDevice *this, SDL_Window * window, float opacity);
-extern bool OS4_GetWindowBordersSize(SDL_VideoDevice *this, SDL_Window * window, int * top, int * left, int * bottom, int * right);
+extern bool OS4_SetWindowOpacity(SDL_VideoDevice *this, SDL_Window *window, float opacity);
+extern bool OS4_GetWindowBordersSize(SDL_VideoDevice *this, SDL_Window *window, int *top, int *left, int *bottom, int *right);
 
-extern void OS4_IconifyWindow(SDL_VideoDevice *this, SDL_Window * window);
-extern void OS4_UniconifyWindow(SDL_VideoDevice *this, SDL_Window * window);
+extern void OS4_IconifyWindow(SDL_VideoDevice *this, SDL_Window *window);
+extern void OS4_UniconifyWindow(SDL_VideoDevice *this, SDL_Window *window);
 
 #endif /* SDL_os4window_h_ */

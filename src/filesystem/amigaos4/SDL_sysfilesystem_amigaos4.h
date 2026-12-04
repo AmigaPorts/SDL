@@ -22,11 +22,10 @@
 #ifndef SDL_sysfilesystem_amigaos4_h_
 #define SDL_sysfilesystem_amigaos4_h_
 
-#if defined (SDL_FILESYSTEM_AMIGAOS4) && defined(SDL_FSOPS_AMIGAOS4)
+#if defined(SDL_FILESYSTEM_AMIGAOS4) && defined(SDL_FSOPS_AMIGAOS4)
 
-extern bool OS4_CreateDirTree(const char* path);
-
-#endif
+extern bool OS4_CreateDirTree(const char *path);
 
 #endif
 
+#endif

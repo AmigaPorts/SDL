@@ -54,11 +54,10 @@
 
 #define MIN_WINDOW_SIZE 100
 
-static void OS4_CloseSystemWindow(SDL_VideoDevice *_this, SDL_VideoDisplay *display, struct Window * window);
-static void OS4_CloseWindow(SDL_VideoDevice *_this, SDL_Window * sdlwin);
+static void OS4_CloseSystemWindow(SDL_VideoDevice *_this, SDL_VideoDisplay *display, struct Window *window);
+static void OS4_CloseWindow(SDL_VideoDevice *_this, SDL_Window *sdlwin);
 
-void
-OS4_GetWindowSize(struct Window * window, int * width, int * height)
+void OS4_GetWindowSize(struct Window *window, int *width, int *height)
 {
     if (!window) {
         dprintf("NULL window\n");
@@ -77,10 +76,9 @@ OS4_GetWindowSize(struct Window * window, int * width, int * height)
 }
 
 // TODO: can this be handled asynchronously now?
-void
-OS4_WaitForResize(SDL_Window * window, int * width, int * height)
+void OS4_WaitForResize(SDL_Window *window, int *width, int *height)
 {
-    SDL_WindowData * data = window->internal;
+    SDL_WindowData *data = window->internal;
 
     int counter = 0;
     int w = 0;
@@ -100,7 +98,7 @@ OS4_WaitForResize(SDL_Window * window, int * width, int * height)
 
         dprintf("Waiting for Intuition %d\n", counter);
         dprintf("System window size (%d * %d), SDL window size (%d * %d)\n",
-            w, h, window->w, window->h);
+                w, h, window->w, window->h);
         usleep(1000);
     }
 
@@ -114,7 +112,7 @@ OS4_WaitForResize(SDL_Window * window, int * width, int * height)
 }
 
 static bool
-OS4_IsFullscreen(SDL_Window * window)
+OS4_IsFullscreen(SDL_Window *window)
 {
     return window->flags & SDL_WINDOW_FULLSCREEN;
 }
@@ -166,7 +164,7 @@ OS4_RemoveMenuObject(SDL_WindowData *data)
 }
 
 static void
-OS4_CreateAppWindow(SDL_VideoDevice *_this, SDL_Window * window)
+OS4_CreateAppWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     SDL_VideoData *videodata = _this->internal;
     SDL_WindowData *data = window->internal;
@@ -183,7 +181,7 @@ OS4_CreateAppWindow(SDL_VideoDevice *_this, SDL_Window * window)
 
     // Pass SDL window as user data
     data->appWin = IWorkbench->AddAppWindow(0, (ULONG)window, data->syswin,
-        videodata->appMsgPort, TAG_DONE);
+                                            videodata->appMsgPort, TAG_DONE);
 
     if (!data->appWin) {
         dprintf("Couldn't create AppWindow\n");
@@ -191,7 +189,7 @@ OS4_CreateAppWindow(SDL_VideoDevice *_this, SDL_Window * window)
 }
 
 static bool
-OS4_SetupWindowData(SDL_Window * sdlwin, struct Window * syswin)
+OS4_SetupWindowData(SDL_Window *sdlwin, struct Window *syswin)
 {
     SDL_WindowData *data;
 
@@ -199,7 +197,7 @@ OS4_SetupWindowData(SDL_Window * sdlwin, struct Window * syswin)
         data = sdlwin->internal;
         dprintf("Old window data %p exists\n", data);
     } else {
-        data = (SDL_WindowData *) SDL_calloc(1, sizeof(*data));
+        data = (SDL_WindowData *)SDL_calloc(1, sizeof(*data));
 
         if (!data) {
             return SDL_OutOfMemory();
@@ -228,12 +226,9 @@ OS4_SetupWindowData(SDL_Window * sdlwin, struct Window * syswin)
 }
 
 static uint32
-OS4_GetIDCMPFlags(SDL_Window * window, bool fullscreen)
+OS4_GetIDCMPFlags(SDL_Window *window, bool fullscreen)
 {
-    uint32 IDCMPFlags = IDCMP_MOUSEBUTTONS | IDCMP_MOUSEMOVE
-                      | IDCMP_DELTAMOVE | IDCMP_RAWKEY | IDCMP_ACTIVEWINDOW
-                      | IDCMP_INACTIVEWINDOW | IDCMP_INTUITICKS
-                      | IDCMP_EXTENDEDMOUSE;
+    uint32 IDCMPFlags = IDCMP_MOUSEBUTTONS | IDCMP_MOUSEMOVE | IDCMP_DELTAMOVE | IDCMP_RAWKEY | IDCMP_ACTIVEWINDOW | IDCMP_INACTIVEWINDOW | IDCMP_INTUITICKS | IDCMP_EXTENDEDMOUSE;
 
     dprintf("Called\n");
 
@@ -243,7 +238,7 @@ OS4_GetIDCMPFlags(SDL_Window * window, bool fullscreen)
         }
 
         if (window->flags & SDL_WINDOW_RESIZABLE) {
-            //IDCMPFlags  |= IDCMP_SIZEVERIFY; no handling so far
+            // IDCMPFlags  |= IDCMP_SIZEVERIFY; no handling so far
             IDCMPFlags |= IDCMP_NEWSIZE;
         }
     }
@@ -252,7 +247,7 @@ OS4_GetIDCMPFlags(SDL_Window * window, bool fullscreen)
 }
 
 static uint32
-OS4_GetWindowFlags(SDL_Window * window, bool fullscreen)
+OS4_GetWindowFlags(SDL_Window *window, bool fullscreen)
 {
     uint32 windowFlags = WFLG_REPORTMOUSE | WFLG_RMBTRAP | WFLG_SMART_REFRESH | WFLG_NOCAREREFRESH;
 
@@ -278,7 +273,7 @@ OS4_GetWindowFlags(SDL_Window * window, bool fullscreen)
 }
 
 static struct Screen *
-OS4_GetScreenForWindow(SDL_VideoDevice *_this, SDL_VideoDisplay * display)
+OS4_GetScreenForWindow(SDL_VideoDevice *_this, SDL_VideoDisplay *display)
 {
     if (display) {
         SDL_DisplayData *displaydata = display->internal;
@@ -310,14 +305,14 @@ OS4_BackFill(const struct Hook *hook, struct RastPort *rastport, struct BackFill
 }
 
 static struct Hook OS4_BackFillHook = {
-    {0, 0},       /* h_MinNode */
+    { 0, 0 },             /* h_MinNode */
     (void *)OS4_BackFill, /* h_Entry */
-    0,            /* h_SubEntry */
-    0             /* h_Data */
+    0,                    /* h_SubEntry */
+    0                     /* h_Data */
 };
 
 static void
-OS4_CenterWindow(struct Screen * screen, SDL_Window * window)
+OS4_CenterWindow(struct Screen *screen, SDL_Window *window)
 {
     if (SDL_WINDOWPOS_ISCENTERED(window->windowed.x) ||
         SDL_WINDOWPOS_ISUNDEFINED(window->windowed.x)) {
@@ -335,10 +330,10 @@ OS4_CenterWindow(struct Screen * screen, SDL_Window * window)
 }
 
 static void
-OS4_DefineWindowBox(SDL_Window * window, struct Screen * screen, bool fullscreen, SDL_Rect * box)
+OS4_DefineWindowBox(SDL_Window *window, struct Screen *screen, bool fullscreen, SDL_Rect *box)
 {
-    //dprintf("windowed %d, %d, w %d, h %d\n", window->windowed.x, window->windowed.y, window->windowed.w, window->windowed.h);
-    //dprintf("floating %d, %d, w %d, h %d\n", window->floating.x, window->floating.y, window->floating.w, window->floating.h);
+    // dprintf("windowed %d, %d, w %d, h %d\n", window->windowed.x, window->windowed.y, window->windowed.w, window->windowed.h);
+    // dprintf("floating %d, %d, w %d, h %d\n", window->floating.x, window->floating.y, window->floating.w, window->floating.h);
 
     if (screen) {
         if (fullscreen) {
@@ -364,7 +359,7 @@ OS4_DefineWindowBox(SDL_Window * window, struct Screen * screen, bool fullscreen
 }
 
 static void
-OS4_CreateIconifyGadget(SDL_VideoDevice *_this, SDL_Window * window)
+OS4_CreateIconifyGadget(SDL_VideoDevice *_this, SDL_Window *window)
 {
     SDL_VideoData *videodata = _this->internal;
     SDL_WindowData *data = window->internal;
@@ -384,21 +379,21 @@ OS4_CreateIconifyGadget(SDL_VideoDevice *_this, SDL_Window * window)
     }
 
     data->image = (struct Image *)IIntuition->NewObject(NULL, SYSICLASS,
-        SYSIA_Which, ICONIFYIMAGE,
-        SYSIA_DrawInfo, di,
-        TAG_DONE);
+                                                        SYSIA_Which, ICONIFYIMAGE,
+                                                        SYSIA_DrawInfo, di,
+                                                        TAG_DONE);
 
     if (data->image) {
         dprintf("Image %p for gadget created\n", data->image);
 
         data->gadget = (struct Gadget *)IIntuition->NewObject(NULL, BUTTONGCLASS,
-            GA_Image, data->image,
-            GA_ID, GID_ICONIFY,
-            GA_TopBorder, TRUE,
-            GA_RelRight, TRUE,
-            GA_Titlebar, TRUE,
-            GA_RelVerify, TRUE,
-            TAG_DONE);
+                                                              GA_Image, data->image,
+                                                              GA_ID, GID_ICONIFY,
+                                                              GA_TopBorder, TRUE,
+                                                              GA_RelRight, TRUE,
+                                                              GA_Titlebar, TRUE,
+                                                              GA_RelVerify, TRUE,
+                                                              TAG_DONE);
 
         if (data->gadget) {
             struct Window *syswin = data->syswin;
@@ -410,27 +405,27 @@ OS4_CreateIconifyGadget(SDL_VideoDevice *_this, SDL_Window * window)
             dprintf("Failed to create button class\n");
         }
     } else {
-       dprintf("Failed to create image class\n");
+        dprintf("Failed to create image class\n");
     }
 
     IIntuition->FreeScreenDrawInfo(videodata->publicScreen, di);
 }
 
 static void
-OS4_CreateIconifyGadgetForWindow(SDL_VideoDevice *_this, SDL_Window * window)
+OS4_CreateIconifyGadgetForWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     if (!OS4_IsFullscreen(window) && !(window->flags & SDL_WINDOW_BORDERLESS)) {
         if (window->w > 99 && window->h > 99) {
             OS4_CreateIconifyGadget(_this, window);
         } else {
             dprintf("Don't add gadget for too small window %d*%d (OS4 bug)\n",
-                window->w, window->h);
+                    window->w, window->h);
         }
     }
 }
 
 static void
-OS4_CreateMenu(SDL_Window * window)
+OS4_CreateMenu(SDL_Window *window)
 {
     SDL_WindowData *data = window->internal;
 
@@ -444,6 +439,8 @@ OS4_CreateMenu(SDL_Window * window)
         dprintf("NULL syswin\n");
         return;
     }
+
+    // clang-format off
 
     data->menuObject = IIntuition->NewObject(NULL, "menuclass",
         MA_Type, T_ROOT,
@@ -481,6 +478,8 @@ OS4_CreateMenu(SDL_Window * window)
             TAG_DONE),
         TAG_DONE);
 
+    // clang-format on
+
     if (data->menuObject) {
         dprintf("Menu object %p\n", data->menuObject);
         if (IIntuition->SetWindowAttrs(data->syswin,
@@ -499,7 +498,7 @@ static int max(int a, int b)
 }
 
 static void
-OS4_SetWindowLimits(SDL_Window * window, struct Window * syswin)
+OS4_SetWindowLimits(SDL_Window *window, struct Window *syswin)
 {
     if (!syswin) {
         dprintf("NULL syswin\n");
@@ -529,7 +528,7 @@ OS4_SetWindowLimits(SDL_Window * window, struct Window * syswin)
 }
 
 static struct Window *
-OS4_CreateSystemWindow(SDL_VideoDevice *_this, SDL_Window * window, SDL_VideoDisplay * display)
+OS4_CreateSystemWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_VideoDisplay *display)
 {
     SDL_VideoData *videodata = _this->internal;
 
@@ -547,7 +546,7 @@ OS4_CreateSystemWindow(SDL_VideoDevice *_this, SDL_Window * window, SDL_VideoDis
     OS4_DefineWindowBox(window, screen, fullscreen, &box);
 
     dprintf("Opening window at (%d,%d) of size (%dx%d) on screen %p\n",
-        box.x, box.y, box.w, box.h, screen);
+            box.x, box.y, box.w, box.h, screen);
 
     // TODO: consider window.class
     syswin = IIntuition->OpenWindowTags(
@@ -571,7 +570,7 @@ OS4_CreateSystemWindow(SDL_VideoDevice *_this, SDL_Window * window, SDL_VideoDis
         dprintf("Window address %p\n", syswin);
 
         SDL_PropertiesID props = SDL_GetWindowProperties(window);
-        //SDL_SetProperty(props, "SDL.window.amigaos4.screen", screen); TODO: set or not?
+        // SDL_SetProperty(props, "SDL.window.amigaos4.screen", screen); TODO: set or not?
         SDL_SetPointerProperty(props, "SDL.window.amigaos4.window", syswin);
     } else {
         dprintf("Couldn't create window\n");
@@ -597,8 +596,7 @@ OS4_CreateControls(SDL_VideoDevice *_this, SDL_Window *window)
     }
 }
 
-bool
-OS4_CreateWindow(SDL_VideoDevice *_this, SDL_Window * window, SDL_PropertiesID create_props)
+bool OS4_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_PropertiesID create_props)
 {
     struct Window *syswin = (struct Window *)SDL_GetPointerProperty(create_props, "amigaos4.window",
                                                                     SDL_GetPointerProperty(create_props, "sdl2-compat.external_window", NULL));
@@ -680,12 +678,11 @@ OS4_CreateWindow(SDL_VideoDevice *_this, SDL_Window * window, SDL_PropertiesID c
     return true;
 }
 
-void
-OS4_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window *window)
 {
     SDL_WindowData *data = window->internal;
 
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (!data->syswin) {
         dprintf("NULL syswin\n");
@@ -697,8 +694,7 @@ OS4_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window * window)
     IIntuition->SetWindowTitles(data->syswin, title, title);
 }
 
-void
-OS4_SetWindowBox(SDL_VideoDevice *_this, SDL_Window * window, SDL_Rect * rect)
+void OS4_SetWindowBox(SDL_VideoDevice *_this, SDL_Window *window, SDL_Rect *rect)
 {
     SDL_WindowData *data = window->internal;
 
@@ -708,11 +704,11 @@ OS4_SetWindowBox(SDL_VideoDevice *_this, SDL_Window * window, SDL_Rect * rect)
     }
 
     const LONG ret = IIntuition->SetWindowAttrs(data->syswin,
-        WA_Left, rect->x,
-        WA_Top, rect->y,
-        WA_InnerWidth, rect->w,
-        WA_InnerHeight, rect->h,
-        TAG_DONE);
+                                                WA_Left, rect->x,
+                                                WA_Top, rect->y,
+                                                WA_InnerWidth, rect->w,
+                                                WA_InnerHeight, rect->h,
+                                                TAG_DONE);
 
     if (ret) {
         dprintf("SetWindowAttrs() returned %ld\n", ret);
@@ -723,8 +719,7 @@ OS4_SetWindowBox(SDL_VideoDevice *_this, SDL_Window * window, SDL_Rect * rect)
     }
 }
 
-bool
-OS4_SetWindowPosition(SDL_VideoDevice *_this, SDL_Window * window)
+bool OS4_SetWindowPosition(SDL_VideoDevice *_this, SDL_Window *window)
 {
     dprintf("New window position %d, %d\n", window->pending.x, window->pending.y);
 
@@ -737,14 +732,13 @@ OS4_SetWindowPosition(SDL_VideoDevice *_this, SDL_Window * window)
     OS4_SetWindowBox(_this, window, &r);
 
     SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED,
-        window->pending.x,
-        window->pending.y);
+                        window->pending.x,
+                        window->pending.y);
 
     return true;
 }
 
-void
-OS4_SetWindowSize(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window)
 {
     SDL_WindowData *data = window->internal;
 
@@ -764,15 +758,14 @@ OS4_SetWindowSize(SDL_VideoDevice *_this, SDL_Window * window)
         OS4_SetWindowBox(_this, window, &window->pending);
 
         SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED,
-            window->pending.w,
-            window->pending.h);
+                            window->pending.w,
+                            window->pending.h);
     } else {
         dprintf("Ignored size request %d*%d\n", width, height);
     }
 }
 
-void
-OS4_ShowWindow(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     SDL_WindowData *data = window->internal;
 
@@ -790,8 +783,8 @@ OS4_ShowWindow(SDL_VideoDevice *_this, SDL_Window * window)
 
     // TODO: could use ShowWindow but what we pass for the Other?
     LONG ret = IIntuition->SetWindowAttrs(data->syswin,
-        WA_Hidden, FALSE,
-        TAG_DONE);
+                                          WA_Hidden, FALSE,
+                                          TAG_DONE);
 
     if (ret) {
         dprintf("SetWindowAttrs() returned %ld\n", ret);
@@ -809,8 +802,7 @@ OS4_ShowWindow(SDL_VideoDevice *_this, SDL_Window * window)
     OS4_RefreshCursorState();
 }
 
-void
-OS4_HideWindow(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_HideWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     SDL_WindowData *data = window->internal;
 
@@ -834,8 +826,7 @@ OS4_HideWindow(SDL_VideoDevice *_this, SDL_Window * window)
     }
 }
 
-void
-OS4_RaiseWindow(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_RaiseWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     SDL_WindowData *data = window->internal;
 
@@ -851,7 +842,7 @@ OS4_RaiseWindow(SDL_VideoDevice *_this, SDL_Window * window)
 }
 
 static void
-OS4_CloseSystemWindow(SDL_VideoDevice *_this, SDL_VideoDisplay *display, struct Window * window)
+OS4_CloseSystemWindow(SDL_VideoDevice *_this, SDL_VideoDisplay *display, struct Window *window)
 {
     if (!window) {
         dprintf("NULL window\n");
@@ -868,7 +859,7 @@ OS4_CloseSystemWindow(SDL_VideoDevice *_this, SDL_VideoDisplay *display, struct 
 }
 
 static void
-OS4_CloseWindow(SDL_VideoDevice *_this, SDL_Window * sdlwin)
+OS4_CloseWindow(SDL_VideoDevice *_this, SDL_Window *sdlwin)
 {
     SDL_WindowData *data = sdlwin->internal;
 
@@ -903,16 +894,16 @@ OS4_CloseWindow(SDL_VideoDevice *_this, SDL_Window * sdlwin)
 }
 
 #ifdef DEBUG
-static const char*
+static const char *
 OS4_DecodeFullscreenOp(SDL_FullscreenOp fullscreen)
 {
-    switch(fullscreen) {
-        case SDL_FULLSCREEN_OP_LEAVE:
-            return "leave fullscreen";
-        case SDL_FULLSCREEN_OP_ENTER:
-            return "enter fullscreen";
-        case SDL_FULLSCREEN_OP_UPDATE:
-            return "update";
+    switch (fullscreen) {
+    case SDL_FULLSCREEN_OP_LEAVE:
+        return "leave fullscreen";
+    case SDL_FULLSCREEN_OP_ENTER:
+        return "enter fullscreen";
+    case SDL_FULLSCREEN_OP_UPDATE:
+        return "update";
     }
 
     return "unknown";
@@ -920,7 +911,7 @@ OS4_DecodeFullscreenOp(SDL_FullscreenOp fullscreen)
 #endif
 
 SDL_FullscreenResult
-OS4_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window * window, SDL_VideoDisplay * display, SDL_FullscreenOp fullscreen)
+OS4_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window *window, SDL_VideoDisplay *display, SDL_FullscreenOp fullscreen)
 {
     if (window->is_destroying) {
         // This function gets also called during window closing
@@ -963,7 +954,7 @@ OS4_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window * window, SDL_VideoDi
 
     if (data->syswin) {
         dprintf("Mode change detected, closing old window '%s' (%p)\n",
-            window->title, data->syswin);
+                window->title, data->syswin);
 
         OS4_GetWindowSize(data->syswin, &oldWidth, &oldHeight);
         OS4_CloseWindow(_this, window);
@@ -1002,7 +993,7 @@ OS4_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window * window, SDL_VideoDi
         if (oldWidth != width || oldHeight != height) {
             dprintf("Inform SDL about window resize\n");
             SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED,
-                width, height);
+                                width, height);
         }
     }
 
@@ -1025,8 +1016,7 @@ OS4_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window * window, SDL_VideoDi
 }
 
 // This may be called from os4events.c
-bool
-OS4_SetWindowGrabPrivate(SDL_VideoDevice *_this, struct Window * w, bool activate)
+bool OS4_SetWindowGrabPrivate(SDL_VideoDevice *_this, struct Window *w, bool activate)
 {
     if (!w) {
         return SDL_SetError("NULL syswin");
@@ -1035,8 +1025,8 @@ OS4_SetWindowGrabPrivate(SDL_VideoDevice *_this, struct Window * w, bool activat
     struct IBox grabBox = {
         w->BorderLeft,
         w->BorderTop,
-        w->Width  - w->BorderLeft - w->BorderRight,
-        w->Height - w->BorderTop  - w->BorderBottom
+        w->Width - w->BorderLeft - w->BorderRight,
+        w->Height - w->BorderTop - w->BorderBottom
     };
 
     LONG ret;
@@ -1047,14 +1037,14 @@ OS4_SetWindowGrabPrivate(SDL_VideoDevice *_this, struct Window * w, bool activat
         IIntuition->ActivateWindow(w);
 
         ret = IIntuition->SetWindowAttrs(w,
-            WA_MouseLimits, &grabBox,
-            WA_GrabFocus, POINTER_GRAB_TIMEOUT,
-            TAG_DONE);
+                                         WA_MouseLimits, &grabBox,
+                                         WA_GrabFocus, POINTER_GRAB_TIMEOUT,
+                                         TAG_DONE);
     } else {
         ret = IIntuition->SetWindowAttrs(w,
-            WA_MouseLimits, NULL,
-            WA_GrabFocus, 0,
-            TAG_DONE);
+                                         WA_MouseLimits, NULL,
+                                         WA_GrabFocus, 0,
+                                         TAG_DONE);
     }
 
     if (ret) {
@@ -1062,12 +1052,11 @@ OS4_SetWindowGrabPrivate(SDL_VideoDevice *_this, struct Window * w, bool activat
     }
 
     dprintf("Window %p ('%s') input was %s\n",
-        w, w->Title, activate ? "grabbed" : "released");
+            w, w->Title, activate ? "grabbed" : "released");
     return true;
 }
 
-bool
-OS4_SetWindowMouseGrab(SDL_VideoDevice *_this, SDL_Window * window, bool grabbed)
+bool OS4_SetWindowMouseGrab(SDL_VideoDevice *_this, SDL_Window *window, bool grabbed)
 {
     SDL_WindowData *data = window->internal;
 
@@ -1075,8 +1064,7 @@ OS4_SetWindowMouseGrab(SDL_VideoDevice *_this, SDL_Window * window, bool grabbed
     return OS4_SetWindowGrabPrivate(_this, data->syswin, grabbed);
 }
 
-void
-OS4_DestroyWindow(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     SDL_WindowData *data = window->internal;
 
@@ -1105,14 +1093,13 @@ OS4_DestroyWindow(SDL_VideoDevice *_this, SDL_Window * window)
     window->internal = NULL;
 }
 
-bool
-OS4_SetWindowHitTest(SDL_Window * window, bool enabled)
+bool OS4_SetWindowHitTest(SDL_Window *window, bool enabled)
 {
     return true; // just succeed, the real work is done elsewhere
 }
 
 static bool
-OS4_SetWindowOpacityPrivate(struct Window * window, const UBYTE value)
+OS4_SetWindowOpacityPrivate(struct Window *window, const UBYTE value)
 {
     const LONG ret = IIntuition->SetWindowAttrs(
         window,
@@ -1127,8 +1114,7 @@ OS4_SetWindowOpacityPrivate(struct Window * window, const UBYTE value)
     return true;
 }
 
-bool
-OS4_SetWindowOpacity(SDL_VideoDevice *_this, SDL_Window * window, float opacity)
+bool OS4_SetWindowOpacity(SDL_VideoDevice *_this, SDL_Window *window, float opacity)
 {
     struct Window *syswin = window->internal->syswin;
 
@@ -1143,8 +1129,7 @@ OS4_SetWindowOpacity(SDL_VideoDevice *_this, SDL_Window * window, float opacity)
     return OS4_SetWindowOpacityPrivate(syswin, value);
 }
 
-bool
-OS4_GetWindowBordersSize(SDL_VideoDevice *_this, SDL_Window * window, int * top, int * left, int * bottom, int * right)
+bool OS4_GetWindowBordersSize(SDL_VideoDevice *_this, SDL_Window *window, int *top, int *left, int *bottom, int *right)
 {
     struct Window *syswin = window->internal->syswin;
 
@@ -1171,8 +1156,7 @@ OS4_GetWindowBordersSize(SDL_VideoDevice *_this, SDL_Window * window, int * top,
     return true;
 }
 
-void
-OS4_SetWindowMinMaxSize(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_SetWindowMinMaxSize(SDL_VideoDevice *_this, SDL_Window *window)
 {
     if (window->flags & SDL_WINDOW_RESIZABLE) {
         SDL_WindowData *data = window->internal;
@@ -1183,8 +1167,7 @@ OS4_SetWindowMinMaxSize(SDL_VideoDevice *_this, SDL_Window * window)
     }
 }
 
-void
-OS4_MaximizeWindow(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_MaximizeWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     SDL_WindowData *data = window->internal;
 
@@ -1193,8 +1176,8 @@ OS4_MaximizeWindow(SDL_VideoDevice *_this, SDL_Window * window)
         return;
     }
 
-    struct Window* syswin = data->syswin;
-    struct Screen* screen = syswin->WScreen;
+    struct Window *syswin = data->syswin;
+    struct Screen *screen = syswin->WScreen;
 
     const int borderWidth = syswin->BorderLeft + syswin->BorderRight;
     const int borderHeight = syswin->BorderTop + syswin->BorderBottom;
@@ -1220,23 +1203,21 @@ OS4_MaximizeWindow(SDL_VideoDevice *_this, SDL_Window * window)
     SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MAXIMIZED, 0, 0);
 }
 
-void
-OS4_MinimizeWindow(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_MinimizeWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     dprintf("Minimizing '%s'\n", window->title);
 
     OS4_IconifyWindow(_this, window);
 }
 
-void
-OS4_RestoreWindow(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_RestoreWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     if (window->flags & SDL_WINDOW_MINIMIZED) {
         dprintf("Restoring iconified '%s'\n", window->title);
         OS4_UniconifyWindow(_this, window);
     } else if (window->flags & SDL_WINDOW_MAXIMIZED) {
         dprintf("Restoring '%s' to x %d, y %d, w %d, h %d\n", window->title,
-            window->floating.x, window->floating.y, window->floating.w, window->floating.h);
+                window->floating.x, window->floating.y, window->floating.w, window->floating.h);
 
         OS4_SetWindowBox(_this, window, &window->floating);
 
@@ -1246,7 +1227,7 @@ OS4_RestoreWindow(SDL_VideoDevice *_this, SDL_Window * window)
     }
 }
 
-static struct DiskObject*
+static struct DiskObject *
 OS4_GetDiskObject(void)
 {
     struct DiskObject *diskObject = NULL;
@@ -1267,8 +1248,7 @@ OS4_GetDiskObject(void)
     return diskObject;
 }
 
-void
-OS4_IconifyWindow(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_IconifyWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     if (window->flags & SDL_WINDOW_MINIMIZED) {
         dprintf("Window '%s' is already iconified\n", window->title);
@@ -1310,8 +1290,7 @@ OS4_IconifyWindow(SDL_VideoDevice *_this, SDL_Window * window)
     IIcon->FreeDiskObject(diskObject);
 }
 
-void
-OS4_UniconifyWindow(SDL_VideoDevice *_this, SDL_Window * window)
+void OS4_UniconifyWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     SDL_WindowData *data = window->internal;
 
@@ -1328,7 +1307,7 @@ OS4_UniconifyWindow(SDL_VideoDevice *_this, SDL_Window * window)
 }
 
 static void
-OS4_RecreateWindow(SDL_VideoDevice *_this, SDL_Window * window)
+OS4_RecreateWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     if (window->flags & SDL_WINDOW_EXTERNAL) {
         dprintf("Cannot modify native window '%s'\n", window->title);
@@ -1358,20 +1337,17 @@ OS4_RecreateWindow(SDL_VideoDevice *_this, SDL_Window * window)
     }
 }
 
-void
-OS4_SetWindowResizable (SDL_VideoDevice *_this, SDL_Window * window, bool resizable)
+void OS4_SetWindowResizable(SDL_VideoDevice *_this, SDL_Window *window, bool resizable)
 {
     OS4_RecreateWindow(_this, window);
 }
 
-void
-OS4_SetWindowBordered(SDL_VideoDevice *_this, SDL_Window * window, bool bordered)
+void OS4_SetWindowBordered(SDL_VideoDevice *_this, SDL_Window *window, bool bordered)
 {
     OS4_RecreateWindow(_this, window);
 }
 
-void
-OS4_SetWindowAlwaysOnTop(SDL_VideoDevice *_this, SDL_Window * window, bool on_top)
+void OS4_SetWindowAlwaysOnTop(SDL_VideoDevice *_this, SDL_Window *window, bool on_top)
 {
     SDL_WindowData *data = window->internal;
 
@@ -1387,8 +1363,7 @@ OS4_SetWindowAlwaysOnTop(SDL_VideoDevice *_this, SDL_Window * window, bool on_to
     }
 }
 
-static
-void OS4_FlashWindowPrivate(struct Window * window)
+static void OS4_FlashWindowPrivate(struct Window *window)
 {
     // There is no system support to handle flashing but let's improvise
     // something using window opaqueness (requires compositing effects)
@@ -1417,8 +1392,7 @@ void OS4_FlashWindowPrivate(struct Window * window)
     OS4_SetWindowOpacityPrivate(window, opacity);
 }
 
-bool
-OS4_FlashWindow(SDL_VideoDevice *_this, SDL_Window * window, SDL_FlashOperation operation)
+bool OS4_FlashWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_FlashOperation operation)
 {
     SDL_WindowData *data = window->internal;
 
@@ -1427,12 +1401,12 @@ OS4_FlashWindow(SDL_VideoDevice *_this, SDL_Window * window, SDL_FlashOperation 
     }
 
     switch (operation) {
-        case SDL_FLASH_BRIEFLY:
-        case SDL_FLASH_UNTIL_FOCUSED:
-            OS4_FlashWindowPrivate(data->syswin);
-            break;
-        case SDL_FLASH_CANCEL:
-            break;
+    case SDL_FLASH_BRIEFLY:
+    case SDL_FLASH_UNTIL_FOCUSED:
+        OS4_FlashWindowPrivate(data->syswin);
+        break;
+    case SDL_FLASH_CANCEL:
+        break;
     }
 
     return true;

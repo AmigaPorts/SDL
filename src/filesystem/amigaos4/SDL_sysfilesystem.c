@@ -41,7 +41,7 @@ bool OS4_CreateDirTree(const char *path)
         return SDL_SetError("IDOS nullptr");
     }
 
-    char* temp = SDL_strdup(path);
+    char *temp = SDL_strdup(path);
 
     if (!temp) {
         return SDL_SetError("Failed to create temporary path");
@@ -80,12 +80,12 @@ bool OS4_CreateDirTree(const char *path)
 
 char *SDL_SYS_GetBasePath(void)
 {
-    char* buffer = NULL;
-    const char* const basePath = "PROGDIR:";
+    char *buffer = NULL;
+    const char *const basePath = "PROGDIR:";
 
     size_t len = SDL_strlen(basePath) + 1;
 
-    buffer = (char *) SDL_calloc(1, len);
+    buffer = (char *)SDL_calloc(1, len);
     if (!buffer) {
         SDL_OutOfMemory();
         return NULL;
@@ -105,14 +105,14 @@ char *SDL_SYS_GetExeName(void)
 
     const size_t maxPathLen = 255;
     char pathBuffer[maxPathLen];
-    char* appName = NULL;
+    char *appName = NULL;
 
     if (IDOS->GetCliProgramName(pathBuffer, maxPathLen - 1)) {
         dprintf("GetCliProgramName: '%s'\n", pathBuffer);
     } else {
         dprintf("Failed to get CLI program name, checking task node\n");
 
-        struct Task* me = IExec->FindTask(NULL);
+        struct Task *me = IExec->FindTask(NULL);
         SDL_snprintf(pathBuffer, maxPathLen, "%s", ((struct Node *)me)->ln_Name);
     }
 
@@ -124,9 +124,9 @@ char *SDL_SYS_GetExeName(void)
 
 char *SDL_SYS_GetPrefPath(const char *org, const char *app)
 {
-    const char* const envPath = "ENVARC:";
+    const char *const envPath = "ENVARC:";
     size_t len = SDL_strlen(envPath) + 1;
-    char* buffer = NULL;
+    char *buffer = NULL;
 
     if (*org) {
         len += SDL_strlen(org) + 1;
@@ -136,7 +136,7 @@ char *SDL_SYS_GetPrefPath(const char *org, const char *app)
         len += SDL_strlen(app) + 1;
     }
 
-    buffer = (char *) SDL_calloc(1, len);
+    buffer = (char *)SDL_calloc(1, len);
     if (!buffer) {
         SDL_OutOfMemory();
         return NULL;
@@ -162,23 +162,23 @@ char *SDL_SYS_GetPrefPath(const char *org, const char *app)
 
 char *SDL_SYS_GetUserFolder(SDL_Folder folder)
 {
-    const char* const path = "PROGDIR:";
+    const char *const path = "PROGDIR:";
     const size_t pathLen = strlen(path) + 1;
-    char* folderPath = NULL;
+    char *folderPath = NULL;
 
     switch (folder) {
-        case SDL_FOLDER_HOME:
-        case SDL_FOLDER_DOCUMENTS:
-            folderPath = SDL_malloc(pathLen);
-            if (folderPath) {
-                SDL_snprintf(folderPath, pathLen, "%s", path);
-            } else {
-                SDL_OutOfMemory();
-            }
-            break;
-        default:
-            SDL_SetError("Unsupported user folder");
-            break;
+    case SDL_FOLDER_HOME:
+    case SDL_FOLDER_DOCUMENTS:
+        folderPath = SDL_malloc(pathLen);
+        if (folderPath) {
+            SDL_snprintf(folderPath, pathLen, "%s", path);
+        } else {
+            SDL_OutOfMemory();
+        }
+        break;
+    default:
+        SDL_SetError("Unsupported user folder");
+        break;
     }
 
     return folderPath;
@@ -211,7 +211,7 @@ char *SDL_SYS_GetCurrentDirectory(void)
     const size_t len = bufferLen + 2;
     const char lastChar = buffer[bufferLen - 1];
 
-    char* result = SDL_malloc(len);
+    char *result = SDL_malloc(len);
 
     if (!result) {
         SDL_OutOfMemory();

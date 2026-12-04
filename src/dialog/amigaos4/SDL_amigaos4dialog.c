@@ -28,20 +28,20 @@
 typedef struct
 {
     const SDL_DialogFileFilter *filters;
-    const char* title;
-    const char* accept;
-    const char* cancel;
-    const char* default_file;
-    const char* default_dir;
-    struct Window* window;
+    const char *title;
+    const char *accept;
+    const char *cancel;
+    const char *default_file;
+    const char *default_dir;
+    struct Window *window;
     bool allow_many;
     bool save;
     bool dir_only;
     SDL_DialogFileCallback callback;
-    void* userdata;
+    void *userdata;
 } OS4_DialogArgs;
 
-static void OS4_FreeDialogArgs(OS4_DialogArgs* args)
+static void OS4_FreeDialogArgs(OS4_DialogArgs *args)
 {
     dprintf("");
 
@@ -64,11 +64,11 @@ static void OS4_HandleMultiselection(struct FileRequester *req, OS4_DialogArgs *
 {
     SDL_DialogFileCallback callback = args->callback;
 
-    char **paths = SDL_calloc(sizeof(char*), req->fr_NumArgs + 1);
+    char **paths = SDL_calloc(sizeof(char *), req->fr_NumArgs + 1);
 
     if (paths) {
         size_t pathLen = strlen(req->fr_Drawer);
-        const char* separator = "/";
+        const char *separator = "/";
 
         if (pathLen > 0) {
             // Try to handle existing path separators
@@ -81,7 +81,7 @@ static void OS4_HandleMultiselection(struct FileRequester *req, OS4_DialogArgs *
         }
 
         for (int i = 0; i < req->fr_NumArgs; i++) {
-            const char* filename = req->fr_ArgList[i].wa_Name;
+            const char *filename = req->fr_ArgList[i].wa_Name;
             const size_t totalLen = pathLen + strlen(filename) + 1;
 
             paths[i] = SDL_calloc(totalLen, 1);
@@ -99,7 +99,7 @@ static void OS4_HandleMultiselection(struct FileRequester *req, OS4_DialogArgs *
         }
 
         paths[req->fr_NumArgs] = NULL;
-        callback(args->userdata, (const char* const*)paths, -1);
+        callback(args->userdata, (const char *const *)paths, -1);
 
         for (int i = 0; i < req->fr_NumArgs; i++) {
             SDL_free(paths[i]);
@@ -119,7 +119,7 @@ static void OS4_HandleSingleFile(struct FileRequester *req, OS4_DialogArgs *args
     size_t pathLen = strlen(req->fr_Drawer);
 
     if (pathLen > 0) {
-        const char* separator = "/";
+        const char *separator = "/";
 
         // Try to handle existing path separators
         const char lastChar = req->fr_Drawer[pathLen - 1];
@@ -129,9 +129,9 @@ static void OS4_HandleSingleFile(struct FileRequester *req, OS4_DialogArgs *args
 
         pathLen++; // Include separator
 
-        const char* filename = req->fr_File;
+        const char *filename = req->fr_File;
         const size_t totalLen = pathLen + strlen(filename) + 1;
-        char* path = SDL_calloc(totalLen, 1);
+        char *path = SDL_calloc(totalLen, 1);
 
         if (path) {
             snprintf(path, totalLen, "%s%s%s", req->fr_Drawer, separator, filename);
@@ -162,18 +162,18 @@ static void OS4_ShowDialog(OS4_DialogArgs *args)
             args->default_file);
 
     struct FileRequester *req = IAsl->AllocAslRequestTags(ASL_FileRequest,
-        ASLFR_Window, args->window,
-        ASLFR_TitleText, args->title,
-        ASLFR_PositiveText, args->accept,
-        ASLFR_NegativeText, args->cancel,
-        ASLFR_InitialFile, args->default_file,
-        ASLFR_InitialDrawer, args->default_dir,
-        //ASLFR_InitialPattern, TODO: filters
-        ASLFR_DoMultiSelect, args->allow_many,
-        ASLFR_DoSaveMode, args->save,
-        ASLFR_DrawersOnly, args->dir_only,
-        ASLFR_PrivateIDCMP, TRUE,
-        TAG_DONE);
+                                                          ASLFR_Window, args->window,
+                                                          ASLFR_TitleText, args->title,
+                                                          ASLFR_PositiveText, args->accept,
+                                                          ASLFR_NegativeText, args->cancel,
+                                                          ASLFR_InitialFile, args->default_file,
+                                                          ASLFR_InitialDrawer, args->default_dir,
+                                                          // ASLFR_InitialPattern, TODO: filters
+                                                          ASLFR_DoMultiSelect, args->allow_many,
+                                                          ASLFR_DoSaveMode, args->save,
+                                                          ASLFR_DrawersOnly, args->dir_only,
+                                                          ASLFR_PrivateIDCMP, TRUE,
+                                                          TAG_DONE);
 
     if (req) {
         const BOOL result = IAsl->AslRequestTags(req, TAG_DONE);
@@ -205,16 +205,16 @@ static void OS4_ShowDialog(OS4_DialogArgs *args)
     }
 }
 
-static int OS4_DialogThread(void* ptr)
+static int OS4_DialogThread(void *ptr)
 {
     OS4_ShowDialog(ptr);
     OS4_FreeDialogArgs(ptr);
     return 0;
 }
 
-static void OS4_ShowFileDialog(SDL_DialogFileCallback callback, void* userdata, struct Window* window,
-                               const SDL_DialogFileFilter *filters, int nfilters, const char* default_location, bool allow_many, bool is_save,
-                               const char* title, const char* accept, const char* cancel)
+static void OS4_ShowFileDialog(SDL_DialogFileCallback callback, void *userdata, struct Window *window,
+                               const SDL_DialogFileFilter *filters, int nfilters, const char *default_location, bool allow_many, bool is_save,
+                               const char *title, const char *accept, const char *cancel)
 {
     OS4_DialogArgs *args = SDL_calloc(sizeof(OS4_DialogArgs), 1);
 
@@ -224,7 +224,8 @@ static void OS4_ShowFileDialog(SDL_DialogFileCallback callback, void* userdata, 
         return;
     }
 
-    args->title = title ? title : is_save ? SDL_strdup("Save file...") : SDL_strdup("Open file...");
+    args->title = title ? title : is_save ? SDL_strdup("Save file...")
+                                          : SDL_strdup("Open file...");
     args->accept = accept;
     args->cancel = cancel;
     args->filters = filters;
@@ -237,7 +238,7 @@ static void OS4_ShowFileDialog(SDL_DialogFileCallback callback, void* userdata, 
     args->callback = callback;
     args->userdata = userdata;
 
-    SDL_Thread *thread = SDL_CreateThread(OS4_DialogThread, "SDL_ShowFileDialog", (void *) args);
+    SDL_Thread *thread = SDL_CreateThread(OS4_DialogThread, "SDL_ShowFileDialog", (void *)args);
 
     if (thread == NULL) {
         callback(userdata, NULL, -1);
@@ -249,9 +250,9 @@ static void OS4_ShowFileDialog(SDL_DialogFileCallback callback, void* userdata, 
 }
 
 // TODO: probably file + folder code could be merged into one
-static void OS4_ShowFolderDialog(SDL_DialogFileCallback callback, void* userdata, struct Window* window,
-                                 const char* default_location, bool allow_many,
-                                 const char* title, const char* accept, const char* cancel)
+static void OS4_ShowFolderDialog(SDL_DialogFileCallback callback, void *userdata, struct Window *window,
+                                 const char *default_location, bool allow_many,
+                                 const char *title, const char *accept, const char *cancel)
 {
     OS4_DialogArgs *args = SDL_calloc(sizeof(OS4_DialogArgs), 1);
 
@@ -274,7 +275,7 @@ static void OS4_ShowFolderDialog(SDL_DialogFileCallback callback, void* userdata
     args->callback = callback;
     args->userdata = userdata;
 
-    SDL_Thread *thread = SDL_CreateThread(OS4_DialogThread, "SDL_ShowFolderDialog", (void *) args);
+    SDL_Thread *thread = SDL_CreateThread(OS4_DialogThread, "SDL_ShowFolderDialog", (void *)args);
 
     if (thread == NULL) {
         callback(userdata, NULL, -1);
@@ -289,9 +290,9 @@ void SDL_SYS_ShowFileDialogWithProperties(SDL_FileDialogType type, SDL_DialogFil
 {
     /* The internal functions will start threads, and the properties may be freed as soon as this function returns.
        Save a copy of what we need before invoking the functions and starting the threads. */
-    SDL_Window* window = SDL_GetPointerProperty(props, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, NULL);
+    SDL_Window *window = SDL_GetPointerProperty(props, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, NULL);
     SDL_DialogFileFilter *filters = SDL_GetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, NULL);
-    int nfilters = (int) SDL_GetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, 0);
+    int nfilters = (int)SDL_GetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, 0);
     bool allow_many = SDL_GetBooleanProperty(props, SDL_PROP_FILE_DIALOG_MANY_BOOLEAN, false);
 
     struct Window *syswin = NULL;
@@ -302,10 +303,10 @@ void SDL_SYS_ShowFileDialogWithProperties(SDL_FileDialogType type, SDL_DialogFil
         dprintf("Syswin %p\n", syswin);
     }
 
-    const char* default_location = SDL_GetStringProperty(props, SDL_PROP_FILE_DIALOG_LOCATION_STRING, NULL);
-    const char* title = SDL_GetStringProperty(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, NULL);
-    const char* accept = SDL_GetStringProperty(props, SDL_PROP_FILE_DIALOG_ACCEPT_STRING, NULL);
-    const char* cancel = SDL_GetStringProperty(props, SDL_PROP_FILE_DIALOG_CANCEL_STRING, NULL);
+    const char *default_location = SDL_GetStringProperty(props, SDL_PROP_FILE_DIALOG_LOCATION_STRING, NULL);
+    const char *title = SDL_GetStringProperty(props, SDL_PROP_FILE_DIALOG_TITLE_STRING, NULL);
+    const char *accept = SDL_GetStringProperty(props, SDL_PROP_FILE_DIALOG_ACCEPT_STRING, NULL);
+    const char *cancel = SDL_GetStringProperty(props, SDL_PROP_FILE_DIALOG_CANCEL_STRING, NULL);
 
     // Copy strings because SDL_Dialog destroys properties
     default_location = default_location ? SDL_strdup(default_location) : SDL_strdup("");
@@ -318,11 +319,13 @@ void SDL_SYS_ShowFileDialogWithProperties(SDL_FileDialogType type, SDL_DialogFil
     cancel = cancel ? SDL_strdup(cancel) : SDL_strdup("Cancel");
 
     switch (type) {
-    case SDL_FILEDIALOG_SAVEFILE: {
+    case SDL_FILEDIALOG_SAVEFILE:
+    {
         const bool is_save = true;
         OS4_ShowFileDialog(callback, userdata, syswin, filters, nfilters, default_location, allow_many, is_save, title, accept, cancel);
     } break;
-    case SDL_FILEDIALOG_OPENFILE: {
+    case SDL_FILEDIALOG_OPENFILE:
+    {
         const bool is_save = false;
         OS4_ShowFileDialog(callback, userdata, syswin, filters, nfilters, default_location, allow_many, is_save, title, accept, cancel);
     } break;
@@ -331,4 +334,3 @@ void SDL_SYS_ShowFileDialogWithProperties(SDL_FileDialogType type, SDL_DialogFil
         break;
     }
 }
-

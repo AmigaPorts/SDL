@@ -48,7 +48,7 @@ bool SDL_SYS_EnumerateDirectory(const char *path, SDL_EnumerateDirectoryCallback
         return SDL_SetError("Empty path");
     }
 
-    APTR context = IDOS->ObtainDirContextTags(EX_StringNameInput, path, EX_DataFields, (EXF_NAME|EXF_LINK|EXF_TYPE), TAG_DONE);
+    APTR context = IDOS->ObtainDirContextTags(EX_StringNameInput, path, EX_DataFields, (EXF_NAME | EXF_LINK | EXF_TYPE), TAG_DONE);
 
     if (!context) {
         return SDL_SetError("Failed to obtain dir context for '%s' (err %ld)", path, IDOS->IoErr());
@@ -134,7 +134,7 @@ bool SDL_SYS_RenamePath(const char *oldpath, const char *newpath)
     return true;
 }
 
-static bool OS4_CloseFile(BPTR file, const char* name)
+static bool OS4_CloseFile(BPTR file, const char *name)
 {
     const int32 success = IDOS->Close(file);
 
@@ -153,7 +153,7 @@ bool SDL_SYS_CopyFile(const char *oldpath, const char *newpath)
 
     const size_t maxlen = 32 * 1024;
 
-    char* buffer = (char *)SDL_malloc(maxlen);
+    char *buffer = (char *)SDL_malloc(maxlen);
     if (!buffer) {
         return SDL_OutOfMemory();
     }
@@ -235,4 +235,3 @@ bool SDL_SYS_GetPathInfo(const char *path, SDL_PathInfo *info)
 }
 
 #endif // SDL_FSOPS_AMIGAOS4
-

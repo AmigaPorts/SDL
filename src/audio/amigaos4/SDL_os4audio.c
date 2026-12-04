@@ -31,7 +31,7 @@
 #include <proto/exec.h>
 
 static bool
-OS4_OpenAhiDevice(OS4AudioData * os4data)
+OS4_OpenAhiDevice(OS4AudioData *os4data)
 {
     if (os4data->deviceOpen) {
         dprintf("Device already open\n");
@@ -49,11 +49,11 @@ OS4_OpenAhiDevice(OS4AudioData * os4data)
 
     // Create a iorequest for the device
     os4data->ahiRequest[0] = (struct AHIRequest *)
-        IExec->AllocSysObjectTags(
-            ASOT_IOREQUEST,
-            ASOIOR_ReplyPort, os4data->ahiReplyPort,
-            ASOIOR_Size,      sizeof(struct AHIRequest),
-            TAG_DONE);
+                                 IExec->AllocSysObjectTags(
+                                     ASOT_IOREQUEST,
+                                     ASOIOR_ReplyPort, os4data->ahiReplyPort,
+                                     ASOIOR_Size, sizeof(struct AHIRequest),
+                                     TAG_DONE);
 
     if (!os4data->ahiRequest[0]) {
         dprintf("Failed to create IO request\n");
@@ -71,10 +71,10 @@ OS4_OpenAhiDevice(OS4AudioData * os4data)
 
     // Create a copy
     os4data->ahiRequest[1] = (struct AHIRequest *)
-        IExec->AllocSysObjectTags(
-            ASOT_IOREQUEST,
-            ASOIOR_Duplicate, os4data->ahiRequest[0],
-            TAG_DONE);
+                                 IExec->AllocSysObjectTags(
+                                     ASOT_IOREQUEST,
+                                     ASOIOR_Duplicate, os4data->ahiRequest[0],
+                                     TAG_DONE);
 
     if (!os4data->ahiRequest[1]) {
         dprintf("Failed to duplicate IO request\n");
@@ -92,7 +92,7 @@ OS4_OpenAhiDevice(OS4AudioData * os4data)
 }
 
 static void
-OS4_CloseAhiDevice(OS4AudioData * os4data)
+OS4_CloseAhiDevice(OS4AudioData *os4data)
 {
     if (os4data->ahiRequest[0]) {
         if (os4data->link) {
@@ -156,17 +156,17 @@ OS4_SwapBuffer(int current)
 }
 
 static void
-OS4_FillCaptureRequest(struct AHIRequest * request, void * buffer, int length, int frequency, int type)
+OS4_FillCaptureRequest(struct AHIRequest *request, void *buffer, int length, int frequency, int type)
 {
     request->ahir_Std.io_Message.mn_Node.ln_Pri = 60;
-    request->ahir_Std.io_Data    = buffer,
-    request->ahir_Std.io_Length  = length;
+    request->ahir_Std.io_Data = buffer,
+    request->ahir_Std.io_Length = length;
     request->ahir_Std.io_Command = CMD_READ;
-    request->ahir_Volume         = 0x10000;
-    request->ahir_Position       = 0x8000;
-    request->ahir_Link           = NULL;
-    request->ahir_Frequency      = frequency;
-    request->ahir_Type           = type;
+    request->ahir_Volume = 0x10000;
+    request->ahir_Position = 0x8000;
+    request->ahir_Link = NULL;
+    request->ahir_Frequency = frequency;
+    request->ahir_Type = type;
 }
 
 static void
@@ -219,7 +219,7 @@ OS4_OpenDevice(SDL_AudioDevice *_this)
 
     dprintf("Called for device %p\n", _this);
 
-    _this->hidden = (OS4AudioData *) SDL_calloc(1, sizeof(OS4AudioData));
+    _this->hidden = (OS4AudioData *)SDL_calloc(1, sizeof(OS4AudioData));
 
     if (!_this->hidden) {
         dprintf("Failed to allocate private data\n");
@@ -229,22 +229,22 @@ OS4_OpenDevice(SDL_AudioDevice *_this)
     os4data = _this->hidden;
 
     switch (_this->spec.format & 0xFF) {
-        case 8:
-            dprintf("8-bits requested, use SDL_AUDIO_S8\n");
-            _this->spec.format = SDL_AUDIO_S8;
-            break;
-        case 16:
-            dprintf("16 bits requested, use SDL_AUDIO_S16BE\n");
-            _this->spec.format = SDL_AUDIO_S16BE;
-            break;
-        case 32:
-            dprintf("32 bits requested, use SDL_AUDIO_S32BE\n");
-            _this->spec.format = SDL_AUDIO_S32BE;
-            break;
-        default:
-            dprintf("%u bits requested, fallback to SDL_AUDIO_S16BE\n", _this->spec.format & 0xFF);
-            _this->spec.format = SDL_AUDIO_S16BE;
-            break;
+    case 8:
+        dprintf("8-bits requested, use SDL_AUDIO_S8\n");
+        _this->spec.format = SDL_AUDIO_S8;
+        break;
+    case 16:
+        dprintf("16 bits requested, use SDL_AUDIO_S16BE\n");
+        _this->spec.format = SDL_AUDIO_S16BE;
+        break;
+    case 32:
+        dprintf("32 bits requested, use SDL_AUDIO_S32BE\n");
+        _this->spec.format = SDL_AUDIO_S32BE;
+        break;
+    default:
+        dprintf("%u bits requested, fallback to SDL_AUDIO_S16BE\n", _this->spec.format & 0xFF);
+        _this->spec.format = SDL_AUDIO_S16BE;
+        break;
     }
 
     // AHI supports 1, 2 or 8 channels sound: 3-7 channels may be converted to 7.1 format
@@ -260,8 +260,8 @@ OS4_OpenDevice(SDL_AudioDevice *_this)
     SDL_UpdatedAudioDeviceFormat(_this);
 
     os4data->audioBufferSize = _this->buffer_size;
-    os4data->audioBuffer[0] = (Uint8 *) SDL_malloc(os4data->audioBufferSize);
-    os4data->audioBuffer[1] = (Uint8 *) SDL_malloc(os4data->audioBufferSize);
+    os4data->audioBuffer[0] = (Uint8 *)SDL_malloc(os4data->audioBufferSize);
+    os4data->audioBuffer[1] = (Uint8 *)SDL_malloc(os4data->audioBufferSize);
 
     dprintf("SDL audio format = 0x%x\n", _this->spec.format);
     dprintf("Buffer size = %u bytes\n", os4data->audioBufferSize);
@@ -277,37 +277,37 @@ OS4_OpenDevice(SDL_AudioDevice *_this)
     SDL_memset(os4data->audioBuffer[1], SDL_GetSilenceValueForFormat(_this->spec.format), os4data->audioBufferSize);
 
     // Decide AHI format
-    switch(_this->spec.format) {
-        case SDL_AUDIO_S8:
-            os4data->ahiType = (_this->spec.channels < 2) ? AHIST_M8S : AHIST_S8S;
-            break;
+    switch (_this->spec.format) {
+    case SDL_AUDIO_S8:
+        os4data->ahiType = (_this->spec.channels < 2) ? AHIST_M8S : AHIST_S8S;
+        break;
 
-        case SDL_AUDIO_S16BE:
-            os4data->ahiType = (_this->spec.channels < 2) ? AHIST_M16S : AHIST_S16S;
-            break;
+    case SDL_AUDIO_S16BE:
+        os4data->ahiType = (_this->spec.channels < 2) ? AHIST_M16S : AHIST_S16S;
+        break;
 
-        case SDL_AUDIO_S32BE:
-            switch (_this->spec.channels) {
-                case 1:
-                    os4data->ahiType = AHIST_M32S;
-                    break;
-                case 2:
-                    os4data->ahiType = AHIST_S32S;
-                    break;
-                case 8:
-                    os4data->ahiType = AHIST_L7_1;
-                    break;
-                default:
-                    dprintf("Unsupported channel count %u for 32-bit mode\n", _this->spec.channels);
-                    os4data->ahiType = AHIST_M32S;
-                    break;
-            }
+    case SDL_AUDIO_S32BE:
+        switch (_this->spec.channels) {
+        case 1:
+            os4data->ahiType = AHIST_M32S;
             break;
-
+        case 2:
+            os4data->ahiType = AHIST_S32S;
+            break;
+        case 8:
+            os4data->ahiType = AHIST_L7_1;
+            break;
         default:
-            dprintf("Unsupported audio format 0x%X requested\n", _this->spec.format);
-            os4data->ahiType = (_this->spec.channels < 2) ? AHIST_M16S : AHIST_S16S;
+            dprintf("Unsupported channel count %u for 32-bit mode\n", _this->spec.channels);
+            os4data->ahiType = AHIST_M32S;
             break;
+        }
+        break;
+
+    default:
+        dprintf("Unsupported audio format 0x%X requested\n", _this->spec.format);
+        os4data->ahiType = (_this->spec.channels < 2) ? AHIST_M16S : AHIST_S16S;
+        break;
     }
 
     dprintf("AHI format 0x%lX\n", os4data->ahiType);
@@ -354,7 +354,7 @@ OS4_ThreadDeinit(SDL_AudioDevice *_this)
 #define AHI_LFE 7
 
 static void
-OS4_RemapSurround(Sint32* buffer, int samples)
+OS4_RemapSurround(Sint32 *buffer, int samples)
 {
     for (int i = 0; i < samples; i++) {
         Sint32 bl, br, sl, sr, fc, lfe;
@@ -380,12 +380,12 @@ OS4_RemapSurround(Sint32* buffer, int samples)
 static bool
 OS4_PlayDevice(SDL_AudioDevice *_this, const Uint8 *buffer, int buflen)
 {
-    struct AHIRequest  *ahiRequest;
-    SDL_AudioSpec      *spec    = &_this->spec;
-    OS4AudioData       *os4data = _this->hidden;
-    int                 current = os4data->currentBuffer;
+    struct AHIRequest *ahiRequest;
+    SDL_AudioSpec *spec = &_this->spec;
+    OS4AudioData *os4data = _this->hidden;
+    int current = os4data->currentBuffer;
 
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (!os4data->deviceOpen) {
         dprintf("Device is not open\n");
@@ -395,21 +395,21 @@ OS4_PlayDevice(SDL_AudioDevice *_this, const Uint8 *buffer, int buflen)
     ahiRequest = os4data->ahiRequest[current];
 
     ahiRequest->ahir_Std.io_Message.mn_Node.ln_Pri = 60;
-    ahiRequest->ahir_Std.io_Data    = os4data->audioBuffer[current];
-    ahiRequest->ahir_Std.io_Length  = os4data->audioBufferSize;
-    ahiRequest->ahir_Std.io_Offset  = 0;
+    ahiRequest->ahir_Std.io_Data = os4data->audioBuffer[current];
+    ahiRequest->ahir_Std.io_Length = os4data->audioBufferSize;
+    ahiRequest->ahir_Std.io_Offset = 0;
     ahiRequest->ahir_Std.io_Command = CMD_WRITE;
-    ahiRequest->ahir_Volume         = 0x10000;
-    ahiRequest->ahir_Position       = 0x8000;
-    ahiRequest->ahir_Link           = os4data->link;
-    ahiRequest->ahir_Frequency      = spec->freq;
-    ahiRequest->ahir_Type           = os4data->ahiType;
+    ahiRequest->ahir_Volume = 0x10000;
+    ahiRequest->ahir_Position = 0x8000;
+    ahiRequest->ahir_Link = os4data->link;
+    ahiRequest->ahir_Frequency = spec->freq;
+    ahiRequest->ahir_Type = os4data->ahiType;
 
     // Let SDL handle possible conversions between formats, channels etc., but
     // because order of 7.1 channels is different (AHI <-> SDL), remap it here
 
     if (spec->channels == 8) {
-        OS4_RemapSurround((Sint32 *)os4data->audioBuffer[current], os4data->audioBufferSize/sizeof(Sint32)/8 /* TODO: FIXME */);
+        OS4_RemapSurround((Sint32 *)os4data->audioBuffer[current], os4data->audioBufferSize / sizeof(Sint32) / 8 /* TODO: FIXME */);
     }
 
     IExec->SendIO((struct IORequest *)ahiRequest);
@@ -427,7 +427,7 @@ OS4_PlayDevice(SDL_AudioDevice *_this, const Uint8 *buffer, int buflen)
 static Uint8 *
 OS4_GetDeviceBuf(SDL_AudioDevice *_this, int *buffer_size)
 {
-    //dprintf("Called for device %p\n", _this);
+    // dprintf("Called for device %p\n", _this);
 
     if (buffer_size) {
         OS4AudioData *os4data = _this->hidden;
@@ -445,17 +445,17 @@ OS4_GetDeviceBuf(SDL_AudioDevice *_this, int *buffer_size)
 #define RESTART_CAPTURE_THRESHOLD 500
 
 static int
-OS4_RecordDevice(SDL_AudioDevice *_this, void * buffer, int buflen)
+OS4_RecordDevice(SDL_AudioDevice *_this, void *buffer, int buflen)
 {
-    struct AHIRequest  *request;
-    SDL_AudioSpec      *spec    = &_this->spec;
-    OS4AudioData       *os4data = _this->hidden;
+    struct AHIRequest *request;
+    SDL_AudioSpec *spec = &_this->spec;
+    OS4AudioData *os4data = _this->hidden;
     Uint32 now;
     size_t copyLen;
     void *completedBuffer;
     int current;
 
-    //dprintf("Called for device %p, buffer %p, buflen %d, spec %p\n", _this, buffer, buflen, spec);
+    // dprintf("Called for device %p, buffer %p, buflen %d, spec %p\n", _this, buffer, buflen, spec);
 
     if (!os4data->deviceOpen) {
         dprintf("Device is not open\n");
@@ -515,13 +515,13 @@ OS4_RecordDevice(SDL_AudioDevice *_this, void * buffer, int buflen)
     os4data->lastCaptureTicks = now;
     os4data->currentBuffer = current;
 
-    //dprintf("%d bytes copied\n", copyLen);
+    // dprintf("%d bytes copied\n", copyLen);
 
     return copyLen;
 }
 
 static bool
-OS4_Init(SDL_AudioDriverImpl * impl)
+OS4_Init(SDL_AudioDriverImpl *impl)
 {
     if (!OS4_AudioAvailable()) {
         return SDL_SetError("Failed to open AHI device");
@@ -531,16 +531,16 @@ OS4_Init(SDL_AudioDriverImpl * impl)
     impl->OpenDevice = OS4_OpenDevice;
     impl->ThreadInit = OS4_ThreadInit;
     impl->ThreadDeinit = OS4_ThreadDeinit;
-    //impl->WaitDevice = OS4_WaitDevice;
+    // impl->WaitDevice = OS4_WaitDevice;
     impl->PlayDevice = OS4_PlayDevice;
     impl->GetDeviceBuf = OS4_GetDeviceBuf;
-    //impl->WaitRecordingDevice = OS4_WaitRecordingDevice;
+    // impl->WaitRecordingDevice = OS4_WaitRecordingDevice;
     impl->RecordDevice = OS4_RecordDevice;
-    //impl->FlushRecording = OS4_FlushRecording;
+    // impl->FlushRecording = OS4_FlushRecording;
     impl->CloseDevice = OS4_CloseDevice;
-    //impl->FreeDeviceHandle = OS4_FreeDeviceHandle;
-    //impl->DeinitializeStart = OS4_DeinitializeStart;
-    //impl->Deinitialize = OS4_Deinitialize;
+    // impl->FreeDeviceHandle = OS4_FreeDeviceHandle;
+    // impl->DeinitializeStart = OS4_DeinitializeStart;
+    // impl->Deinitialize = OS4_Deinitialize;
 
     impl->ProvidesOwnCallbackThread = false;
     impl->HasRecordingSupport = true;

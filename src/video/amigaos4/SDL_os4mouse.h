@@ -29,13 +29,13 @@ typedef struct OS4_GlobalMouseState
 {
     float x;
     float y;
-    int buttonPressed[SDL_BUTTON_X2+1];
+    int buttonPressed[SDL_BUTTON_X2 + 1];
 } OS4_GlobalMouseState;
 
 extern void OS4_RefreshCursorState(void);
 
-extern void OS4_RestoreSdlCursorForWindow(struct Window * window);
-extern void OS4_ResetCursorForWindow(struct Window * window);
+extern void OS4_RestoreSdlCursorForWindow(struct Window *window);
+extern void OS4_ResetCursorForWindow(struct Window *window);
 
 extern void OS4_InitMouse(SDL_VideoDevice *this);
 extern void OS4_QuitMouse(SDL_VideoDevice *this);

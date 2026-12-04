@@ -32,8 +32,8 @@
 #define CATCOMP_BLOCK
 #include "../../amiga-extra/locale_generated.h"
 
-static struct Locale* locale;
-static struct Catalog* catalog;
+static struct Locale *locale;
+static struct Catalog *catalog;
 static struct LocaleInfo localeInfo;
 
 BOOL OS4_InitLocale(void)
@@ -43,7 +43,7 @@ BOOL OS4_InitLocale(void)
 
         locale = ILocale->OpenLocale(NULL);
         if (locale) {
-            //dprintf("%s\n", locale->loc_LanguageName);
+            // dprintf("%s\n", locale->loc_LanguageName);
             catalog = ILocale->OpenCatalog(NULL, "sdl3.catalog",
                                            TAG_DONE);
             if (!catalog) {
