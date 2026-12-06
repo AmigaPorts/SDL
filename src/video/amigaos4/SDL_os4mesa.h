@@ -24,13 +24,13 @@
 #define SDL_os4mesa_h_
 
 extern int OS4_Mesa_LoadLibrary(_THIS, const char *path);
-extern void* OS4_Mesa_GetProcAddress(_THIS, const char *proc);
+extern void *OS4_Mesa_GetProcAddress(_THIS, const char *proc);
 extern void OS4_Mesa_UnloadLibrary(_THIS);
-extern SDL_GLContext OS4_Mesa_CreateContext(_THIS, SDL_Window * window);
-extern int OS4_Mesa_MakeCurrent(_THIS, SDL_Window * window, SDL_GLContext context);
-extern int OS4_Mesa_SwapWindow(_THIS, SDL_Window * window);
+extern SDL_GLContext OS4_Mesa_CreateContext(_THIS, SDL_Window *window);
+extern int OS4_Mesa_MakeCurrent(_THIS, SDL_Window *window, SDL_GLContext context);
+extern int OS4_Mesa_SwapWindow(_THIS, SDL_Window *window);
 extern void OS4_Mesa_DeleteContext(_THIS, SDL_GLContext context);
 
-extern void OS4_Mesa_UpdateWindowPointer(_THIS, SDL_Window * window);
+extern void OS4_Mesa_UpdateWindowPointer(_THIS, SDL_Window *window);
 
 #endif /* SDL_os4mesa_h_ */

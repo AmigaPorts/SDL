@@ -43,8 +43,7 @@ OS4_OGLES2_LogLibraryError()
     return SDL_SetError("No OpenGL ES 2 library available");
 }
 
-int
-OS4_OGLES2_LoadLibrary(_THIS, const char * path)
+int OS4_OGLES2_LoadLibrary(_THIS, const char *path)
 {
     dprintf("Called %d\n", _this->gl_config.driver_loaded);
 
@@ -58,7 +57,7 @@ OS4_OGLES2_LoadLibrary(_THIS, const char * path)
     }
 
     if (!IOGLES2) {
-        IOGLES2 = (struct OGLES2IFace *) OS4_GetInterface(OGLES2base);
+        IOGLES2 = (struct OGLES2IFace *)OS4_GetInterface(OGLES2base);
     }
 
     if (!IOGLES2) {
@@ -71,7 +70,7 @@ OS4_OGLES2_LoadLibrary(_THIS, const char * path)
 }
 
 void *
-OS4_OGLES2_GetProcAddress(_THIS, const char * proc)
+OS4_OGLES2_GetProcAddress(_THIS, const char *proc)
 {
     void *func = NULL;
 
@@ -89,17 +88,16 @@ OS4_OGLES2_GetProcAddress(_THIS, const char * proc)
     return func;
 }
 
-void
-OS4_OGLES2_UnloadLibrary(_THIS)
+void OS4_OGLES2_UnloadLibrary(_THIS)
 {
     dprintf("Called %d\n", _this->gl_config.driver_loaded);
 
-    OS4_DropInterface((void *) &IOGLES2);
+    OS4_DropInterface((void *)&IOGLES2);
     OS4_CloseLibrary(&OGLES2base);
 }
 
 SDL_GLContext
-OS4_OGLES2_CreateContext(_THIS, SDL_Window * window)
+OS4_OGLES2_CreateContext(_THIS, SDL_Window *window)
 {
     dprintf("Called\n");
 
@@ -126,7 +124,7 @@ OS4_OGLES2_CreateContext(_THIS, SDL_Window * window)
     }
 
     dprintf("Depth buffer size %d, stencil buffer size %d\n",
-        _this->gl_config.depth_size, _this->gl_config.stencil_size);
+            _this->gl_config.depth_size, _this->gl_config.stencil_size);
 
     data->glContext = aglCreateContextTags2(
         &errCode,
@@ -138,22 +136,21 @@ OS4_OGLES2_CreateContext(_THIS, SDL_Window * window)
 
     if (!data->glContext) {
         dprintf("Failed to create OpenGL ES 2 context for window '%s' (error code %lu)\n",
-            window->title, errCode);
+                window->title, errCode);
 
         SDL_SetError("Failed to create OpenGL ES 2 context");
         return NULL;
     }
 
     dprintf("OpenGL ES 2 context %p created for window '%s'\n",
-        data->glContext, window->title);
+            data->glContext, window->title);
 
     aglMakeCurrent(data->glContext);
     glViewport(0, 0, window->w, window->h);
     return (SDL_GLContext)data->glContext;
 }
 
-int
-OS4_OGLES2_MakeCurrent(_THIS, SDL_Window * window, SDL_GLContext context)
+int OS4_OGLES2_MakeCurrent(_THIS, SDL_Window *window, SDL_GLContext context)
 {
     if (!window || !context) {
         dprintf("Called (window %p, context %p)\n", window, context);
@@ -167,10 +164,9 @@ OS4_OGLES2_MakeCurrent(_THIS, SDL_Window * window, SDL_GLContext context)
     return 0;
 }
 
-int
-OS4_OGLES2_SwapWindow(_THIS, SDL_Window * window)
+int OS4_OGLES2_SwapWindow(_THIS, SDL_Window *window)
 {
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (!IOGLES2) {
         return OS4_OGLES2_LogLibraryError();
@@ -193,8 +189,7 @@ OS4_OGLES2_SwapWindow(_THIS, SDL_Window * window)
     return 0;
 }
 
-void
-OS4_OGLES2_DeleteContext(_THIS, SDL_GLContext context)
+void OS4_OGLES2_DeleteContext(_THIS, SDL_GLContext context)
 {
     dprintf("Called with context=%p\n", context);
 
@@ -229,8 +224,7 @@ OS4_OGLES2_DeleteContext(_THIS, SDL_GLContext context)
     }
 }
 
-void
-OS4_OGLES2_UpdateWindowPointer(_THIS, SDL_Window * window)
+void OS4_OGLES2_UpdateWindowPointer(_THIS, SDL_Window *window)
 {
     if (!IOGLES2) {
         OS4_OGLES2_LogLibraryError();

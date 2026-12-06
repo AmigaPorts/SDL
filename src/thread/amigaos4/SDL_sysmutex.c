@@ -38,15 +38,15 @@ struct SDL_mutex
 SDL_mutex *
 SDL_CreateMutex(void)
 {
-    SDL_mutex* mutex;
+    SDL_mutex *mutex;
 
     /* Allocate mutex memory */
-    mutex = (SDL_mutex *) SDL_malloc(sizeof(*mutex));
+    mutex = (SDL_mutex *)SDL_malloc(sizeof(*mutex));
 
     if (mutex) {
         mutex->mtx = IExec->AllocSysObjectTags(ASOT_MUTEX,
-            ASOMUTEX_Recursive, TRUE,
-            TAG_DONE);
+                                               ASOMUTEX_Recursive, TRUE,
+                                               TAG_DONE);
 
         if (!mutex->mtx) {
             dprintf("Failed to allocate mutex\n");
@@ -63,8 +63,7 @@ SDL_CreateMutex(void)
     return mutex;
 }
 
-void
-SDL_DestroyMutex(SDL_mutex * mutex)
+void SDL_DestroyMutex(SDL_mutex *mutex)
 {
     if (mutex) {
         dprintf("Destroying mutex %p\n", mutex->mtx);
@@ -74,32 +73,30 @@ SDL_DestroyMutex(SDL_mutex * mutex)
     }
 }
 
-int
-SDL_LockMutex(SDL_mutex * mutex)
+int SDL_LockMutex(SDL_mutex *mutex)
 {
     if (mutex == NULL) {
         dprintf("Passed a NULL mutex\n");
         return 0;
     }
 
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     IExec->MutexObtain(mutex->mtx);
 
-    //dprintf("Locked mutex %p\n", mutex);
+    // dprintf("Locked mutex %p\n", mutex);
 
     return 0;
 }
 
-int
-SDL_TryLockMutex(SDL_mutex * mutex)
+int SDL_TryLockMutex(SDL_mutex *mutex)
 {
     if (mutex == NULL) {
         dprintf("Passed a NULL mutex\n");
         return 0;
     }
 
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (!IExec->MutexAttempt(mutex->mtx)) {
         return SDL_MUTEX_TIMEDOUT;
@@ -108,15 +105,14 @@ SDL_TryLockMutex(SDL_mutex * mutex)
 }
 
 /* Unlock the mutex */
-int
-SDL_UnlockMutex(SDL_mutex * mutex)
+int SDL_UnlockMutex(SDL_mutex *mutex)
 {
     if (mutex == NULL) {
         dprintf("Passed a NULL mutex\n");
         return 0;
     }
 
-    //dprintf("Unlocking mutex %p\n", mutex);
+    // dprintf("Unlocking mutex %p\n", mutex);
 
     IExec->MutexRelease(mutex->mtx);
 
@@ -126,4 +122,3 @@ SDL_UnlockMutex(SDL_mutex * mutex)
 #endif /* SDL_THREAD_AMIGAOS4 */
 
 /* vi: set ts=4 sw=4 expandtab: */
-

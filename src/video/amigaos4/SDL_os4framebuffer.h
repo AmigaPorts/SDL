@@ -23,9 +23,9 @@
 #ifndef SDL_os4framebuffer_h_
 #define SDL_os4framebuffer_h_
 
-extern int OS4_CreateWindowFramebuffer(_THIS, SDL_Window * window, Uint32 * format, void ** pixels, int *pitch);
-extern int OS4_UpdateWindowFramebuffer(_THIS, SDL_Window * window, const SDL_Rect * rects, int numrects);
-extern void OS4_DestroyWindowFramebuffer(_THIS, SDL_Window * window);
+extern int OS4_CreateWindowFramebuffer(_THIS, SDL_Window *window, Uint32 *format, void **pixels, int *pitch);
+extern int OS4_UpdateWindowFramebuffer(_THIS, SDL_Window *window, const SDL_Rect *rects, int numrects);
+extern void OS4_DestroyWindowFramebuffer(_THIS, SDL_Window *window);
 
 #endif /* SDL_os4framebuffer_h_ */
 

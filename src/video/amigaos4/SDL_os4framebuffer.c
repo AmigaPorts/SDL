@@ -31,8 +31,7 @@
 
 #include "../../main/amigaos4/SDL_os4debug.h"
 
-int
-OS4_CreateWindowFramebuffer(_THIS, SDL_Window * window, Uint32 * format, void ** pixels, int * pitch)
+int OS4_CreateWindowFramebuffer(_THIS, SDL_Window *window, Uint32 *format, void **pixels, int *pitch)
 {
     APTR lock;
     APTR base_address;
@@ -69,7 +68,7 @@ OS4_CreateWindowFramebuffer(_THIS, SDL_Window * window, Uint32 * format, void **
         depth,
         BMATags_Clear, TRUE,
         BMATags_UserPrivate, TRUE,
-        //BMATags_Friend, data->syswin->RPort->BitMap,
+        // BMATags_Friend, data->syswin->RPort->BitMap,
         BMATags_PixelFormat, pixf,
         TAG_DONE);
 
@@ -122,13 +121,12 @@ min(int a, int b)
     return (a < b) ? a : b;
 }
 
-int
-OS4_UpdateWindowFramebuffer(_THIS, SDL_Window * window, const SDL_Rect * rects, int numrects)
+int OS4_UpdateWindowFramebuffer(_THIS, SDL_Window *window, const SDL_Rect *rects, int numrects)
 {
-    SDL_WindowData * data = window->driverdata;
+    SDL_WindowData *data = window->driverdata;
     int32 ret = -1;
 
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (data->bitmap && data->syswin) {
         int i;
@@ -139,18 +137,19 @@ OS4_UpdateWindowFramebuffer(_THIS, SDL_Window * window, const SDL_Rect * rects, 
             syswin->BorderLeft,
             syswin->BorderTop,
             syswin->Width - syswin->BorderLeft - syswin->BorderRight,
-            syswin->Height - syswin->BorderTop - syswin->BorderBottom };
+            syswin->Height - syswin->BorderTop - syswin->BorderBottom
+        };
 
-        //dprintf("blit box %d*%d\n", windowBox.Width, windowBox.Height);
+        // dprintf("blit box %d*%d\n", windowBox.Width, windowBox.Height);
 
         ILayers->LockLayer(0, syswin->WLayer);
 
         for (i = 0; i < numrects; ++i) {
-            const SDL_Rect * r = &rects[i];
+            const SDL_Rect *r = &rects[i];
 
             ret = IGraphics->BltBitMapTags(
                 BLITA_Source, data->bitmap,
-                //BLITA_SrcType, BLITT_BITMAP,
+                // BLITA_SrcType, BLITT_BITMAP,
                 BLITA_Dest, syswin->RPort,
                 BLITA_DestType, BLITT_RASTPORT,
                 BLITA_SrcX, r->x,
@@ -176,8 +175,7 @@ OS4_UpdateWindowFramebuffer(_THIS, SDL_Window * window, const SDL_Rect * rects, 
     return 0;
 }
 
-void
-OS4_DestroyWindowFramebuffer(_THIS, SDL_Window * window)
+void OS4_DestroyWindowFramebuffer(_THIS, SDL_Window *window)
 {
     SDL_WindowData *data = window->driverdata;
 

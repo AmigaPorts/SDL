@@ -26,12 +26,12 @@
 extern int OS4_OGLES2_LoadLibrary(_THIS, const char *path);
 extern void *OS4_OGLES2_GetProcAddress(_THIS, const char *proc);
 extern void OS4_OGLES2_UnloadLibrary(_THIS);
-extern SDL_GLContext OS4_OGLES2_CreateContext(_THIS, SDL_Window * window);
-extern int OS4_OGLES2_MakeCurrent(_THIS, SDL_Window * window, SDL_GLContext context);
-extern int OS4_OGLES2_SwapWindow(_THIS, SDL_Window * window);
+extern SDL_GLContext OS4_OGLES2_CreateContext(_THIS, SDL_Window *window);
+extern int OS4_OGLES2_MakeCurrent(_THIS, SDL_Window *window, SDL_GLContext context);
+extern int OS4_OGLES2_SwapWindow(_THIS, SDL_Window *window);
 extern void OS4_OGLES2_DeleteContext(_THIS, SDL_GLContext context);
 
-extern void OS4_OGLES2_UpdateWindowPointer(_THIS, SDL_Window * window);
+extern void OS4_OGLES2_UpdateWindowPointer(_THIS, SDL_Window *window);
 
 #endif /* SDL_os4opengles_h_ */
 

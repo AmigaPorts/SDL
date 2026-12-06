@@ -33,14 +33,15 @@
 
 #include "../../main/amigaos4/SDL_os4debug.h"
 
-typedef struct {
+typedef struct
+{
     Elf32_Handle elf_handle;
     APTR shared_object;
 } OS4_ObjectHandle;
 
 void *
 SDL_LoadObject(const char *sofile)
-{        
+{
     if (!IElf) {
         dprintf("IElf nullptr\n");
         return NULL;
@@ -60,13 +61,13 @@ SDL_LoadObject(const char *sofile)
 
             if (eh) {
                 APTR so = IElf->DLOpen(eh, sofile, 0);
-                        
+
                 if (so) {
                     dprintf("'%s' loaded\n", sofile);
 
                     handle->elf_handle = eh;
                     handle->shared_object = so;
-                            
+
                     return handle;
                 } else {
                     dprintf("DLOpen failed for '%s'\n", sofile);
@@ -80,7 +81,7 @@ SDL_LoadObject(const char *sofile)
             dprintf("Failed to get seglist\n");
             SDL_SetError("Failed to get seglist");
         }
-                
+
         SDL_free(handle);
     }
 
@@ -115,8 +116,7 @@ SDL_LoadFunction(void *handle, const char *name)
     return symbol;
 }
 
-void
-SDL_UnloadObject(void *handle)
+void SDL_UnloadObject(void *handle)
 {
     if (!IElf) {
         dprintf("IElf nullptr\n");
@@ -131,13 +131,13 @@ SDL_UnloadObject(void *handle)
 #endif
             IElf->DLClose(oh->elf_handle, oh->shared_object);
 
-        dprintf("DLClose %s\n", (result == ELF32_NO_ERROR) ? "OK" : "failed" );
+        dprintf("DLClose %s\n", (result == ELF32_NO_ERROR) ? "OK" : "failed");
 
-/* BUG: testloadso crashes on Final Edition...removed this block for now, until a solution is found.
-        IElf->CloseElfTags(
-            oh->elf_handle,
-            TAG_DONE);
-*/
+        /* BUG: testloadso crashes on Final Edition...removed this block for now, until a solution is found.
+                IElf->CloseElfTags(
+                    oh->elf_handle,
+                    TAG_DONE);
+        */
         SDL_free(handle);
     }
 }

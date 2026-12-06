@@ -25,7 +25,7 @@
 
 struct SDL_MessageBoxData;
 
-extern int OS4_ShowMessageBox(const SDL_MessageBoxData * messageboxdata, int * buttonid);
+extern int OS4_ShowMessageBox(const SDL_MessageBoxData *messageboxdata, int *buttonid);
 
 #endif /* SDL_os4messagebox_h_ */
 

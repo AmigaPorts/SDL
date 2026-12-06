@@ -30,8 +30,8 @@ struct TimeVal;
 
 typedef struct OS4_TimerInstance
 {
-    struct MsgPort* port;
-    struct TimeRequest* request;
+    struct MsgPort *port;
+    struct TimeRequest *request;
     BOOL requestSent;
     BYTE device;
 } OS4_TimerInstance;
@@ -39,10 +39,10 @@ typedef struct OS4_TimerInstance
 void OS4_InitTimerSubSystem(void);
 void OS4_QuitTimerSubSystem(void);
 
-BOOL OS4_TimerCreate(OS4_TimerInstance * timer);
-void OS4_TimerDestroy(OS4_TimerInstance * timer);
-ULONG OS4_TimerSetAlarm(OS4_TimerInstance * timer, Uint32 alarmTicks);
-void OS4_TimerClearAlarm(OS4_TimerInstance * timer);
+BOOL OS4_TimerCreate(OS4_TimerInstance *timer);
+void OS4_TimerDestroy(OS4_TimerInstance *timer);
+ULONG OS4_TimerSetAlarm(OS4_TimerInstance *timer, Uint32 alarmTicks);
+void OS4_TimerClearAlarm(OS4_TimerInstance *timer);
 BOOL OS4_TimerDelay(Uint32 ticks);
 Uint64 OS4_TimerGetTicks64(void);
 Uint64 OS4_TimerGetCounter(void);

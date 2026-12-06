@@ -34,7 +34,7 @@
 #define BUTTON_BUF_SIZE 1024
 
 static char *
-OS4_MakeButtonString(const SDL_MessageBoxData * messageboxdata)
+OS4_MakeButtonString(const SDL_MessageBoxData *messageboxdata)
 {
     char *buttonBuffer = SDL_malloc(BUTTON_BUF_SIZE);
 
@@ -59,9 +59,9 @@ OS4_MakeButtonString(const SDL_MessageBoxData * messageboxdata)
 }
 
 static struct Window *
-OS4_GetWindow(const SDL_MessageBoxData * messageboxdata)
+OS4_GetWindow(const SDL_MessageBoxData *messageboxdata)
 {
-    struct Window * syswin = NULL;
+    struct Window *syswin = NULL;
 
     if (messageboxdata->window) {
         SDL_WindowData *data = messageboxdata->window->driverdata;
@@ -71,8 +71,7 @@ OS4_GetWindow(const SDL_MessageBoxData * messageboxdata)
     return syswin;
 }
 
-int
-OS4_ShowMessageBox(const SDL_MessageBoxData * messageboxdata, int * buttonid)
+int OS4_ShowMessageBox(const SDL_MessageBoxData *messageboxdata, int *buttonid)
 {
     int result = -1;
 

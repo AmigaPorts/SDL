@@ -49,7 +49,7 @@
 
 #include "SDL_version.h"
 
-//#undef DEBUG
+// #undef DEBUG
 #include "../../main/amigaos4/SDL_os4debug.h"
 
 #define CATCOMP_NUMBERS
@@ -61,30 +61,30 @@ struct MyIntuiMessage
     uint16 Code;
     uint16 Qualifier;
 
-    APTR   IAddress;
+    APTR IAddress;
     struct Window *IDCMPWindow;
 
-    int16  RelativeMouseX;
-    int16  RelativeMouseY;
+    int16 RelativeMouseX;
+    int16 RelativeMouseY;
 
-    int16  WindowMouseX; // Absolute pointer position, relative to
-    int16  WindowMouseY; // top-left corner of inner window
+    int16 WindowMouseX; // Absolute pointer position, relative to
+    int16 WindowMouseY; // top-left corner of inner window
 
-    int16  ScreenMouseX;
-    int16  ScreenMouseY;
+    int16 ScreenMouseX;
+    int16 ScreenMouseY;
 
-    int16  InnerWidth; // Inner window dimensions
-    int16  InnerHeight;
+    int16 InnerWidth; // Inner window dimensions
+    int16 InnerHeight;
 
-    WORD   LeftEdge;
-    WORD   TopEdge;
+    WORD LeftEdge;
+    WORD TopEdge;
 };
 
 struct QualifierItem
 {
     UWORD qualifier;
     SDL_Keymod keymod;
-    const char* name;
+    const char *name;
 };
 
 extern OS4_GlobalMouseState globalMouseState;
@@ -119,27 +119,26 @@ static SDL_bool
 OS4_IsModifier(SDL_Scancode code)
 {
     switch (code) {
-        case SDL_SCANCODE_LSHIFT:
-        case SDL_SCANCODE_RSHIFT:
-        case SDL_SCANCODE_CAPSLOCK:
-        case SDL_SCANCODE_LCTRL:
-        case SDL_SCANCODE_RCTRL:
-        case SDL_SCANCODE_LALT:
-        case SDL_SCANCODE_RALT:
-        case SDL_SCANCODE_LGUI:
-        case SDL_SCANCODE_RGUI:
-            return SDL_TRUE;
-        default:
-            return SDL_FALSE;
+    case SDL_SCANCODE_LSHIFT:
+    case SDL_SCANCODE_RSHIFT:
+    case SDL_SCANCODE_CAPSLOCK:
+    case SDL_SCANCODE_LCTRL:
+    case SDL_SCANCODE_RCTRL:
+    case SDL_SCANCODE_LALT:
+    case SDL_SCANCODE_RALT:
+    case SDL_SCANCODE_LGUI:
+    case SDL_SCANCODE_RGUI:
+        return SDL_TRUE;
+    default:
+        return SDL_FALSE;
     }
 }
 
-void
-OS4_ResetNormalKeys(void)
+void OS4_ResetNormalKeys(void)
 {
     SDL_Scancode i = 0;
     int count = 0;
-    const Uint8* state = SDL_GetKeyboardState(&count);
+    const Uint8 *state = SDL_GetKeyboardState(&count);
 
     dprintf("Resetting keyboard\n");
 
@@ -163,7 +162,7 @@ OS4_ResetNormalKeys(void)
 // We could possibly use also Window.userdata field to contain SDL_Window,
 // and thus avoid searching
 static SDL_Window *
-OS4_FindWindow(_THIS, struct Window * syswin)
+OS4_FindWindow(_THIS, struct Window *syswin)
 {
     SDL_Window *sdlwin;
 
@@ -172,7 +171,7 @@ OS4_FindWindow(_THIS, struct Window * syswin)
 
         if (data->syswin == syswin) {
 
-            //dprintf("Found window %p\n", syswin);
+            // dprintf("Found window %p\n", syswin);
             return sdlwin;
         }
     }
@@ -192,32 +191,32 @@ OS4_DetectNumLock(const SDL_Scancode s)
     // based on the reported scancodes
 
     switch (s) {
-        case SDL_SCANCODE_KP_0:
-        case SDL_SCANCODE_KP_1:
-        case SDL_SCANCODE_KP_2:
-        case SDL_SCANCODE_KP_3:
-        case SDL_SCANCODE_KP_4:
-        case SDL_SCANCODE_KP_6:
-        case SDL_SCANCODE_KP_7:
-        case SDL_SCANCODE_KP_8:
-        case SDL_SCANCODE_KP_9:
-        case SDL_SCANCODE_KP_COMMA:
-            currentState = SDL_TRUE;
-            dprintf("Numlock on\n");
-            break;
-        case SDL_SCANCODE_HOME:
-        case SDL_SCANCODE_UP:
-        case SDL_SCANCODE_PAGEUP:
-        case SDL_SCANCODE_LEFT:
-        case SDL_SCANCODE_RIGHT:
-        case SDL_SCANCODE_END:
-        case SDL_SCANCODE_PAGEDOWN:
-        case SDL_SCANCODE_INSERT:
-        case SDL_SCANCODE_DELETE:
-            dprintf("Numlock off?\n");
-            break;
-        default:
-            return;
+    case SDL_SCANCODE_KP_0:
+    case SDL_SCANCODE_KP_1:
+    case SDL_SCANCODE_KP_2:
+    case SDL_SCANCODE_KP_3:
+    case SDL_SCANCODE_KP_4:
+    case SDL_SCANCODE_KP_6:
+    case SDL_SCANCODE_KP_7:
+    case SDL_SCANCODE_KP_8:
+    case SDL_SCANCODE_KP_9:
+    case SDL_SCANCODE_KP_COMMA:
+        currentState = SDL_TRUE;
+        dprintf("Numlock on\n");
+        break;
+    case SDL_SCANCODE_HOME:
+    case SDL_SCANCODE_UP:
+    case SDL_SCANCODE_PAGEUP:
+    case SDL_SCANCODE_LEFT:
+    case SDL_SCANCODE_RIGHT:
+    case SDL_SCANCODE_END:
+    case SDL_SCANCODE_PAGEDOWN:
+    case SDL_SCANCODE_INSERT:
+    case SDL_SCANCODE_DELETE:
+        dprintf("Numlock off?\n");
+        break;
+    default:
+        return;
     }
 
     if (currentState != oldState) {
@@ -228,7 +227,7 @@ OS4_DetectNumLock(const SDL_Scancode s)
 }
 
 static void
-OS4_HandleKeyboard(_THIS, struct MyIntuiMessage * imsg)
+OS4_HandleKeyboard(_THIS, struct MyIntuiMessage *imsg)
 {
     const uint8 rawkey = imsg->Code & 0x7F;
 
@@ -241,7 +240,7 @@ OS4_HandleKeyboard(_THIS, struct MyIntuiMessage * imsg)
             OS4_DetectNumLock(s);
             SDL_SendKeyboardKey(SDL_PRESSED, s);
 
-            const uint32 unicode = OS4_TranslateUnicode(_this, imsg->Code, imsg->Qualifier, (APTR)*((ULONG*)imsg->IAddress));
+            const uint32 unicode = OS4_TranslateUnicode(_this, imsg->Code, imsg->Qualifier, (APTR) * ((ULONG *)imsg->IAddress));
 
             if (unicode) {
                 SDL_UCS4ToUTF8(unicode, text);
@@ -258,7 +257,7 @@ OS4_HandleKeyboard(_THIS, struct MyIntuiMessage * imsg)
 }
 
 static void
-OS4_HandleHitTestMotion(_THIS, SDL_Window * sdlwin, struct MyIntuiMessage * imsg)
+OS4_HandleHitTestMotion(_THIS, SDL_Window *sdlwin, struct MyIntuiMessage *imsg)
 {
     HitTestInfo *hti = &((SDL_WindowData *)sdlwin->driverdata)->hti;
 
@@ -283,56 +282,56 @@ OS4_HandleHitTestMotion(_THIS, SDL_Window * sdlwin, struct MyIntuiMessage * imsg
     hti->point.y = newy;
 
     switch (hti->htr) {
-        case SDL_HITTEST_DRAGGABLE:
-            x += deltax;
-            y += deltay;
-            break;
+    case SDL_HITTEST_DRAGGABLE:
+        x += deltax;
+        y += deltay;
+        break;
 
-        case SDL_HITTEST_RESIZE_TOPLEFT:
-            x += deltax;
-            y += deltay;
-            w -= deltax;
-            h -= deltay;
-            break;
+    case SDL_HITTEST_RESIZE_TOPLEFT:
+        x += deltax;
+        y += deltay;
+        w -= deltax;
+        h -= deltay;
+        break;
 
-        case SDL_HITTEST_RESIZE_TOP:
-            y += deltay;
-            h -= deltay;
-            break;
+    case SDL_HITTEST_RESIZE_TOP:
+        y += deltay;
+        h -= deltay;
+        break;
 
-        case SDL_HITTEST_RESIZE_TOPRIGHT:
-            y += deltay;
-            w += deltax;
-            h -= deltay;
-            break;
+    case SDL_HITTEST_RESIZE_TOPRIGHT:
+        y += deltay;
+        w += deltax;
+        h -= deltay;
+        break;
 
-        case SDL_HITTEST_RESIZE_RIGHT:
-            w += deltax;
-            break;
+    case SDL_HITTEST_RESIZE_RIGHT:
+        w += deltax;
+        break;
 
-        case SDL_HITTEST_RESIZE_BOTTOMRIGHT:
-            w += deltax;
-            h += deltay;
-            break;
+    case SDL_HITTEST_RESIZE_BOTTOMRIGHT:
+        w += deltax;
+        h += deltay;
+        break;
 
-        case SDL_HITTEST_RESIZE_BOTTOM:
-            h += deltay;
-            break;
+    case SDL_HITTEST_RESIZE_BOTTOM:
+        h += deltay;
+        break;
 
-        case SDL_HITTEST_RESIZE_BOTTOMLEFT:
-            x += deltax;
+    case SDL_HITTEST_RESIZE_BOTTOMLEFT:
+        x += deltax;
 
-            w -= deltax;
-            h += deltay;
-            break;
+        w -= deltax;
+        h += deltay;
+        break;
 
-        case SDL_HITTEST_RESIZE_LEFT:
-            x += deltax;
-            w -= deltax;
-            break;
+    case SDL_HITTEST_RESIZE_LEFT:
+        x += deltax;
+        w -= deltax;
+        break;
 
-        default:
-            break;
+    default:
+        break;
     }
 
     dprintf("newx %d, newy %d (dx %d, dy %d) w=%d h=%d\n", newx, newy, deltax, deltay, w, h);
@@ -346,26 +345,26 @@ OS4_HandleHitTestMotion(_THIS, SDL_Window * sdlwin, struct MyIntuiMessage * imsg
 }
 
 static SDL_bool
-OS4_IsHitTestResize(HitTestInfo * hti)
+OS4_IsHitTestResize(HitTestInfo *hti)
 {
     switch (hti->htr) {
-        case SDL_HITTEST_RESIZE_TOPLEFT:
-        case SDL_HITTEST_RESIZE_TOP:
-        case SDL_HITTEST_RESIZE_TOPRIGHT:
-        case SDL_HITTEST_RESIZE_RIGHT:
-        case SDL_HITTEST_RESIZE_BOTTOMRIGHT:
-        case SDL_HITTEST_RESIZE_BOTTOM:
-        case SDL_HITTEST_RESIZE_BOTTOMLEFT:
-        case SDL_HITTEST_RESIZE_LEFT:
-            return SDL_TRUE;
+    case SDL_HITTEST_RESIZE_TOPLEFT:
+    case SDL_HITTEST_RESIZE_TOP:
+    case SDL_HITTEST_RESIZE_TOPRIGHT:
+    case SDL_HITTEST_RESIZE_RIGHT:
+    case SDL_HITTEST_RESIZE_BOTTOMRIGHT:
+    case SDL_HITTEST_RESIZE_BOTTOM:
+    case SDL_HITTEST_RESIZE_BOTTOMLEFT:
+    case SDL_HITTEST_RESIZE_LEFT:
+        return SDL_TRUE;
 
-        default:
-            return SDL_FALSE;
+    default:
+        return SDL_FALSE;
     }
 }
 
 static void
-OS4_UpdateMousePointer(SDL_Window * sdlwin, struct MyIntuiMessage * imsg)
+OS4_UpdateMousePointer(SDL_Window *sdlwin, struct MyIntuiMessage *imsg)
 {
     // Resets mouse pointer when it leaves its window area. For example,
     // a hidden pointer becomes visible outside.
@@ -384,7 +383,7 @@ OS4_UpdateMousePointer(SDL_Window * sdlwin, struct MyIntuiMessage * imsg)
 }
 
 static void
-OS4_HandleMouseMotion(_THIS, struct MyIntuiMessage * imsg)
+OS4_HandleMouseMotion(_THIS, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
@@ -392,19 +391,19 @@ OS4_HandleMouseMotion(_THIS, struct MyIntuiMessage * imsg)
         HitTestInfo *hti = &((SDL_WindowData *)sdlwin->driverdata)->hti;
 
         dprintf("X:%d Y:%d, ScreenX: %d ScreenY: %d\n",
-            imsg->WindowMouseX, imsg->WindowMouseY, imsg->ScreenMouseX, imsg->ScreenMouseY);
+                imsg->WindowMouseX, imsg->WindowMouseY, imsg->ScreenMouseX, imsg->ScreenMouseY);
 
         globalMouseState.x = imsg->ScreenMouseX;
         globalMouseState.y = imsg->ScreenMouseY;
 
         if (SDL_GetRelativeMouseMode()) {
             SDL_SendMouseMotion(sdlwin, 0 /*mouse->mouseID*/, 1,
-                imsg->RelativeMouseX,
-                imsg->RelativeMouseY);
+                                imsg->RelativeMouseX,
+                                imsg->RelativeMouseY);
         } else {
             SDL_SendMouseMotion(sdlwin, 0 /*mouse->mouseID*/, 0,
-                imsg->WindowMouseX,
-                imsg->WindowMouseY);
+                                imsg->WindowMouseX,
+                                imsg->WindowMouseY);
         }
 
         if (hti->htr != SDL_HITTEST_NORMAL) {
@@ -416,7 +415,7 @@ OS4_HandleMouseMotion(_THIS, struct MyIntuiMessage * imsg)
 }
 
 static SDL_bool
-OS4_HandleHitTest(_THIS, SDL_Window * sdlwin, struct MyIntuiMessage * imsg)
+OS4_HandleHitTest(_THIS, SDL_Window *sdlwin, struct MyIntuiMessage *imsg)
 {
     if (sdlwin->hit_test) {
         const SDL_Point point = { imsg->WindowMouseX, imsg->WindowMouseY };
@@ -425,23 +424,23 @@ OS4_HandleHitTest(_THIS, SDL_Window * sdlwin, struct MyIntuiMessage * imsg)
         HitTestInfo *hti = &((SDL_WindowData *)sdlwin->driverdata)->hti;
 
         switch (rc) {
-            case SDL_HITTEST_DRAGGABLE:
-            case SDL_HITTEST_RESIZE_TOPLEFT:
-            case SDL_HITTEST_RESIZE_TOP:
-            case SDL_HITTEST_RESIZE_TOPRIGHT:
-            case SDL_HITTEST_RESIZE_RIGHT:
-            case SDL_HITTEST_RESIZE_BOTTOMRIGHT:
-            case SDL_HITTEST_RESIZE_BOTTOM:
-            case SDL_HITTEST_RESIZE_BOTTOMLEFT:
-            case SDL_HITTEST_RESIZE_LEFT:
-                // Store the action and mouse coordinates for later use
-                hti->htr = rc;
-                hti->point.x = imsg->ScreenMouseX;
-                hti->point.y = imsg->ScreenMouseY;
-                return SDL_TRUE;
+        case SDL_HITTEST_DRAGGABLE:
+        case SDL_HITTEST_RESIZE_TOPLEFT:
+        case SDL_HITTEST_RESIZE_TOP:
+        case SDL_HITTEST_RESIZE_TOPRIGHT:
+        case SDL_HITTEST_RESIZE_RIGHT:
+        case SDL_HITTEST_RESIZE_BOTTOMRIGHT:
+        case SDL_HITTEST_RESIZE_BOTTOM:
+        case SDL_HITTEST_RESIZE_BOTTOMLEFT:
+        case SDL_HITTEST_RESIZE_LEFT:
+            // Store the action and mouse coordinates for later use
+            hti->htr = rc;
+            hti->point.x = imsg->ScreenMouseX;
+            hti->point.y = imsg->ScreenMouseY;
+            return SDL_TRUE;
 
-            default:
-                return SDL_FALSE;
+        default:
+            return SDL_FALSE;
         }
     }
 
@@ -458,23 +457,23 @@ static int
 OS4_GetButton(uint16 code)
 {
     switch (code & ~IECODE_UP_PREFIX) {
-        case IECODE_LBUTTON:
-            return SDL_BUTTON_LEFT;
-        case IECODE_RBUTTON:
-            return SDL_BUTTON_RIGHT;
-        case IECODE_MBUTTON:
-            return SDL_BUTTON_MIDDLE;
-        case IECODE_4TH_BUTTON:
-            return SDL_BUTTON_X1;
-        case IECODE_5TH_BUTTON:
-            return SDL_BUTTON_X2;
-        default:
-            return 0;
+    case IECODE_LBUTTON:
+        return SDL_BUTTON_LEFT;
+    case IECODE_RBUTTON:
+        return SDL_BUTTON_RIGHT;
+    case IECODE_MBUTTON:
+        return SDL_BUTTON_MIDDLE;
+    case IECODE_4TH_BUTTON:
+        return SDL_BUTTON_X1;
+    case IECODE_5TH_BUTTON:
+        return SDL_BUTTON_X2;
+    default:
+        return 0;
     }
 }
 
 static void
-OS4_HandleMouseButtons(_THIS, struct MyIntuiMessage * imsg)
+OS4_HandleMouseButtons(_THIS, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
@@ -485,7 +484,7 @@ OS4_HandleMouseButtons(_THIS, struct MyIntuiMessage * imsg)
         globalMouseState.buttonPressed[button] = state;
 
         dprintf("X:%d Y:%d button:%d state:%d\n",
-            imsg->WindowMouseX, imsg->WindowMouseY, button, state);
+                imsg->WindowMouseX, imsg->WindowMouseY, button, state);
 
         if (button == SDL_BUTTON_LEFT) {
             if (state == SDL_PRESSED) {
@@ -498,7 +497,7 @@ OS4_HandleMouseButtons(_THIS, struct MyIntuiMessage * imsg)
                 hti->htr = SDL_HITTEST_NORMAL;
                 // TODO: shape resize? OpenGL resize?
                 SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_RESIZED,
-                    imsg->InnerWidth, imsg->InnerHeight);
+                                    imsg->InnerWidth, imsg->InnerHeight);
             }
         }
 
@@ -507,7 +506,7 @@ OS4_HandleMouseButtons(_THIS, struct MyIntuiMessage * imsg)
 }
 
 static void
-OS4_HandleMouseWheel(_THIS, struct MyIntuiMessage * imsg)
+OS4_HandleMouseWheel(_THIS, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
@@ -529,7 +528,7 @@ OS4_HandleMouseWheel(_THIS, struct MyIntuiMessage * imsg)
 }
 
 static void
-OS4_HandleResize(_THIS, struct MyIntuiMessage * imsg)
+OS4_HandleResize(_THIS, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
@@ -548,14 +547,14 @@ OS4_HandleResize(_THIS, struct MyIntuiMessage * imsg)
                 SDL_WindowData *data = (SDL_WindowData *)sdlwin->driverdata;
 
                 SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_RESIZED,
-                    imsg->InnerWidth,
-                    imsg->InnerHeight);
+                                    imsg->InnerWidth,
+                                    imsg->InnerHeight);
 
                 if (SDL_IsShapedWindow(sdlwin)) {
                     OS4_ResizeWindowShape(sdlwin);
                 }
 
-                if (data->glContext && OS4_ResizeGlContext/*sdlwin->flags & SDL_WINDOW_OPENGL*/) {
+                if (data->glContext && OS4_ResizeGlContext /*sdlwin->flags & SDL_WINDOW_OPENGL*/) {
                     OS4_ResizeGlContext(_this, sdlwin);
                 }
             }
@@ -564,21 +563,21 @@ OS4_HandleResize(_THIS, struct MyIntuiMessage * imsg)
 }
 
 static void
-OS4_HandleMove(_THIS, struct MyIntuiMessage * imsg)
+OS4_HandleMove(_THIS, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
     if (sdlwin) {
-            SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_MOVED,
-                imsg->LeftEdge,
-                imsg->TopEdge);
+        SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_MOVED,
+                            imsg->LeftEdge,
+                            imsg->TopEdge);
 
         dprintf("Window %p changed\n", sdlwin);
     }
 }
 
 static void
-OS4_HandleActivation(_THIS, struct MyIntuiMessage * imsg, SDL_bool activated)
+OS4_HandleActivation(_THIS, struct MyIntuiMessage *imsg, SDL_bool activated)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
@@ -605,23 +604,23 @@ OS4_HandleActivation(_THIS, struct MyIntuiMessage * imsg, SDL_bool activated)
 }
 
 static void
-OS4_HandleClose(_THIS, struct MyIntuiMessage * imsg)
+OS4_HandleClose(_THIS, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
     if (sdlwin) {
-       SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_CLOSE, 0, 0);
+        SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_CLOSE, 0, 0);
     }
 }
 
 static void
-OS4_HandleTicks(_THIS, struct MyIntuiMessage * imsg)
+OS4_HandleTicks(_THIS, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
     if (sdlwin) {
         if (((sdlwin->flags & SDL_WINDOW_INPUT_GRABBED) || SDL_GetRelativeMouseMode()) &&
-             !(sdlwin->flags & SDL_WINDOW_FULLSCREEN) && (SDL_GetKeyboardFocus() == sdlwin)) {
+            !(sdlwin->flags & SDL_WINDOW_FULLSCREEN) && (SDL_GetKeyboardFocus() == sdlwin)) {
             SDL_WindowData *data = sdlwin->driverdata;
 
             dprintf("Window %p ticks %d\n", imsg->IDCMPWindow, data->pointerGrabTicks);
@@ -647,7 +646,7 @@ OS4_HandleIconify(_THIS, struct MyIntuiMessage *imsg)
 }
 
 static void
-OS4_HandleGadget(_THIS, struct MyIntuiMessage * imsg)
+OS4_HandleGadget(_THIS, struct MyIntuiMessage *imsg)
 {
     struct Gadget *gadget = imsg->IAddress;
     dprintf("Gadget event %p\n", gadget);
@@ -659,7 +658,7 @@ OS4_HandleGadget(_THIS, struct MyIntuiMessage * imsg)
 }
 
 static void
-OS4_ShowAboutWindow(struct MyIntuiMessage * imsg)
+OS4_ShowAboutWindow(struct MyIntuiMessage *imsg)
 {
     SDL_version version;
     SDL_VERSION(&version);
@@ -672,13 +671,13 @@ OS4_ShowAboutWindow(struct MyIntuiMessage * imsg)
              version.minor,
              version.patch);
 
-    Object* aboutWindow = IIntuition->NewObject(NULL, "requester.class",
-        REQ_TitleText, OS4_GetString(MSG_APP_APPLICATION),
-        REQ_BodyText, buffer,
-        REQ_GadgetText, OS4_GetString(MSG_APP_OK),
-        REQ_Image, REQIMAGE_INFO,
-        REQ_TimeOutSecs, 5,
-        TAG_DONE);
+    Object *aboutWindow = IIntuition->NewObject(NULL, "requester.class",
+                                                REQ_TitleText, OS4_GetString(MSG_APP_APPLICATION),
+                                                REQ_BodyText, buffer,
+                                                REQ_GadgetText, OS4_GetString(MSG_APP_OK),
+                                                REQ_Image, REQIMAGE_INFO,
+                                                REQ_TimeOutSecs, 5,
+                                                TAG_DONE);
 
     if (aboutWindow) {
         IIntuition->SetWindowPointer(imsg->IDCMPWindow, WA_BusyPointer, TRUE, TAG_DONE);
@@ -713,25 +712,25 @@ OS4_HandleMenuPick(_THIS, struct MyIntuiMessage *imsg)
 
     while (window && window->MenuStrip && ((id = IIntuition->IDoMethod((Object *)window->MenuStrip, MM_NEXTSELECT, 0, id))) != NO_MENU_ID) {
         switch (id) {
-            case MID_Iconify:
-                dprintf("Menu Iconify\n");
-                OS4_HandleIconify(_this, imsg);
-                break;
+        case MID_Iconify:
+            dprintf("Menu Iconify\n");
+            OS4_HandleIconify(_this, imsg);
+            break;
 
-            case MID_About:
-                dprintf("Menu About\n");
-                // TODO: this should probably be asynchronous requester
-                OS4_ShowAboutWindow(imsg);
-                break;
+        case MID_About:
+            dprintf("Menu About\n");
+            // TODO: this should probably be asynchronous requester
+            OS4_ShowAboutWindow(imsg);
+            break;
 
-            case MID_LaunchPrefs:
-                OS4_LaunchPrefs();
-                break;
+        case MID_LaunchPrefs:
+            OS4_LaunchPrefs();
+            break;
 
-            case MID_Quit:
-                dprintf("Menu Quit\n");
-                quit = TRUE;
-                break;
+        case MID_Quit:
+            dprintf("Menu Quit\n");
+            quit = TRUE;
+            break;
         }
     }
 
@@ -741,7 +740,7 @@ OS4_HandleMenuPick(_THIS, struct MyIntuiMessage *imsg)
 }
 
 static void
-OS4_HandleAppWindow(_THIS, struct AppMessage * msg)
+OS4_HandleAppWindow(_THIS, struct AppMessage *msg)
 {
     SDL_Window *window = (SDL_Window *)msg->am_UserData;
 
@@ -762,7 +761,7 @@ OS4_HandleAppWindow(_THIS, struct AppMessage * msg)
 }
 
 static void
-OS4_HandleAppIcon(_THIS, struct AppMessage * msg)
+OS4_HandleAppIcon(_THIS, struct AppMessage *msg)
 {
     SDL_Window *window = (SDL_Window *)msg->am_UserData;
     dprintf("Window ptr = %p\n", window);
@@ -771,20 +770,20 @@ OS4_HandleAppIcon(_THIS, struct AppMessage * msg)
 }
 
 static void
-OS4_CopyIdcmpMessage(struct IntuiMessage * src, struct MyIntuiMessage * dst)
+OS4_CopyIdcmpMessage(struct IntuiMessage *src, struct MyIntuiMessage *dst)
 {
     // Copy relevant fields. This makes it safer if the window goes away during
     // this loop (re-open due to keystroke)
-    dst->Class           = src->Class;
-    dst->Code            = src->Code;
-    dst->Qualifier       = src->Qualifier;
+    dst->Class = src->Class;
+    dst->Code = src->Code;
+    dst->Qualifier = src->Qualifier;
 
-    dst->IAddress        = src->IAddress;
+    dst->IAddress = src->IAddress;
 
-    dst->RelativeMouseX  = src->MouseX;
-    dst->RelativeMouseY  = src->MouseY;
+    dst->RelativeMouseX = src->MouseX;
+    dst->RelativeMouseY = src->MouseY;
 
-    dst->IDCMPWindow     = src->IDCMPWindow;
+    dst->IDCMPWindow = src->IDCMPWindow;
 
     if (src->IDCMPWindow) {
         dst->WindowMouseX = src->IDCMPWindow->MouseX - src->IDCMPWindow->BorderLeft;
@@ -793,16 +792,16 @@ OS4_CopyIdcmpMessage(struct IntuiMessage * src, struct MyIntuiMessage * dst)
         dst->ScreenMouseX = src->IDCMPWindow->WScreen->MouseX;
         dst->ScreenMouseY = src->IDCMPWindow->WScreen->MouseY;
 
-        dst->InnerWidth   = src->IDCMPWindow->Width  - src->IDCMPWindow->BorderLeft - src->IDCMPWindow->BorderRight;
-        dst->InnerHeight  = src->IDCMPWindow->Height - src->IDCMPWindow->BorderTop  - src->IDCMPWindow->BorderBottom;
+        dst->InnerWidth = src->IDCMPWindow->Width - src->IDCMPWindow->BorderLeft - src->IDCMPWindow->BorderRight;
+        dst->InnerHeight = src->IDCMPWindow->Height - src->IDCMPWindow->BorderTop - src->IDCMPWindow->BorderBottom;
 
-        dst->LeftEdge     = src->IDCMPWindow->LeftEdge;
-        dst->TopEdge      = src->IDCMPWindow->TopEdge;
+        dst->LeftEdge = src->IDCMPWindow->LeftEdge;
+        dst->TopEdge = src->IDCMPWindow->TopEdge;
     }
 }
 
 static void
-OS4_HandleIdcmpMessages(_THIS, struct MsgPort * msgPort)
+OS4_HandleIdcmpMessages(_THIS, struct MsgPort *msgPort)
 {
     struct IntuiMessage *imsg;
     struct MyIntuiMessage msg;
@@ -810,91 +809,90 @@ OS4_HandleIdcmpMessages(_THIS, struct MsgPort * msgPort)
     while ((imsg = (struct IntuiMessage *)IExec->GetMsg(msgPort))) {
         OS4_CopyIdcmpMessage(imsg, &msg);
 
-        IExec->ReplyMsg((struct Message *) imsg);
+        IExec->ReplyMsg((struct Message *)imsg);
 
         switch (msg.Class) {
-            case IDCMP_MOUSEMOVE:
-                OS4_HandleMouseMotion(_this, &msg);
-                break;
+        case IDCMP_MOUSEMOVE:
+            OS4_HandleMouseMotion(_this, &msg);
+            break;
 
-            case IDCMP_RAWKEY:
-                OS4_HandleKeyboard(_this, &msg);
-                break;
+        case IDCMP_RAWKEY:
+            OS4_HandleKeyboard(_this, &msg);
+            break;
 
-            case IDCMP_MOUSEBUTTONS:
-                OS4_HandleMouseButtons(_this, &msg);
-                break;
+        case IDCMP_MOUSEBUTTONS:
+            OS4_HandleMouseButtons(_this, &msg);
+            break;
 
-            case IDCMP_EXTENDEDMOUSE:
-                OS4_HandleMouseWheel(_this, &msg);
-                break;
+        case IDCMP_EXTENDEDMOUSE:
+            OS4_HandleMouseWheel(_this, &msg);
+            break;
 
-            case IDCMP_NEWSIZE:
-                OS4_HandleResize(_this, &msg);
-                break;
+        case IDCMP_NEWSIZE:
+            OS4_HandleResize(_this, &msg);
+            break;
 
-            case IDCMP_CHANGEWINDOW:
-                OS4_HandleMove(_this, &msg);
-                OS4_HandleResize(_this, &msg);
-                break;
+        case IDCMP_CHANGEWINDOW:
+            OS4_HandleMove(_this, &msg);
+            OS4_HandleResize(_this, &msg);
+            break;
 
-            case IDCMP_ACTIVEWINDOW:
-                OS4_HandleActivation(_this, &msg, SDL_TRUE);
-                break;
+        case IDCMP_ACTIVEWINDOW:
+            OS4_HandleActivation(_this, &msg, SDL_TRUE);
+            break;
 
-            case IDCMP_INACTIVEWINDOW:
-                OS4_HandleActivation(_this, &msg, SDL_FALSE);
-                break;
+        case IDCMP_INACTIVEWINDOW:
+            OS4_HandleActivation(_this, &msg, SDL_FALSE);
+            break;
 
-            case IDCMP_CLOSEWINDOW:
-                OS4_HandleClose(_this, &msg);
-                break;
+        case IDCMP_CLOSEWINDOW:
+            OS4_HandleClose(_this, &msg);
+            break;
 
-            case IDCMP_INTUITICKS:
-                OS4_HandleTicks(_this, &msg);
-                break;
+        case IDCMP_INTUITICKS:
+            OS4_HandleTicks(_this, &msg);
+            break;
 
-            case IDCMP_GADGETUP:
-                OS4_HandleGadget(_this, &msg);
-                break;
+        case IDCMP_GADGETUP:
+            OS4_HandleGadget(_this, &msg);
+            break;
 
-            case IDCMP_MENUPICK:
-                OS4_HandleMenuPick(_this, &msg);
-                break;
+        case IDCMP_MENUPICK:
+            OS4_HandleMenuPick(_this, &msg);
+            break;
 
-            default:
-                dprintf("Unknown event received class %lu, code %u\n", msg.Class, msg.Code);
-                break;
+        default:
+            dprintf("Unknown event received class %lu, code %u\n", msg.Class, msg.Code);
+            break;
         }
     }
 }
 
 static void
-OS4_HandleAppMessages(_THIS, struct MsgPort * msgPort)
+OS4_HandleAppMessages(_THIS, struct MsgPort *msgPort)
 {
     struct AppMessage *msg;
 
     while ((msg = (struct AppMessage *)IExec->GetMsg(msgPort))) {
         switch (msg->am_Type) {
-            case AMTYPE_APPWINDOW:
-                OS4_HandleAppWindow(_this, msg);
-                break;
-            case AMTYPE_APPICON:
-                OS4_HandleAppIcon(_this, msg);
-                break;
-            default:
-                dprintf("Unknown AppMsg %d %p\n", msg->am_Type, (APTR)msg->am_UserData);
-                break;
+        case AMTYPE_APPWINDOW:
+            OS4_HandleAppWindow(_this, msg);
+            break;
+        case AMTYPE_APPICON:
+            OS4_HandleAppIcon(_this, msg);
+            break;
+        default:
+            dprintf("Unknown AppMsg %d %p\n", msg->am_Type, (APTR)msg->am_UserData);
+            break;
         }
 
-        IExec->ReplyMsg((struct Message *) msg);
+        IExec->ReplyMsg((struct Message *)msg);
     }
 }
 
-void
-OS4_PumpEvents(_THIS)
+void OS4_PumpEvents(_THIS)
 {
-    SDL_VideoData *data = (SDL_VideoData *) _this->driverdata;
+    SDL_VideoData *data = (SDL_VideoData *)_this->driverdata;
 
     OS4_HandleIdcmpMessages(_this, data->userPort);
     OS4_HandleAppMessages(_this, data->appMsgPort);

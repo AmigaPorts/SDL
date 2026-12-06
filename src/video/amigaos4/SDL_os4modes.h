@@ -26,20 +26,20 @@
 /* TODO: we have only one Display but could have multiple fullscreen windows */
 typedef struct
 {
-    struct Screen *			screen;
+    struct Screen *screen;
 } SDL_DisplayData;
 
 typedef struct
 {
-    ULONG					modeid;
-    LONG					x;
-    LONG					y;
+    ULONG modeid;
+    LONG x;
+    LONG y;
 } SDL_DisplayModeData;
 
 extern int OS4_InitModes(_THIS);
-extern int OS4_GetDisplayBounds(_THIS, SDL_VideoDisplay * display, SDL_Rect * rect);
-extern void OS4_GetDisplayModes(_THIS, SDL_VideoDisplay * display);
-extern int OS4_SetDisplayMode(_THIS, SDL_VideoDisplay * display, SDL_DisplayMode * mode);
+extern int OS4_GetDisplayBounds(_THIS, SDL_VideoDisplay *display, SDL_Rect *rect);
+extern void OS4_GetDisplayModes(_THIS, SDL_VideoDisplay *display);
+extern int OS4_SetDisplayMode(_THIS, SDL_VideoDisplay *display, SDL_DisplayMode *mode);
 extern void OS4_QuitModes(_THIS);
 
 extern void OS4_CloseScreen(_THIS, struct Screen *screen);

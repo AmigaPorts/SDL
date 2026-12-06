@@ -30,22 +30,22 @@
 #include "../SDL_sysaudio.h"
 
 /* Hidden "this" pointer for the video functions */
-#define _THIS   SDL_AudioDevice *_this
+#define _THIS SDL_AudioDevice *_this
 
 struct SDL_PrivateAudioData
 {
-    struct MsgPort       *ahiReplyPort;
-    struct AHIRequest    *ahiRequest[2];
-    uint32                ahiType;
-    int                   currentBuffer; // buffer number to fill
-    struct AHIRequest    *link;          // point to previous I/O request sent (both recording and playing)
+    struct MsgPort *ahiReplyPort;
+    struct AHIRequest *ahiRequest[2];
+    uint32 ahiType;
+    int currentBuffer;       // buffer number to fill
+    struct AHIRequest *link; // point to previous I/O request sent (both recording and playing)
 
-    SDL_bool              deviceOpen;
-    Uint32                audioBufferSize;
-    Uint8                *audioBuffer[2];
+    SDL_bool deviceOpen;
+    Uint32 audioBufferSize;
+    Uint8 *audioBuffer[2];
 
-    Uint32                lastCaptureTicks;
-    BYTE                  device;
+    Uint32 lastCaptureTicks;
+    BYTE device;
 };
 
 typedef struct SDL_PrivateAudioData OS4AudioData;

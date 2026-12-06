@@ -32,8 +32,8 @@
 #define CATCOMP_BLOCK
 #include "../../../amiga-extra/locale_generated.h"
 
-static struct Locale* locale;
-static struct Catalog* catalog;
+static struct Locale *locale;
+static struct Catalog *catalog;
 static struct LocaleInfo localeInfo;
 
 BOOL OS4_InitLocale(void)
@@ -43,7 +43,7 @@ BOOL OS4_InitLocale(void)
 
         locale = ILocale->OpenLocale(NULL);
         if (locale) {
-            //dprintf("%s\n", locale->loc_LanguageName);
+            // dprintf("%s\n", locale->loc_LanguageName);
             catalog = ILocale->OpenCatalog(NULL, "sdl2.catalog",
                                            TAG_DONE);
             if (!catalog) {
@@ -92,4 +92,3 @@ CONST_STRPTR OS4_GetString(LONG stringNum)
 #endif /* SDL_VIDEO_DRIVER_AMIGAOS4 */
 
 /* vi: set ts=4 sw=4 expandtab: */
-
