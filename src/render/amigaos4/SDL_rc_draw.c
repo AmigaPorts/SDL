@@ -29,7 +29,8 @@
 
 #include "../../main/amigaos4/SDL_os4debug.h"
 
-typedef struct {
+typedef struct
+{
     int x1, y1, x2, y2;
     Uint32 (*blendfp)(Uint32, Uint8, Uint8, Uint8, Uint8);
     Uint32 *baseaddress;
@@ -41,23 +42,23 @@ typedef struct {
     Uint8 sa;
 } OS4_LineData;
 
-#define ABS(a) (((a) < 0) ? -(a) : (a))
+#define ABS(a)    (((a) < 0) ? -(a) : (a))
 #define ROUNDF(a) (int)((a) + 0.5f)
 
-static inline Uint32*
-OS4_GetMemoryAddress(Uint32 * memory, Uint32 width, Uint16 x, Uint16 y)
+static inline Uint32 *
+OS4_GetMemoryAddress(Uint32 *memory, Uint32 width, Uint16 x, Uint16 y)
 {
     return memory + x + y * width;
 }
 
 static inline Uint32
-OS4_GetPixel(Uint32 * memory, Uint32 width, Uint16 x, Uint16 y)
+OS4_GetPixel(Uint32 *memory, Uint32 width, Uint16 x, Uint16 y)
 {
     return *(memory + x + y * width);
 }
 
 static inline void
-OS4_SetPixel(Uint32 * memory, Uint32 width, Uint16 x, Uint16 y, Uint32 color)
+OS4_SetPixel(Uint32 *memory, Uint32 width, Uint16 x, Uint16 y, Uint32 color)
 {
     *(memory + x + y * width) = color;
 }
@@ -98,7 +99,8 @@ ADD(Uint8 a, Uint8 b)
 {
     Uint32 c = a + b;
 
-    if (c > 255) c = 255;
+    if (c > 255)
+        c = 255;
 
     return c;
 }
@@ -150,11 +152,10 @@ NopPoint(Uint32 old, Uint8 sr, Uint8 sg, Uint8 sb, Uint8 sa)
     return old;
 }
 
-int
-OS4_RenderDrawPoints(SDL_Renderer * renderer, const SDL_Point * points,
-                    int count, SDL_BlendMode mode, Uint8 a, Uint8 r, Uint8 g, Uint8 b)
+int OS4_RenderDrawPoints(SDL_Renderer *renderer, const SDL_Point *points,
+                         int count, SDL_BlendMode mode, Uint8 a, Uint8 r, Uint8 g, Uint8 b)
 {
-    OS4_RenderData *data = (OS4_RenderData *) renderer->driverdata;
+    OS4_RenderData *data = (OS4_RenderData *)renderer->driverdata;
     struct BitMap *bitmap = OS4_ActivateRenderer(renderer);
     int i, status;
 
@@ -215,35 +216,35 @@ OS4_RenderDrawPoints(SDL_Renderer * renderer, const SDL_Point * points,
             Uint8 sr, sg, sb, sa;
 
             switch (mode) {
-                case SDL_BLENDMODE_BLEND:
-                    sr = MUL(a, r);
-                    sg = MUL(a, g);
-                    sb = MUL(a, b);
-                    sa = a;
-                    blendfp = BlendPoint;
-                    break;
-                case SDL_BLENDMODE_ADD:
-                    sr = MUL(a, r);
-                    sg = MUL(a, g);
-                    sb = MUL(a, b);
-                    sa = 0;
-                    blendfp = AddPoint;
-                    break;
-                case SDL_BLENDMODE_MOD:
-                    sr = r;
-                    sg = g;
-                    sb = b;
-                    sa = 0;
-                    blendfp = ModPoint;
-                    break;
-                default:
-                    dprintf("Unknown blend mode %d\n", mode);
-                    sr = r;
-                    sg = g;
-                    sb = b;
-                    sa = a;
-                    blendfp = NopPoint;
-                    break;
+            case SDL_BLENDMODE_BLEND:
+                sr = MUL(a, r);
+                sg = MUL(a, g);
+                sb = MUL(a, b);
+                sa = a;
+                blendfp = BlendPoint;
+                break;
+            case SDL_BLENDMODE_ADD:
+                sr = MUL(a, r);
+                sg = MUL(a, g);
+                sb = MUL(a, b);
+                sa = 0;
+                blendfp = AddPoint;
+                break;
+            case SDL_BLENDMODE_MOD:
+                sr = r;
+                sg = g;
+                sb = b;
+                sa = 0;
+                blendfp = ModPoint;
+                break;
+            default:
+                dprintf("Unknown blend mode %d\n", mode);
+                sr = r;
+                sg = g;
+                sb = b;
+                sa = a;
+                blendfp = NopPoint;
+                break;
             }
 
             for (i = 0; i < count; ++i) {
@@ -278,7 +279,7 @@ OS4_RenderDrawPoints(SDL_Renderer * renderer, const SDL_Point * points,
 }
 
 static void
-OS4_HLine(OS4_LineData * data)
+OS4_HLine(OS4_LineData *data)
 {
     int x, minx, maxx;
     Uint32 *memory;
@@ -311,7 +312,7 @@ OS4_HLine(OS4_LineData * data)
 }
 
 static void
-OS4_VLine(OS4_LineData * data)
+OS4_VLine(OS4_LineData *data)
 {
     int y, miny, maxy;
     Uint32 *memory;
@@ -345,7 +346,7 @@ OS4_VLine(OS4_LineData * data)
 }
 
 static void
-OS4_DLine(OS4_LineData * data)
+OS4_DLine(OS4_LineData *data)
 {
     int x, y, startx, starty, endx, endy, ystep, width;
     Uint32 *memory;
@@ -382,7 +383,7 @@ OS4_DLine(OS4_LineData * data)
 
     memory = OS4_GetMemoryAddress(data->baseaddress, data->width, startx, starty);
 
-    //dprintf("%d, %d -> %d, %d, ystep %d\n", data->x1, data->y1, data->x2, data->y2, ystep);
+    // dprintf("%d, %d -> %d, %d, ystep %d\n", data->x1, data->y1, data->x2, data->y2, ystep);
 
     for (x = startx, y = starty; x <= endx; ++x, y += ystep) {
         Uint32 oldcolor, newcolor;
@@ -418,7 +419,7 @@ OS4_Line(OS4_LineData *data)
     // TODO: last
     ystep = (float)(endy - starty) / (float)(endx - startx);
 
-    //dprintf("%d, %d -> %d, %d, ystep %d\n", data->x1, data->y1, data->x2, data->y2, (int)(10 * ystep));
+    // dprintf("%d, %d -> %d, %d, ystep %d\n", data->x1, data->y1, data->x2, data->y2, (int)(10 * ystep));
 
     memory = OS4_GetMemoryAddress(data->baseaddress, data->width, startx, starty);
 
@@ -429,7 +430,7 @@ OS4_Line(OS4_LineData *data)
 
         int lastx = startx;
 
-        for (y = starty ; y <= endy; fx += xstep, ++y) {
+        for (y = starty; y <= endy; fx += xstep, ++y) {
 
             Uint32 oldcolor, newcolor;
 
@@ -449,7 +450,7 @@ OS4_Line(OS4_LineData *data)
 
         int lasty = starty;
 
-        for (x = startx ; x <= endx; ++x, fy += ystep ) {
+        for (x = startx; x <= endx; ++x, fy += ystep) {
             Uint32 oldcolor, newcolor;
             int diff;
 
@@ -472,7 +473,7 @@ OS4_Line(OS4_LineData *data)
 }
 
 static void
-OS4_BlendLine(OS4_LineData * data)
+OS4_BlendLine(OS4_LineData *data)
 {
     if (data->y1 == data->y2) {
         OS4_HLine(data);
@@ -485,11 +486,10 @@ OS4_BlendLine(OS4_LineData * data)
     }
 }
 
-int
-OS4_RenderDrawLines(SDL_Renderer * renderer, const SDL_Point * points,
-                    int count, SDL_BlendMode mode, Uint8 a, Uint8 r, Uint8 g, Uint8 b)
+int OS4_RenderDrawLines(SDL_Renderer *renderer, const SDL_Point *points,
+                        int count, SDL_BlendMode mode, Uint8 a, Uint8 r, Uint8 g, Uint8 b)
 {
-    OS4_RenderData *data = (OS4_RenderData *) renderer->driverdata;
+    OS4_RenderData *data = (OS4_RenderData *)renderer->driverdata;
     struct BitMap *bitmap = OS4_ActivateRenderer(renderer);
 
     int i, status;
@@ -549,35 +549,35 @@ OS4_RenderDrawLines(SDL_Renderer * renderer, const SDL_Point * points,
             ld.last = SDL_FALSE;
 
             switch (mode) {
-                case SDL_BLENDMODE_BLEND:
-                    ld.sr = MUL(a, r);
-                    ld.sg = MUL(a, g);
-                    ld.sb = MUL(a, b);
-                    ld.sa = a;
-                    ld.blendfp = BlendPoint;
-                    break;
-                case SDL_BLENDMODE_ADD:
-                    ld.sr = MUL(a, r);
-                    ld.sg = MUL(a, g);
-                    ld.sb = MUL(a, b);
-                    ld.sa = 0;
-                    ld.blendfp = AddPoint;
-                    break;
-                case SDL_BLENDMODE_MOD:
-                    ld.sr = r;
-                    ld.sg = g;
-                    ld.sb = b;
-                    ld.sa = a;
-                    ld.blendfp = ModPoint;
-                    break;
-                default:
-                    dprintf("Unknown blend mode %d\n", mode);
-                    ld.sr = r;
-                    ld.sg = g;
-                    ld.sb = b;
-                    ld.sa = a;
-                    ld.blendfp = NopPoint;
-                    break;
+            case SDL_BLENDMODE_BLEND:
+                ld.sr = MUL(a, r);
+                ld.sg = MUL(a, g);
+                ld.sb = MUL(a, b);
+                ld.sa = a;
+                ld.blendfp = BlendPoint;
+                break;
+            case SDL_BLENDMODE_ADD:
+                ld.sr = MUL(a, r);
+                ld.sg = MUL(a, g);
+                ld.sb = MUL(a, b);
+                ld.sa = 0;
+                ld.blendfp = AddPoint;
+                break;
+            case SDL_BLENDMODE_MOD:
+                ld.sr = r;
+                ld.sg = g;
+                ld.sb = b;
+                ld.sa = a;
+                ld.blendfp = ModPoint;
+                break;
+            default:
+                dprintf("Unknown blend mode %d\n", mode);
+                ld.sr = r;
+                ld.sg = g;
+                ld.sb = b;
+                ld.sa = a;
+                ld.blendfp = NopPoint;
+                break;
             }
 
             for (i = 0; i < count - 1; ++i) {
@@ -606,7 +606,6 @@ OS4_RenderDrawLines(SDL_Renderer * renderer, const SDL_Point * points,
             dprintf("Lock failed\n");
             status = -1;
         }
-
     }
 
     return status;
@@ -615,4 +614,3 @@ OS4_RenderDrawLines(SDL_Renderer * renderer, const SDL_Point * points,
 #endif /* !SDL_RENDER_DISABLED */
 
 /* vi: set ts=4 sw=4 expandtab: */
-

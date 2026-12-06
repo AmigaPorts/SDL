@@ -31,34 +31,34 @@
 #include <proto/exec.h>
 
 // These symbols are required when libSDL2.so is loaded manually using elf.library (RebelSDL).
-struct ExecIFace* IExec;
-struct Interface* INewlib;
-struct DOSIFace* IDOS;
-struct ElfIFace* IElf;
-struct ApplicationIFace* IApplication;
-struct TextClipIFace* ITextClip;
-struct GraphicsIFace* IGraphics;
-struct LayersIFace* ILayers;
-struct IntuitionIFace* IIntuition;
-struct IconIFace* IIcon;
-struct WorkbenchIFace* IWorkbench;
-struct KeymapIFace* IKeymap;
-struct DiskfontIFace* IDiskfont;
-struct LocaleIFace* ILocale;
+struct ExecIFace *IExec;
+struct Interface *INewlib;
+struct DOSIFace *IDOS;
+struct ElfIFace *IElf;
+struct ApplicationIFace *IApplication;
+struct TextClipIFace *ITextClip;
+struct GraphicsIFace *IGraphics;
+struct LayersIFace *ILayers;
+struct IntuitionIFace *IIntuition;
+struct IconIFace *IIcon;
+struct WorkbenchIFace *IWorkbench;
+struct KeymapIFace *IKeymap;
+struct DiskfontIFace *IDiskfont;
+struct LocaleIFace *ILocale;
 
-static struct Library* NewlibBase;
-static struct Library* DOSBase;
-static struct Library* ElfBase;
-static struct Library* ApplicationBase;
-static struct Library* TextClipBase;
-static struct Library* GfxBase;
-static struct Library* LayersBase;
-static struct Library* IntuitionBase;
-static struct Library* IconBase;
-static struct Library* WorkbenchBase;
-static struct Library* KeymapBase;
-static struct Library* DiskfontBase;
-static struct Library* LocaleBase;
+static struct Library *NewlibBase;
+static struct Library *DOSBase;
+static struct Library *ElfBase;
+static struct Library *ApplicationBase;
+static struct Library *TextClipBase;
+static struct Library *GfxBase;
+static struct Library *LayersBase;
+static struct Library *IntuitionBase;
+static struct Library *IconBase;
+static struct Library *WorkbenchBase;
+static struct Library *KeymapBase;
+static struct Library *DiskfontBase;
+static struct Library *LocaleBase;
 
 static BOOL newlibOpened = FALSE;
 static BOOL dosOpened = FALSE;
@@ -285,47 +285,47 @@ void OS4_QUIT(void)
     OS4_QuitThreadSubSystem();
 
     if (localeOpened) {
-        OS4_DropInterface((struct Interface**)&ILocale);
+        OS4_DropInterface((struct Interface **)&ILocale);
     }
 
     if (diskfontOpened) {
-        OS4_DropInterface((struct Interface**)&IDiskfont);
+        OS4_DropInterface((struct Interface **)&IDiskfont);
     }
 
     if (keymapOpened) {
-        OS4_DropInterface((struct Interface**)&IKeymap);
+        OS4_DropInterface((struct Interface **)&IKeymap);
     }
 
     if (workbenchOpened) {
-        OS4_DropInterface((struct Interface**)&IWorkbench);
+        OS4_DropInterface((struct Interface **)&IWorkbench);
     }
 
     if (iconOpened) {
-        OS4_DropInterface((struct Interface**)&IIcon);
+        OS4_DropInterface((struct Interface **)&IIcon);
     }
 
     if (intuitionOpened) {
-        OS4_DropInterface((struct Interface**)&IIntuition);
+        OS4_DropInterface((struct Interface **)&IIntuition);
     }
 
     if (layersOpened) {
-        OS4_DropInterface((struct Interface**)&ILayers);
+        OS4_DropInterface((struct Interface **)&ILayers);
     }
 
     if (graphicsOpened) {
-        OS4_DropInterface((struct Interface**)&IGraphics);
+        OS4_DropInterface((struct Interface **)&IGraphics);
     }
 
     if (textClipOpened) {
-        OS4_DropInterface((struct Interface**)&ITextClip);
+        OS4_DropInterface((struct Interface **)&ITextClip);
     }
 
     if (applicationOpened) {
-        OS4_DropInterface((struct Interface**)&IApplication);
+        OS4_DropInterface((struct Interface **)&IApplication);
     }
 
     if (elfOpened) {
-        OS4_DropInterface((struct Interface**)&IElf);
+        OS4_DropInterface((struct Interface **)&IElf);
     }
 
     if (newlibOpened) {
@@ -333,7 +333,7 @@ void OS4_QUIT(void)
     }
 
     if (dosOpened) {
-        OS4_DropInterface((struct Interface**)&IDOS);
+        OS4_DropInterface((struct Interface **)&IDOS);
     }
 
     OS4_CloseLibrary(&LocaleBase);
@@ -358,27 +358,26 @@ void OS4_QUIT(void)
 struct Library *
 OS4_OpenLibrary(STRPTR name, ULONG version)
 {
-    struct Library* lib = IExec->OpenLibrary(name, version);
+    struct Library *lib = IExec->OpenLibrary(name, version);
 
     dprintf("Opening '%s' version %lu %s (address %p)\n",
-        name, version, lib ? "succeeded" : "FAILED", lib);
+            name, version, lib ? "succeeded" : "FAILED", lib);
 
     return lib;
 }
 
 struct Interface *
-OS4_GetInterface(struct Library * lib)
+OS4_GetInterface(struct Library *lib)
 {
-    struct Interface* interface = IExec->GetInterface(lib, "main", 1, NULL);
+    struct Interface *interface = IExec->GetInterface(lib, "main", 1, NULL);
 
     dprintf("Getting interface for libbase %p %s (address %p)\n",
-        lib, interface ? "succeeded" : "FAILED", interface);
+            lib, interface ? "succeeded" : "FAILED", interface);
 
     return interface;
 }
 
-void
-OS4_DropInterface(struct Interface ** interface)
+void OS4_DropInterface(struct Interface **interface)
 {
     if (interface && *interface) {
         dprintf("Dropping interface %p\n", *interface);
@@ -387,8 +386,7 @@ OS4_DropInterface(struct Interface ** interface)
     }
 }
 
-void
-OS4_CloseLibrary(struct Library ** library)
+void OS4_CloseLibrary(struct Library **library)
 {
     if (library && *library) {
         dprintf("Closing library %p\n", *library);

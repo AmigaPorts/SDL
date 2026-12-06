@@ -51,8 +51,7 @@ OS4_MiniGL_LogLibraryError()
     return SDL_SetError("No MiniGL library available");
 }
 
-int
-OS4_MiniGL_LoadLibrary(_THIS, const char * path)
+int OS4_MiniGL_LoadLibrary(_THIS, const char *path)
 {
     dprintf("Called %d\n", _this->gl_config.driver_loaded);
 
@@ -66,7 +65,7 @@ OS4_MiniGL_LoadLibrary(_THIS, const char * path)
     }
 
     if (!IMiniGL) {
-        IMiniGL = (struct MiniGLIFace *) OS4_GetInterface(MiniGLBase);
+        IMiniGL = (struct MiniGLIFace *)OS4_GetInterface(MiniGLBase);
     }
 
     if (!IMiniGL) {
@@ -79,7 +78,7 @@ OS4_MiniGL_LoadLibrary(_THIS, const char * path)
 }
 
 void *
-OS4_MiniGL_GetProcAddress(_THIS, const char * proc)
+OS4_MiniGL_GetProcAddress(_THIS, const char *proc)
 {
     void *func = NULL;
 
@@ -96,31 +95,30 @@ OS4_MiniGL_GetProcAddress(_THIS, const char * proc)
     return func;
 }
 
-void
-OS4_MiniGL_UnloadLibrary(_THIS)
+void OS4_MiniGL_UnloadLibrary(_THIS)
 {
     dprintf("Called %d\n", _this->gl_config.driver_loaded);
 
-    OS4_DropInterface((void *) &IMiniGL);
+    OS4_DropInterface((void *)&IMiniGL);
     OS4_CloseLibrary(&MiniGLBase);
 }
 
 static SDL_bool
-OS4_MiniGL_AllocateBuffers(_THIS, int width, int height, int depth, SDL_WindowData * data)
+OS4_MiniGL_AllocateBuffers(_THIS, int width, int height, int depth, SDL_WindowData *data)
 {
     dprintf("Allocate double buffer bitmaps %d*%d*%d\n", width, height, depth);
 
     if (data->glFrontBuffer || data->glBackBuffer) {
         dprintf("Old front buffer pointer %p, back buffer pointer %p\n",
-            data->glFrontBuffer, data->glBackBuffer);
+                data->glFrontBuffer, data->glBackBuffer);
 
         OS4_MiniGL_FreeBuffers(_this, data);
     }
 
     data->glFrontBuffer = IGraphics->AllocBitMapTags(width, height, depth,
-                                        BMATags_Displayable, TRUE,
-                                        BMATags_Friend, data->syswin->RPort->BitMap,
-                                        TAG_DONE);
+                                                     BMATags_Displayable, TRUE,
+                                                     BMATags_Friend, data->syswin->RPort->BitMap,
+                                                     TAG_DONE);
 
     if (!data->glFrontBuffer) {
         dprintf("Failed to allocate front buffer\n");
@@ -128,9 +126,9 @@ OS4_MiniGL_AllocateBuffers(_THIS, int width, int height, int depth, SDL_WindowDa
     }
 
     data->glBackBuffer = IGraphics->AllocBitMapTags(width, height, depth,
-                                        BMATags_Displayable, TRUE,
-                                        BMATags_Friend, data->syswin->RPort->BitMap,
-                                        TAG_DONE);
+                                                    BMATags_Displayable, TRUE,
+                                                    BMATags_Friend, data->syswin->RPort->BitMap,
+                                                    TAG_DONE);
 
     if (!data->glBackBuffer) {
         dprintf("Failed to allocate back buffer\n");
@@ -151,8 +149,7 @@ OS4_MiniGL_AllocateBuffers(_THIS, int width, int height, int depth, SDL_WindowDa
     return SDL_TRUE;
 }
 
-void
-OS4_MiniGL_FreeBuffers(_THIS, SDL_WindowData * data)
+void OS4_MiniGL_FreeBuffers(_THIS, SDL_WindowData *data)
 {
     dprintf("Called\n");
 
@@ -168,7 +165,7 @@ OS4_MiniGL_FreeBuffers(_THIS, SDL_WindowData * data)
 }
 
 SDL_GLContext
-OS4_MiniGL_CreateContext(_THIS, SDL_Window * window)
+OS4_MiniGL_CreateContext(_THIS, SDL_Window *window)
 {
     dprintf("Called\n");
 
@@ -201,14 +198,14 @@ OS4_MiniGL_CreateContext(_THIS, SDL_Window * window)
     }
 
     data->glContext = IMiniGL->CreateContextTags(
-                            MGLCC_PrivateBuffers,   2,
-                            MGLCC_FrontBuffer,      data->glFrontBuffer,
-                            MGLCC_BackBuffer,       data->glBackBuffer,
-                            MGLCC_Buffers,          2,
-                            MGLCC_PixelDepth,       depth,
-                            MGLCC_StencilBuffer,    TRUE,
-                            MGLCC_VertexBufferSize, 1 << 17,
-                            TAG_DONE);
+        MGLCC_PrivateBuffers, 2,
+        MGLCC_FrontBuffer, data->glFrontBuffer,
+        MGLCC_BackBuffer, data->glBackBuffer,
+        MGLCC_Buffers, 2,
+        MGLCC_PixelDepth, depth,
+        MGLCC_StencilBuffer, TRUE,
+        MGLCC_VertexBufferSize, 1 << 17,
+        TAG_DONE);
 
     if (!data->glContext) {
         dprintf("Failed to create MiniGL context for window '%s'\n", window->title);
@@ -221,7 +218,7 @@ OS4_MiniGL_CreateContext(_THIS, SDL_Window * window)
     }
 
     dprintf("MiniGL context %p created for window '%s'\n",
-        data->glContext, window->title);
+            data->glContext, window->title);
 
     ((struct GLContextIFace *)data->glContext)->GLViewport(0, 0, window->w, window->h);
     mglMakeCurrent(data->glContext);
@@ -230,8 +227,7 @@ OS4_MiniGL_CreateContext(_THIS, SDL_Window * window)
     return (SDL_GLContext)data->glContext;
 }
 
-int
-OS4_MiniGL_MakeCurrent(_THIS, SDL_Window * window, SDL_GLContext context)
+int OS4_MiniGL_MakeCurrent(_THIS, SDL_Window *window, SDL_GLContext context)
 {
     if (!IMiniGL) {
         return OS4_MiniGL_LogLibraryError();
@@ -245,10 +241,9 @@ OS4_MiniGL_MakeCurrent(_THIS, SDL_Window * window, SDL_GLContext context)
     return 0;
 }
 
-int
-OS4_MiniGL_SwapWindow(_THIS, SDL_Window * window)
+int OS4_MiniGL_SwapWindow(_THIS, SDL_Window *window)
 {
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (!IMiniGL) {
         return OS4_MiniGL_LogLibraryError();
@@ -283,25 +278,25 @@ OS4_MiniGL_SwapWindow(_THIS, SDL_Window * window)
         struct BitMap *from = (buf == GL_BACK) ? data->glBackBuffer : data->glFrontBuffer;
 
         const BOOL ret = IGraphics->BltBitMapRastPort(from, 0, 0, data->syswin->RPort,
-            data->syswin->BorderLeft, data->syswin->BorderTop, w, h, 0xC0);
+                                                      data->syswin->BorderLeft, data->syswin->BorderTop, w, h, 0xC0);
 
         if (!ret) {
             dprintf("BltBitMapRastPort() failed\n");
         }
     }
 
-    int32 blitRet = IGraphics->BltBitMapTags(BLITA_Source,  data->glBackBuffer,
-                             BLITA_SrcType, BLITT_BITMAP,
-                             BLITA_SrcX,    0,
-                             BLITA_SrcY,    0,
-                             BLITA_Dest,    data->glFrontBuffer,
-                             BLITA_DestType,BLITT_BITMAP,
-                             BLITA_DestX,   0,
-                             BLITA_DestY,   0,
-                             BLITA_Width,   w,
-                             BLITA_Height,  h,
-                             BLITA_Minterm, 0xC0,
-                             TAG_DONE);
+    int32 blitRet = IGraphics->BltBitMapTags(BLITA_Source, data->glBackBuffer,
+                                             BLITA_SrcType, BLITT_BITMAP,
+                                             BLITA_SrcX, 0,
+                                             BLITA_SrcY, 0,
+                                             BLITA_Dest, data->glFrontBuffer,
+                                             BLITA_DestType, BLITT_BITMAP,
+                                             BLITA_DestX, 0,
+                                             BLITA_DestY, 0,
+                                             BLITA_Width, w,
+                                             BLITA_Height, h,
+                                             BLITA_Minterm, 0xC0,
+                                             TAG_DONE);
 
     if (blitRet != -1) {
         dprintf("BltBitMapTags() returned %ld\n", blitRet);
@@ -312,15 +307,11 @@ OS4_MiniGL_SwapWindow(_THIS, SDL_Window * window)
     data->glFrontBuffer = data->glBackBuffer;
     data->glBackBuffer = temp;
 
-    ((struct GLContextIFace *)data->glContext)->MGLUpdateContextTags(
-                        MGLCC_FrontBuffer,data->glFrontBuffer,
-                        MGLCC_BackBuffer, data->glBackBuffer,
-                        TAG_DONE);
+    ((struct GLContextIFace *)data->glContext)->MGLUpdateContextTags(MGLCC_FrontBuffer, data->glFrontBuffer, MGLCC_BackBuffer, data->glBackBuffer, TAG_DONE);
     return 0;
 }
 
-void
-OS4_MiniGL_DeleteContext(_THIS, SDL_GLContext context)
+void OS4_MiniGL_DeleteContext(_THIS, SDL_GLContext context)
 {
     dprintf("Called with context=%p\n", context);
 
@@ -330,8 +321,8 @@ OS4_MiniGL_DeleteContext(_THIS, SDL_GLContext context)
     }
 
     if (!context) {
-       dprintf("No context to delete\n");
-       return;
+        dprintf("No context to delete\n");
+        return;
     }
 
     SDL_Window *sdlwin;
@@ -358,7 +349,7 @@ OS4_MiniGL_DeleteContext(_THIS, SDL_GLContext context)
 }
 
 SDL_bool
-OS4_MiniGL_ResizeContext(_THIS, SDL_Window * window)
+OS4_MiniGL_ResizeContext(_THIS, SDL_Window *window)
 {
     if (!IMiniGL) {
         OS4_MiniGL_LogLibraryError();
@@ -376,10 +367,7 @@ OS4_MiniGL_ResizeContext(_THIS, SDL_Window * window)
 
     dprintf("Resizing MiniGL context to %d*%d\n", window->w, window->h);
 
-    ((struct GLContextIFace *)data->glContext)->MGLUpdateContextTags(
-                    MGLCC_FrontBuffer, data->glFrontBuffer,
-                    MGLCC_BackBuffer, data->glBackBuffer,
-                    TAG_DONE);
+    ((struct GLContextIFace *)data->glContext)->MGLUpdateContextTags(MGLCC_FrontBuffer, data->glFrontBuffer, MGLCC_BackBuffer, data->glBackBuffer, TAG_DONE);
 
     ((struct GLContextIFace *)data->glContext)->GLViewport(0, 0, window->w, window->h);
 

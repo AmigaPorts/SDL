@@ -47,7 +47,7 @@ OS4_Mesa_LogLibraryError()
 }
 
 static SDL_bool
-OS4_Mesa_CreateWindowDrawable(_THIS, const SDL_WindowData * data)
+OS4_Mesa_CreateWindowDrawable(_THIS, const SDL_WindowData *data)
 {
     dprintf("red_size %d, green_size %d, blue_size %d, alpha_size %d, depth_size %d, stencil_size %d, double_buffer %d\n",
             _this->gl_config.red_size,
@@ -88,7 +88,7 @@ OS4_Mesa_CreateWindowDrawable(_THIS, const SDL_WindowData * data)
 }
 
 static void
-OS4_Mesa_DestroyDrawable(MesaDrawable* drawable)
+OS4_Mesa_DestroyDrawable(MesaDrawable *drawable)
 {
     if (!drawable || !*drawable) {
         dprintf("MesaDrawable NULL\n");
@@ -104,7 +104,7 @@ OS4_Mesa_DestroyDrawable(MesaDrawable* drawable)
 }
 
 static SDL_bool
-OS4_Mesa_MakeCurrent2(const SDL_WindowData * data)
+OS4_Mesa_MakeCurrent2(const SDL_WindowData *data)
 {
     const MesaStatus status = IMesa->MesaMakeCurrent(data->glContext, data->glDrawable, data->glDrawable);
     if (status != MESA_STATUS_OK) {
@@ -125,7 +125,7 @@ OS4_Mesa_UnbindCurrent()
 }
 
 static void
-OS4_Mesa_DestroyContext2(SDL_WindowData * data)
+OS4_Mesa_DestroyContext2(SDL_WindowData *data)
 {
     const MesaStatus status = IMesa->MesaDestroyContext((MesaContext)data->glContext);
     if (status != MESA_STATUS_OK) {
@@ -135,8 +135,7 @@ OS4_Mesa_DestroyContext2(SDL_WindowData * data)
     data->glContext = NULL;
 }
 
-int
-OS4_Mesa_LoadLibrary(_THIS, const char * path)
+int OS4_Mesa_LoadLibrary(_THIS, const char *path)
 {
     dprintf("Called %d\n", _this->gl_config.driver_loaded);
 
@@ -150,7 +149,7 @@ OS4_Mesa_LoadLibrary(_THIS, const char * path)
     }
 
     if (!IMesa) {
-        IMesa = (struct MesaIFace *) OS4_GetInterface(Mesabase);
+        IMesa = (struct MesaIFace *)OS4_GetInterface(Mesabase);
     }
 
     if (!IMesa) {
@@ -162,8 +161,8 @@ OS4_Mesa_LoadLibrary(_THIS, const char * path)
     return 0;
 }
 
-void*
-OS4_Mesa_GetProcAddress(_THIS, const char * proc)
+void *
+OS4_Mesa_GetProcAddress(_THIS, const char *proc)
 {
     void *func = NULL;
 
@@ -181,17 +180,16 @@ OS4_Mesa_GetProcAddress(_THIS, const char * proc)
     return func;
 }
 
-void
-OS4_Mesa_UnloadLibrary(_THIS)
+void OS4_Mesa_UnloadLibrary(_THIS)
 {
     dprintf("Called %d\n", _this->gl_config.driver_loaded);
 
-    OS4_DropInterface((void *) &IMesa);
+    OS4_DropInterface((void *)&IMesa);
     OS4_CloseLibrary(&Mesabase);
 }
 
 SDL_GLContext
-OS4_Mesa_CreateContext(_THIS, SDL_Window * window)
+OS4_Mesa_CreateContext(_THIS, SDL_Window *window)
 {
     dprintf("Called\n");
 
@@ -207,7 +205,7 @@ OS4_Mesa_CreateContext(_THIS, SDL_Window * window)
 
         OS4_Mesa_UnbindCurrent();
         OS4_Mesa_DestroyContext2(data);
-        OS4_Mesa_DestroyDrawable((MesaDrawable*)&data->glDrawable);
+        OS4_Mesa_DestroyDrawable((MesaDrawable *)&data->glDrawable);
     }
 
     if (!data->syswin) {
@@ -243,24 +241,24 @@ OS4_Mesa_CreateContext(_THIS, SDL_Window * window)
     const MesaStatus status = IMesa->MesaCreateContext(data->glDrawable, contextTags, (MesaContext *)&data->glContext);
     if (status != MESA_STATUS_OK) {
         dprintf("MesaCreateContext() failed %d\n", status);
-        OS4_Mesa_DestroyDrawable((MesaDrawable*)&data->glDrawable);
+        OS4_Mesa_DestroyDrawable((MesaDrawable *)&data->glDrawable);
         return NULL;
     }
 
     if (!data->glContext) {
         dprintf("Failed to create Mesa context for window '%s'\n", window->title);
         SDL_SetError("Failed to create Mesa context");
-        OS4_Mesa_DestroyDrawable((MesaDrawable*)&data->glDrawable);
+        OS4_Mesa_DestroyDrawable((MesaDrawable *)&data->glDrawable);
         return NULL;
     }
 
     dprintf("Mesa context %p created for window '%s'\n",
-        data->glContext, window->title);
+            data->glContext, window->title);
 
     if (!OS4_Mesa_MakeCurrent2(data)) {
         OS4_Mesa_UnbindCurrent();
         OS4_Mesa_DestroyContext2(data);
-        OS4_Mesa_DestroyDrawable((MesaDrawable*)&data->glDrawable);
+        OS4_Mesa_DestroyDrawable((MesaDrawable *)&data->glDrawable);
         return NULL;
     }
 
@@ -268,8 +266,7 @@ OS4_Mesa_CreateContext(_THIS, SDL_Window * window)
     return (SDL_GLContext)data->glContext;
 }
 
-int
-OS4_Mesa_MakeCurrent(_THIS, SDL_Window * window, SDL_GLContext context)
+int OS4_Mesa_MakeCurrent(_THIS, SDL_Window *window, SDL_GLContext context)
 {
     if (!IMesa) {
         return OS4_Mesa_LogLibraryError();
@@ -303,10 +300,9 @@ OS4_Mesa_MakeCurrent(_THIS, SDL_Window * window, SDL_GLContext context)
     return 0;
 }
 
-int
-OS4_Mesa_SwapWindow(_THIS, SDL_Window * window)
+int OS4_Mesa_SwapWindow(_THIS, SDL_Window *window)
 {
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (!IMesa) {
         return OS4_Mesa_LogLibraryError();
@@ -334,8 +330,7 @@ OS4_Mesa_SwapWindow(_THIS, SDL_Window * window)
     return 0;
 }
 
-void
-OS4_Mesa_DeleteContext(_THIS, SDL_GLContext context)
+void OS4_Mesa_DeleteContext(_THIS, SDL_GLContext context)
 {
     dprintf("Called with context=%p\n", context);
 
@@ -372,8 +367,7 @@ OS4_Mesa_DeleteContext(_THIS, SDL_GLContext context)
     }
 }
 
-void
-OS4_Mesa_UpdateWindowPointer(_THIS, SDL_Window * window)
+void OS4_Mesa_UpdateWindowPointer(_THIS, SDL_Window *window)
 {
     if (!IMesa) {
         OS4_Mesa_LogLibraryError();

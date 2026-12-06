@@ -45,13 +45,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define NAME "SDL2 preferences"
-#define VERSION "1.8"
-#define MAX_PATH_LEN 1024
+#define NAME                  "SDL2 preferences"
+#define VERSION               "1.8"
+#define MAX_PATH_LEN          1024
 #define MAX_VARIABLE_NAME_LEN 32
-#define NAME_VERSION_DATE NAME " " VERSION " (" __AMIGADATE__ ")"
+#define NAME_VERSION_DATE     NAME " " VERSION " (" __AMIGADATE__ ")"
 
-static const char* const versingString __attribute__((used)) = "$VER: " NAME_VERSION_DATE;
+static const char *const versingString __attribute__((used)) = "$VER: " NAME_VERSION_DATE;
 static const int minVersion = 53;
 
 struct Library *IconBase;
@@ -69,24 +69,24 @@ struct LocaleIFace *ILocale;
 
 static struct LocaleInfo localeInfo;
 
-static struct ClassLibrary* BitMapBase;
-static struct ClassLibrary* ButtonBase;
-static struct ClassLibrary* LabelBase;
-static struct ClassLibrary* LayoutBase;
-static struct ClassLibrary* RequesterBase;
-static struct ClassLibrary* WindowBase;
+static struct ClassLibrary *BitMapBase;
+static struct ClassLibrary *ButtonBase;
+static struct ClassLibrary *LabelBase;
+static struct ClassLibrary *LayoutBase;
+static struct ClassLibrary *RequesterBase;
+static struct ClassLibrary *WindowBase;
 
-struct Library* ChooserBase;
-struct ChooserIFace* IChooser;
+struct Library *ChooserBase;
+struct ChooserIFace *IChooser;
 
-static Class* BitMapClass;
-static Class* ButtonClass;
-static Class* LabelClass;
-static Class* LayoutClass;
-static Class* RequesterClass;
-static Class* WindowClass;
+static Class *BitMapClass;
+static Class *ButtonClass;
+static Class *LabelClass;
+static Class *LayoutClass;
+static Class *RequesterClass;
+static Class *WindowClass;
 
-Class* ChooserClass;
+Class *ChooserClass;
 
 enum EGadgetID
 {
@@ -108,17 +108,16 @@ enum EMenuID
     MID_Quit
 };
 
-static struct Window* window;
+static struct Window *window;
 
 struct OptionName
 {
     const LONG stringId;
-    const char* const envName;
-    const char* const envNameAlias;
+    const char *const envName;
+    const char *const envNameAlias;
 };
 
-static const struct OptionName driverNames[] =
-{
+static const struct OptionName driverNames[] = {
     { MSG_PREFS_DRIVER_DEFAULT, NULL, NULL },
     { MSG_PREFS_DRIVER_COMPOSITING, "compositing", NULL },
     { MSG_PREFS_DRIVER_OPENGLES2, "opengles2", NULL },
@@ -127,40 +126,35 @@ static const struct OptionName driverNames[] =
     { -1, NULL, NULL }
 };
 
-static const struct OptionName vsyncNames[] =
-{
+static const struct OptionName vsyncNames[] = {
     { MSG_PREFS_VERTICAL_SYNC_DEFAULT, NULL, NULL },
     { MSG_PREFS_VERTICAL_SYNC_ENABLED, "1", NULL },
     { MSG_PREFS_VERTICAL_SYNC_DISABLED, "0", NULL },
     { -1, NULL, NULL }
 };
 
-static const struct OptionName batchingNames[] =
-{
+static const struct OptionName batchingNames[] = {
     { MSG_PREFS_BATCHING_MODE_DEFAULT, NULL, NULL },
     { MSG_PREFS_BATCHING_MODE_ENABLED, "1", NULL },
     { MSG_PREFS_BATCHING_MODE_DISABLED, "0", NULL },
     { -1, NULL, NULL }
 };
 
-static const struct OptionName scaleQualityNames[] =
-{
+static const struct OptionName scaleQualityNames[] = {
     { MSG_PREFS_SCALE_QUALITY_DEFAULT, NULL, NULL },
     { MSG_PREFS_SCALE_QUALITY_NEAREST, "0", "nearest" },
     { MSG_PREFS_SCALE_QUALITY_LINEAR, "1", "linear" },
     { -1, NULL, NULL }
 };
 
-static const struct OptionName logicalSizeModeNames[] =
-{
+static const struct OptionName logicalSizeModeNames[] = {
     { MSG_PREFS_LOGICAL_SIZE_MODE_DEFAULT, NULL, NULL },
     { MSG_PREFS_LOGICAL_SIZE_MODE_LETTERBOX_OR_SIDEBARS, "0", "letterbox" },
     { MSG_PREFS_LOGICAL_SIZE_MODE_OVERSCAN, "1", "overscan" },
     { -1, NULL, NULL }
 };
 
-static const struct OptionName screenSaverNames[] =
-{
+static const struct OptionName screenSaverNames[] = {
     { MSG_PREFS_SCREEN_SAVER_DEFAULT, NULL, NULL },
     { MSG_PREFS_SCREEN_SAVER_ENABLED, "1", NULL },
     { MSG_PREFS_SCREEN_SAVER_DISABLED, "0", NULL },
@@ -171,11 +165,11 @@ struct Variable
 {
     const enum EGadgetID gid;
     int index;
-    const char* const name;
+    const char *const name;
     char value[MAX_VARIABLE_NAME_LEN];
-    Object* object;
-    struct List* list;
-    const struct OptionName* const names;
+    Object *object;
+    struct List *list;
+    const struct OptionName *const names;
 };
 
 static struct Variable driverVar = { GID_DriverList, 0, SDL_HINT_RENDER_DRIVER, "", NULL, NULL, driverNames };
@@ -185,8 +179,8 @@ static struct Variable scaleQualityVar = { GID_ScaleQualityList, 0, SDL_HINT_REN
 static struct Variable logicalSizeModeVar = { GID_LogicalSizeModeList, 0, SDL_HINT_RENDER_LOGICAL_SIZE_MODE, "", NULL, NULL, logicalSizeModeNames };
 static struct Variable screenSaverVar = { GID_ScreenSaverList, 0, SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "", NULL, NULL, screenSaverNames };
 
-static char*
-GetVariable(const char* const name)
+static char *
+GetVariable(const char *const name)
 {
     static char buffer[MAX_VARIABLE_NAME_LEN];
     buffer[0] = '\0';
@@ -205,7 +199,7 @@ GetVariable(const char* const name)
 }
 
 static void
-SaveVariable(const char* const name, const char* const value, uint32 control)
+SaveVariable(const char *const name, const char *const value, uint32 control)
 {
 #ifdef DEBUG
     const int32 success =
@@ -216,7 +210,7 @@ SaveVariable(const char* const name, const char* const value, uint32 control)
 }
 
 static void
-DeleteVariable(const char* const name, uint32 control)
+DeleteVariable(const char *const name, uint32 control)
 {
 #ifdef DEBUG
     const int32 success =
@@ -227,15 +221,15 @@ DeleteVariable(const char* const name, uint32 control)
 }
 
 static void
-LoadVariable(struct Variable* var)
+LoadVariable(struct Variable *var)
 {
-    const char* const value = GetVariable(var->name);
+    const char *const value = GetVariable(var->name);
 
     snprintf(var->value, sizeof(var->value), "%s", value);
     var->index = 0;
 
     if (strlen(var->value) > 0) {
-        const char* cmp;
+        const char *cmp;
         int i = 1;
         while ((cmp = var->names[i].envName)) {
             if (strcmp(var->value, cmp) == 0) {
@@ -266,7 +260,7 @@ LoadVariables()
 }
 
 static void
-SaveOrDeleteVariable(const struct Variable* const var)
+SaveOrDeleteVariable(const struct Variable *const var)
 {
     if (var->index > 0) {
         SaveVariable(var->name, var->names[var->index].envName, GVF_SAVE_VAR);
@@ -350,10 +344,10 @@ CloseLibs()
     IExec->CloseLibrary(IntuitionBase);
 }
 
-static struct ClassLibrary*
-MyOpenClass(const char* const name, Class** class)
+static struct ClassLibrary *
+MyOpenClass(const char *const name, Class **class)
 {
-    struct ClassLibrary* cl = IIntuition->OpenClass(name, minVersion, class);
+    struct ClassLibrary *cl = IIntuition->OpenClass(name, minVersion, class);
 
     if (!cl) {
         dprintf("Failed to open %s\n", name);
@@ -408,12 +402,12 @@ CloseClasses()
     IIntuition->CloseClass((struct ClassLibrary *)ChooserBase);
 }
 
-static struct List*
+static struct List *
 CreateList()
 {
     dprintf("\n");
 
-    struct List* list = (struct List *)IExec->AllocSysObjectTags(ASOT_LIST, TAG_DONE);
+    struct List *list = (struct List *)IExec->AllocSysObjectTags(ASOT_LIST, TAG_DONE);
 
     if (!list) {
         dprintf("Failed to allocate list\n");
@@ -423,11 +417,11 @@ CreateList()
 }
 
 static void
-AllocChooserNode(struct List* list, const char* const name)
+AllocChooserNode(struct List *list, const char *const name)
 {
     dprintf("%p '%s'\n", list, name);
 
-    struct Node* node = IChooser->AllocChooserNode(CNA_CopyText, TRUE,
+    struct Node *node = IChooser->AllocChooserNode(CNA_CopyText, TRUE,
                                                    CNA_Text, name,
                                                    TAG_DONE);
 
@@ -440,12 +434,12 @@ AllocChooserNode(struct List* list, const char* const name)
 }
 
 static void
-PurgeChooserList(struct List* list)
+PurgeChooserList(struct List *list)
 {
     dprintf("%p\n", list);
 
     if (list) {
-        struct Node* node;
+        struct Node *node;
 
         while ((node = IExec->RemTail(list))) {
             IChooser->FreeChooserNode(node);
@@ -456,20 +450,20 @@ PurgeChooserList(struct List* list)
 }
 
 static void
-PopulateChooserList(struct Variable * var)
+PopulateChooserList(struct Variable *var)
 {
     int i = 0;
     LONG id = 0;
     while ((id = var->names[i++].stringId) > -1) {
-        const char* name = GetString(id);
+        const char *name = GetString(id);
         // dprintf("%d : '%s'\n", i, name);
 
         AllocChooserNode(var->list, name);
     }
 }
 
-static Object*
-CreateChooserButtons(struct Variable* var, const char* const name, const char* const hint)
+static Object *
+CreateChooserButtons(struct Variable *var, const char *const name, const char *const hint)
 {
     dprintf("gid %d, list %p, name '%s', hint '%s'\n", var->gid, var->list, name, hint);
 
@@ -481,12 +475,12 @@ CreateChooserButtons(struct Variable* var, const char* const name, const char* c
     PopulateChooserList(var);
 
     var->object = IIntuition->NewObject(ChooserClass, NULL,
-        GA_ID, var->gid,
-        GA_RelVerify, TRUE,
-        GA_HintInfo, hint,
-        CHOOSER_Labels, var->list,
-        CHOOSER_Selected, var->index,
-        TAG_DONE);
+                                        GA_ID, var->gid,
+                                        GA_RelVerify, TRUE,
+                                        GA_HintInfo, hint,
+                                        CHOOSER_Labels, var->list,
+                                        CHOOSER_Selected, var->index,
+                                        TAG_DONE);
 
     if (!var->object) {
         dprintf("Failed to create %s buttons\n", name);
@@ -495,53 +489,53 @@ CreateChooserButtons(struct Variable* var, const char* const name, const char* c
     return var->object;
 }
 
-static Object*
+static Object *
 CreateDriverButtons()
 {
     return CreateChooserButtons(&driverVar, "driver", GetString(MSG_PREFS_DRIVER_HELP));
 }
 
-static Object*
+static Object *
 CreateVsyncButtons()
 {
     return CreateChooserButtons(&vsyncVar, "vsync", GetString(MSG_PREFS_VERTICAL_SYNC_HELP));
 }
 
-static Object*
+static Object *
 CreateBatchingButtons()
 {
     return CreateChooserButtons(&batchingVar, "batching", GetString(MSG_PREFS_BATCHING_MODE_HELP));
 }
 
-static Object*
+static Object *
 CreateScaleQualityButtons()
 {
     return CreateChooserButtons(&scaleQualityVar, "scale quality", GetString(MSG_PREFS_SCALE_QUALITY_HELP));
 }
 
-static Object*
+static Object *
 CreateLogicalSizeModeButtons()
 {
     return CreateChooserButtons(&logicalSizeModeVar, "logical size mode", GetString(MSG_PREFS_LOGICAL_SIZE_MODE_HELP));
 }
 
-static Object*
+static Object *
 CreateScreenSaverButtons()
 {
     return CreateChooserButtons(&screenSaverVar, "allow screensaver", GetString(MSG_PREFS_SCREEN_SAVER_HELP));
 }
 
-static Object*
-CreateButton(enum EGadgetID gid, const char* const name, const char* const hint)
+static Object *
+CreateButton(enum EGadgetID gid, const char *const name, const char *const hint)
 {
     dprintf("gid %d, name '%s', hint '%s'\n", gid, name, hint);
 
-    Object* b = IIntuition->NewObject(ButtonClass, NULL,
-        GA_Text, name,
-        GA_ID, gid,
-        GA_RelVerify, TRUE,
-        GA_HintInfo, hint,
-        TAG_DONE);
+    Object *b = IIntuition->NewObject(ButtonClass, NULL,
+                                      GA_Text, name,
+                                      GA_ID, gid,
+                                      GA_RelVerify, TRUE,
+                                      GA_HintInfo, hint,
+                                      TAG_DONE);
 
     if (!b) {
         dprintf("Failed to create '%s' button\n", name);
@@ -550,30 +544,30 @@ CreateButton(enum EGadgetID gid, const char* const name, const char* const hint)
     return b;
 }
 
-static Object*
+static Object *
 CreateSaveButton()
 {
     return CreateButton(GID_SaveButton, GetString(MSG_PREFS_SAVE_GAD), GetString(MSG_PREFS_SAVE_HELP));
 }
 
-static Object*
+static Object *
 CreateResetButton()
 {
     return CreateButton(GID_ResetButton, GetString(MSG_PREFS_RESET_GAD), GetString(MSG_PREFS_RESET_HELP));
 }
 
-static Object*
+static Object *
 CreateCancelButton()
 {
     return CreateButton(GID_CancelButton, GetString(MSG_PREFS_CANCEL_GAD), GetString(MSG_PREFS_CANCEL_HELP));
 }
 
-static Object*
-CreateLabel(const char* const name)
+static Object *
+CreateLabel(const char *const name)
 {
-    Object* l = IIntuition->NewObject(LabelClass, NULL,
-        LABEL_Text, name,
-        TAG_DONE);
+    Object *l = IIntuition->NewObject(LabelClass, NULL,
+                                      LABEL_Text, name,
+                                      TAG_DONE);
 
     if (!l) {
         dprintf("Failed to create '%s' label\n", name);
@@ -582,9 +576,11 @@ CreateLabel(const char* const name)
     return l;
 }
 
-static Object*
+static Object *
 CreateRendererLayout()
 {
+    // clang-format off
+
     Object* layout = IIntuition->NewObject(LayoutClass, NULL,
         LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ,
         LAYOUT_BevelStyle, BVS_GROUP,
@@ -608,6 +604,8 @@ CreateRendererLayout()
             TAG_DONE),
         TAG_DONE); // horizontal layout
 
+    // clang-format on
+
     if (!layout) {
         dprintf("Failed to create renderer layout\n");
     }
@@ -615,9 +613,11 @@ CreateRendererLayout()
     return layout;
 }
 
-static Object*
+static Object *
 CreateVideoLayout()
 {
+    // clang-format off
+
     Object* layout = IIntuition->NewObject(LayoutClass, NULL,
         LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ,
         LAYOUT_BevelStyle, BVS_GROUP,
@@ -634,6 +634,8 @@ CreateVideoLayout()
             TAG_DONE),
         TAG_DONE); // horizontal layout
 
+    // clang-format on
+
     if (!layout) {
         dprintf("Failed to create video layout\n");
     }
@@ -641,17 +643,17 @@ CreateVideoLayout()
     return layout;
 }
 
-static Object*
+static Object *
 CreateSettingsLayout()
 {
-    Object* layout = IIntuition->NewObject(LayoutClass, NULL,
-        LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ,
-        LAYOUT_BevelStyle, BVS_GROUP,
-        LAYOUT_Label, GetString(MSG_PREFS_SETTINGS_GROUP),
-        LAYOUT_AddChild, CreateSaveButton(),
-        LAYOUT_AddChild, CreateResetButton(),
-        LAYOUT_AddChild, CreateCancelButton(),
-        TAG_DONE); // horizontal layout
+    Object *layout = IIntuition->NewObject(LayoutClass, NULL,
+                                           LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ,
+                                           LAYOUT_BevelStyle, BVS_GROUP,
+                                           LAYOUT_Label, GetString(MSG_PREFS_SETTINGS_GROUP),
+                                           LAYOUT_AddChild, CreateSaveButton(),
+                                           LAYOUT_AddChild, CreateResetButton(),
+                                           LAYOUT_AddChild, CreateCancelButton(),
+                                           TAG_DONE); // horizontal layout
 
     if (!layout) {
         dprintf("Failed to create settings layout\n");
@@ -660,18 +662,18 @@ CreateSettingsLayout()
     return layout;
 }
 
-static Object*
+static Object *
 CreateLayout()
 {
     dprintf("\n");
 
-    Object* layout = IIntuition->NewObject(LayoutClass, NULL,
-        LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
-        LAYOUT_AddChild, CreateRendererLayout(),
-        LAYOUT_AddChild, CreateVideoLayout(),
-        LAYOUT_AddChild, CreateSettingsLayout(),
-            CHILD_WeightedHeight, 0,
-        TAG_DONE); // vertical main layout
+    Object *layout = IIntuition->NewObject(LayoutClass, NULL,
+                                           LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+                                           LAYOUT_AddChild, CreateRendererLayout(),
+                                           LAYOUT_AddChild, CreateVideoLayout(),
+                                           LAYOUT_AddChild, CreateSettingsLayout(),
+                                           CHILD_WeightedHeight, 0,
+                                           TAG_DONE); // vertical main layout
 
     if (!layout) {
         dprintf("Failed to create layout object\n");
@@ -709,7 +711,7 @@ ReadMenuImageSize(int16 defaultSize)
 {
     int16 size = defaultSize;
 
-    const char* userSize = GetVariable("MenuImageSize");
+    const char *userSize = GetVariable("MenuImageSize");
     const int intSize = atoi(userSize);
 
     if (intSize >= 8 && intSize <= 40) {
@@ -721,7 +723,7 @@ ReadMenuImageSize(int16 defaultSize)
     return size;
 }
 
-static struct Image*
+static struct Image *
 CreateMenuImage(CONST_STRPTR name)
 {
     if (!HasImagePath()) {
@@ -745,15 +747,15 @@ CreateMenuImage(CONST_STRPTR name)
     dprintf("nameSelect '%s', nameDisabled '%s'\n", nameSelect, nameDisabled);
 
     struct Image *image = (struct Image *)IIntuition->NewObject(BitMapClass, NULL,
-        BITMAP_SourceFile,         name,
-        BITMAP_SelectSourceFile,   nameSelect,
-        BITMAP_DisabledSourceFile, nameDisabled,
-        BITMAP_Screen, screen,
-        BITMAP_Masking, TRUE,
-        IA_Width, size,
-        IA_Height, size,
-        (size == defaultSize) ? TAG_IGNORE : IA_Scalable, TRUE,
-        TAG_DONE);
+                                                                BITMAP_SourceFile, name,
+                                                                BITMAP_SelectSourceFile, nameSelect,
+                                                                BITMAP_DisabledSourceFile, nameDisabled,
+                                                                BITMAP_Screen, screen,
+                                                                BITMAP_Masking, TRUE,
+                                                                IA_Width, size,
+                                                                IA_Height, size,
+                                                                (size == defaultSize) ? TAG_IGNORE : IA_Scalable, TRUE,
+                                                                TAG_DONE);
 
     if (!image) {
         dprintf("Failed to open '%s'\n", name);
@@ -762,9 +764,11 @@ CreateMenuImage(CONST_STRPTR name)
     return image;
 }
 
-static Object*
+static Object *
 CreateMenu(Object *windowObject)
 {
+    // clang-format off
+
     Object* menuObject = IIntuition->NewObject(NULL, "menuclass",
         MA_Type, T_ROOT,
 
@@ -797,6 +801,8 @@ CreateMenu(Object *windowObject)
             TAG_DONE),
          TAG_DONE); // Main
 
+    // clang-format on
+
     if (menuObject) {
         IIntuition->SetAttrs(windowObject, WA_MenuStrip, menuObject, TAG_DONE);
     } else {
@@ -806,7 +812,7 @@ CreateMenu(Object *windowObject)
     return menuObject;
 }
 
-static char*
+static char *
 GetApplicationName()
 {
     dprintf("\n");
@@ -814,7 +820,7 @@ GetApplicationName()
     static char pathBuffer[MAX_PATH_LEN];
 
     if (!IDOS->GetCliProgramName(pathBuffer, sizeof(pathBuffer) - 1)) {
-        //dprintf("Failed to get CLI program name, checking task node");
+        // dprintf("Failed to get CLI program name, checking task node");
         snprintf(pathBuffer, sizeof(pathBuffer), "%s", ((struct Node *)IExec->FindTask(NULL))->ln_Name);
     }
 
@@ -823,13 +829,13 @@ GetApplicationName()
     return pathBuffer;
 }
 
-static struct DiskObject*
+static struct DiskObject *
 MyGetDiskObject()
 {
     dprintf("\n");
 
     BPTR oldDir = IDOS->SetCurrentDir(IDOS->GetProgramDir());
-    struct DiskObject* diskObject = IIcon->GetDiskObject(GetApplicationName());
+    struct DiskObject *diskObject = IIcon->GetDiskObject(GetApplicationName());
 
     if (diskObject) {
         diskObject->do_CurrentX = NO_ICON_POSITION;
@@ -841,27 +847,27 @@ MyGetDiskObject()
     return diskObject;
 }
 
-static Object*
-CreateWindow(struct MsgPort* appPort)
+static Object *
+CreateWindow(struct MsgPort *appPort)
 {
     dprintf("appPort %p\n", appPort);
 
-    Object* w = IIntuition->NewObject(WindowClass, NULL,
-        WA_Activate, TRUE,
-        WA_Title, GetString(MSG_PREFS_APPLICATION),
-        WA_ScreenTitle, GetString(MSG_PREFS_APPLICATION),
-        WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_RAWKEY | IDCMP_MENUPICK,
-        WA_CloseGadget, TRUE,
-        WA_DragBar, TRUE,
-        WA_DepthGadget, TRUE,
-        WA_SizeGadget, TRUE,
-        WINDOW_IconifyGadget, TRUE,
-        WINDOW_Icon, MyGetDiskObject(),
-        WINDOW_AppPort, appPort, // Iconification needs it
-        WINDOW_Position, WPOS_CENTERSCREEN,
-        WINDOW_Layout, CreateLayout(),
-        WINDOW_GadgetHelp, TRUE,
-        TAG_DONE);
+    Object *w = IIntuition->NewObject(WindowClass, NULL,
+                                      WA_Activate, TRUE,
+                                      WA_Title, GetString(MSG_PREFS_APPLICATION),
+                                      WA_ScreenTitle, GetString(MSG_PREFS_APPLICATION),
+                                      WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_RAWKEY | IDCMP_MENUPICK,
+                                      WA_CloseGadget, TRUE,
+                                      WA_DragBar, TRUE,
+                                      WA_DepthGadget, TRUE,
+                                      WA_SizeGadget, TRUE,
+                                      WINDOW_IconifyGadget, TRUE,
+                                      WINDOW_Icon, MyGetDiskObject(),
+                                      WINDOW_AppPort, appPort, // Iconification needs it
+                                      WINDOW_Position, WPOS_CENTERSCREEN,
+                                      WINDOW_Layout, CreateLayout(),
+                                      WINDOW_GadgetHelp, TRUE,
+                                      TAG_DONE);
 
     if (!w) {
         dprintf("Failed to create window object\n");
@@ -871,7 +877,7 @@ CreateWindow(struct MsgPort* appPort)
 }
 
 static void
-HandleIconify(Object* windowObject)
+HandleIconify(Object *windowObject)
 {
     dprintf("\n");
     window = NULL;
@@ -879,7 +885,7 @@ HandleIconify(Object* windowObject)
 }
 
 static void
-HandleUniconify(Object* windowObject)
+HandleUniconify(Object *windowObject)
 {
     dprintf("\n");
 
@@ -904,13 +910,13 @@ ShowAboutWindow()
 
     dprintf("\n");
 
-    Object* object = IIntuition->NewObject(RequesterClass, NULL,
-        REQ_TitleText, GetString(MSG_PREFS_ABOUT_WINDOW),
-        REQ_BodyText, aboutStr,
-        REQ_GadgetText, GetString(MSG_PREFS_OK),
-        REQ_Image, REQIMAGE_INFO,
-        REQ_TimeOutSecs, 10,
-        TAG_DONE);
+    Object *object = IIntuition->NewObject(RequesterClass, NULL,
+                                           REQ_TitleText, GetString(MSG_PREFS_ABOUT_WINDOW),
+                                           REQ_BodyText, aboutStr,
+                                           REQ_GadgetText, GetString(MSG_PREFS_OK),
+                                           REQ_Image, REQIMAGE_INFO,
+                                           REQ_TimeOutSecs, 10,
+                                           TAG_DONE);
 
     if (object) {
         IIntuition->SetWindowPointer(window, WA_BusyPointer, TRUE, TAG_DONE);
@@ -923,7 +929,7 @@ ShowAboutWindow()
 }
 
 static BOOL
-HandleMenuPick(Object* windowObject)
+HandleMenuPick(Object *windowObject)
 {
     BOOL running = TRUE;
 
@@ -931,27 +937,27 @@ HandleMenuPick(Object* windowObject)
 
     while (window && (id = IIntuition->IDoMethod((Object *)window->MenuStrip, MM_NEXTSELECT, 0, id)) != NO_MENU_ID) {
         dprintf("menu id %lu\n", id);
-        switch(id) {
-            case MID_About:
-                ShowAboutWindow();
-                break;
-            case MID_Quit:
-                running = FALSE;
-                break;
-            case MID_Iconify:
-                HandleIconify(windowObject);
-                break;
-            default:
-                dprintf("Unknown menu item %lu\n", id);
-                break;
-         }
+        switch (id) {
+        case MID_About:
+            ShowAboutWindow();
+            break;
+        case MID_Quit:
+            running = FALSE;
+            break;
+        case MID_Iconify:
+            HandleIconify(windowObject);
+            break;
+        default:
+            dprintf("Unknown menu item %lu\n", id);
+            break;
+        }
     }
 
     return running;
 }
 
 static void
-ReadSelection(struct Variable* var)
+ReadSelection(struct Variable *var)
 {
     uint32 selected = 0;
 
@@ -965,7 +971,7 @@ ReadSelection(struct Variable* var)
 }
 
 static void
-ResetSelection(struct Variable* var)
+ResetSelection(struct Variable *var)
 {
     var->index = 0;
     IIntuition->RefreshSetGadgetAttrs((struct Gadget *)var->object, window, NULL, CHOOSER_Selected, 0, TAG_DONE);
@@ -979,49 +985,49 @@ HandleGadgets(enum EGadgetID gid)
     dprintf("gid %d\n", gid);
 
     switch (gid) {
-        case GID_DriverList:
-            ReadSelection(&driverVar);
-            break;
-        case GID_VsyncList:
-            ReadSelection(&vsyncVar);
-            break;
-        case GID_BatchingList:
-            ReadSelection(&batchingVar);
-            break;
-        case GID_ScaleQualityList:
-            ReadSelection(&scaleQualityVar);
-            break;
-        case GID_LogicalSizeModeList:
-            ReadSelection(&logicalSizeModeVar);
-            break;
-        case GID_ScreenSaverList:
-            ReadSelection(&screenSaverVar);
-            break;
-        case GID_SaveButton:
-            SaveVariables();
-            running = FALSE;
-            break;
-        case GID_ResetButton:
-            ResetSelection(&driverVar);
-            ResetSelection(&vsyncVar);
-            ResetSelection(&batchingVar);
-            ResetSelection(&scaleQualityVar);
-            ResetSelection(&logicalSizeModeVar);
-            ResetSelection(&screenSaverVar);
-            break;
-        case GID_CancelButton:
-            running = FALSE;
-            break;
-        default:
-            dprintf("Unhandled gadget %d\n", gid);
-            break;
+    case GID_DriverList:
+        ReadSelection(&driverVar);
+        break;
+    case GID_VsyncList:
+        ReadSelection(&vsyncVar);
+        break;
+    case GID_BatchingList:
+        ReadSelection(&batchingVar);
+        break;
+    case GID_ScaleQualityList:
+        ReadSelection(&scaleQualityVar);
+        break;
+    case GID_LogicalSizeModeList:
+        ReadSelection(&logicalSizeModeVar);
+        break;
+    case GID_ScreenSaverList:
+        ReadSelection(&screenSaverVar);
+        break;
+    case GID_SaveButton:
+        SaveVariables();
+        running = FALSE;
+        break;
+    case GID_ResetButton:
+        ResetSelection(&driverVar);
+        ResetSelection(&vsyncVar);
+        ResetSelection(&batchingVar);
+        ResetSelection(&scaleQualityVar);
+        ResetSelection(&logicalSizeModeVar);
+        ResetSelection(&screenSaverVar);
+        break;
+    case GID_CancelButton:
+        running = FALSE;
+        break;
+    default:
+        dprintf("Unhandled gadget %d\n", gid);
+        break;
     }
 
     return running;
 }
 
 static BOOL
-HandleEvents(Object* windowObject)
+HandleEvents(Object *windowObject)
 {
     BOOL running = TRUE;
 
@@ -1031,7 +1037,7 @@ HandleEvents(Object* windowObject)
     }
 
     const ULONG signals = IExec->Wait(winSig | SIGBREAKF_CTRL_C);
-    //dprintf("signals %lu\n", signals);
+    // dprintf("signals %lu\n", signals);
     if (signals & SIGBREAKF_CTRL_C) {
         dprintf("Control-C\n");
         running = FALSE;
@@ -1042,44 +1048,43 @@ HandleEvents(Object* windowObject)
 
     while ((result = IIntuition->IDoMethod(windowObject, WM_HANDLEINPUT, &code)) != WMHI_LASTMSG) {
         switch (result & WMHI_CLASSMASK) {
-            case WMHI_CLOSEWINDOW:
+        case WMHI_CLOSEWINDOW:
+            running = FALSE;
+            break;
+        case WMHI_ICONIFY:
+            HandleIconify(windowObject);
+            break;
+        case WMHI_UNICONIFY:
+            HandleUniconify(windowObject);
+            break;
+        case WMHI_MENUPICK:
+            if (!HandleMenuPick(windowObject)) {
                 running = FALSE;
-                break;
-            case WMHI_ICONIFY:
-                HandleIconify(windowObject);
-                break;
-            case WMHI_UNICONIFY:
-                HandleUniconify(windowObject);
-                break;
-            case WMHI_MENUPICK:
-                if (!HandleMenuPick(windowObject)) {
-                    running = FALSE;
-                }
-                break;
-            case WMHI_GADGETUP:
-                if (!HandleGadgets(result & WMHI_GADGETMASK)) {
-                    running = FALSE;
-                }
-                break;
-            default:
-                //dprintf("Unhandled event result %lx, code %x\n", result, code);
-                break;
+            }
+            break;
+        case WMHI_GADGETUP:
+            if (!HandleGadgets(result & WMHI_GADGETMASK)) {
+                running = FALSE;
+            }
+            break;
+        default:
+            // dprintf("Unhandled event result %lx, code %x\n", result, code);
+            break;
         }
     }
 
     return running;
 }
 
-int
-main(int argc, char** argv)
+int main(int argc, char **argv)
 {
     if (OpenLibs() && OpenClasses()) {
         LoadVariables();
 
-        struct MsgPort* appPort = IExec->AllocSysObjectTags(ASOT_PORT, TAG_DONE);
+        struct MsgPort *appPort = IExec->AllocSysObjectTags(ASOT_PORT, TAG_DONE);
 
-        Object* menuObject = NULL;
-        Object* windowObject = CreateWindow(appPort);
+        Object *menuObject = NULL;
+        Object *windowObject = CreateWindow(appPort);
 
         if (windowObject) {
             window = (struct Window *)IIntuition->IDoMethod(windowObject, WM_OPEN);

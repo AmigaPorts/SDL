@@ -54,7 +54,8 @@ NOTE:
 
 */
 
-typedef struct {
+typedef struct
+{
     float x, y;
     float s, t, w;
 } OS4_Vertex;
@@ -63,22 +64,23 @@ typedef struct {
 
 static uint16_t OS4_QuadIndices[6 * MAX_QUADS];
 
-typedef struct {
+typedef struct
+{
     float srcAlpha;
     float destAlpha;
     uint32 flags;
 } OS4_CompositingParams;
 
 SDL_bool
-OS4_IsColorModEnabled(SDL_Texture * texture)
+OS4_IsColorModEnabled(SDL_Texture *texture)
 {
     if (texture->format != SDL_PIXELFORMAT_ARGB8888) {
-        //dprintf("Color mod is only supported on SDL_PIXELFORMAT_ARGB8888\n");
+        // dprintf("Color mod is only supported on SDL_PIXELFORMAT_ARGB8888\n");
         return SDL_FALSE;
     }
 
     if ((texture->color.r & texture->color.g & texture->color.b) != 255) {
-        //dprintf("Color mod enabled (%d, %d, %d)\n", texture->r, texture->g, texture->b);
+        // dprintf("Color mod enabled (%d, %d, %d)\n", texture->r, texture->g, texture->b);
         return SDL_TRUE;
     }
 
@@ -86,7 +88,7 @@ OS4_IsColorModEnabled(SDL_Texture * texture)
 }
 
 struct BitMap *
-OS4_AllocBitMap(SDL_Renderer * renderer, int width, int height, int depth, PIX_FMT format, const char* const reason)
+OS4_AllocBitMap(SDL_Renderer *renderer, int width, int height, int depth, PIX_FMT format, const char *const reason)
 {
     if (format == PIXF_YUV420P) {
         // WA for YUV rendering bottom line UV glitch. Didn't find any documentation
@@ -130,9 +132,9 @@ OS4_AllocBitMap(SDL_Renderer * renderer, int width, int height, int depth, PIX_F
 }
 
 struct BitMap *
-OS4_ActivateRenderer(SDL_Renderer * renderer)
+OS4_ActivateRenderer(SDL_Renderer *renderer)
 {
-    OS4_RenderData *data = (OS4_RenderData *) renderer->driverdata;
+    OS4_RenderData *data = (OS4_RenderData *)renderer->driverdata;
 
     if (!data->target) {
         data->target = data->bitmap;
@@ -161,9 +163,9 @@ OS4_ActivateRenderer(SDL_Renderer * renderer)
 }
 
 static void
-OS4_WindowEvent(SDL_Renderer * renderer, const SDL_WindowEvent *event)
+OS4_WindowEvent(SDL_Renderer *renderer, const SDL_WindowEvent *event)
 {
-    OS4_RenderData *data = (OS4_RenderData *) renderer->driverdata;
+    OS4_RenderData *data = (OS4_RenderData *)renderer->driverdata;
 
     dprintf("Called with event %d\n", event->event);
 
@@ -182,16 +184,16 @@ OS4_WindowEvent(SDL_Renderer * renderer, const SDL_WindowEvent *event)
 }
 
 static int
-OS4_GetBitMapSize(SDL_Renderer * renderer, struct BitMap * bitmap, int * w, int * h)
+OS4_GetBitMapSize(SDL_Renderer *renderer, struct BitMap *bitmap, int *w, int *h)
 {
     if (bitmap) {
         if (w) {
             *w = IGraphics->GetBitMapAttr(bitmap, BMA_ACTUALWIDTH);
-	        //dprintf("w=%d\n", *w);
+            // dprintf("w=%d\n", *w);
         }
         if (h) {
             *h = IGraphics->GetBitMapAttr(bitmap, BMA_HEIGHT);
-			//dprintf("h=%d\n", *h);
+            // dprintf("h=%d\n", *h);
         }
 
         return 0;
@@ -202,9 +204,9 @@ OS4_GetBitMapSize(SDL_Renderer * renderer, struct BitMap * bitmap, int * w, int 
 }
 
 static int
-OS4_GetOutputSize(SDL_Renderer * renderer, int *w, int *h)
+OS4_GetOutputSize(SDL_Renderer *renderer, int *w, int *h)
 {
-    struct BitMap * bitmap = OS4_ActivateRenderer(renderer);
+    struct BitMap *bitmap = OS4_ActivateRenderer(renderer);
 
     if (!bitmap) {
         SDL_SetError("OS4 renderer doesn't have an output bitmap");
@@ -216,9 +218,9 @@ OS4_GetOutputSize(SDL_Renderer * renderer, int *w, int *h)
 
 /* Special function to set our 1 * 1 * 32 bitmap */
 static SDL_bool
-OS4_SetSolidColor(SDL_Renderer * renderer, Uint32 color)
+OS4_SetSolidColor(SDL_Renderer *renderer, Uint32 color)
 {
-    OS4_RenderData *data = (OS4_RenderData *) renderer->driverdata;
+    OS4_RenderData *data = (OS4_RenderData *)renderer->driverdata;
 
     if (data->solidcolor) {
         APTR baseaddress;
@@ -246,18 +248,18 @@ static uint32
 OS4_ConvertBlendMode(SDL_BlendMode mode)
 {
     switch (mode) {
-        case SDL_BLENDMODE_NONE:
-            return COMPOSITE_Src;
-        case SDL_BLENDMODE_BLEND:
-            return COMPOSITE_Src_Over_Dest;
-        case SDL_BLENDMODE_ADD:
-            return COMPOSITE_Plus;
-        case SDL_BLENDMODE_MOD:
-            // This is not correct, but we can't do modulation at the moment
-            return COMPOSITE_Src_Over_Dest;
-        default:
-            dprintf("Unknown blend mode %d\n", mode);
-            return COMPOSITE_Src_Over_Dest;
+    case SDL_BLENDMODE_NONE:
+        return COMPOSITE_Src;
+    case SDL_BLENDMODE_BLEND:
+        return COMPOSITE_Src_Over_Dest;
+    case SDL_BLENDMODE_ADD:
+        return COMPOSITE_Plus;
+    case SDL_BLENDMODE_MOD:
+        // This is not correct, but we can't do modulation at the moment
+        return COMPOSITE_Src_Over_Dest;
+    default:
+        dprintf("Unknown blend mode %d\n", mode);
+        return COMPOSITE_Src_Over_Dest;
     }
 }
 
@@ -274,7 +276,7 @@ OS4_GetCompositeFlags(SDL_BlendMode mode)
 }
 
 static void
-OS4_SetupCompositing(SDL_Texture * dst, OS4_CompositingParams * params, SDL_ScaleMode scaleMode, SDL_BlendMode blendMode, Uint8 alpha)
+OS4_SetupCompositing(SDL_Texture *dst, OS4_CompositingParams *params, SDL_ScaleMode scaleMode, SDL_BlendMode blendMode, Uint8 alpha)
 {
     params->flags = COMPFLAG_HardwareOnly;
 
@@ -295,7 +297,7 @@ OS4_SetupCompositing(SDL_Texture * dst, OS4_CompositingParams * params, SDL_Scal
 }
 
 static void
-OS4_RotateVertices(OS4_Vertex vertices[4], const double angle, const SDL_FPoint * center)
+OS4_RotateVertices(OS4_Vertex vertices[4], const double angle, const SDL_FPoint *center)
 {
     int i;
 
@@ -316,17 +318,17 @@ OS4_RotateVertices(OS4_Vertex vertices[4], const double angle, const SDL_FPoint 
 static void
 OS4_ScaleVertices(OS4_Vertex vertices[4], const float scale_x, const float scale_y)
 {
-     int i;
+    int i;
 
-     for (i = 0; i < 4; i++) {
-         vertices[i].x *= scale_x;
-         vertices[i].y *= scale_y;
-     }
+    for (i = 0; i < 4; i++) {
+        vertices[i].x *= scale_x;
+        vertices[i].y *= scale_y;
+    }
 }
 
 static void
-OS4_FillVertexData(OS4_Vertex vertices[4], const SDL_Rect * srcrect, const SDL_Rect * dstrect,
-    const double angle, const SDL_FPoint * center, const SDL_RendererFlip flip, float scale_x, float scale_y)
+OS4_FillVertexData(OS4_Vertex vertices[4], const SDL_Rect *srcrect, const SDL_Rect *dstrect,
+                   const double angle, const SDL_FPoint *center, const SDL_RendererFlip flip, float scale_x, float scale_y)
 {
     /* Flip texture coordinates if needed */
 
@@ -393,15 +395,15 @@ OS4_FillVertexData(OS4_Vertex vertices[4], const SDL_Rect * srcrect, const SDL_R
 }
 
 static int
-OS4_RenderFillRects(SDL_Renderer * renderer, const SDL_Rect * points, int count, SDL_BlendMode mode,
-    Uint8 a, Uint8 r, Uint8 g, Uint8 b)
+OS4_RenderFillRects(SDL_Renderer *renderer, const SDL_Rect *points, int count, SDL_BlendMode mode,
+                    Uint8 a, Uint8 r, Uint8 g, Uint8 b)
 {
-    OS4_RenderData *data = (OS4_RenderData *) renderer->driverdata;
+    OS4_RenderData *data = (OS4_RenderData *)renderer->driverdata;
     struct BitMap *bitmap = OS4_ActivateRenderer(renderer);
     int i, status;
 
-    //dprintf("Called for %d rects\n", count);
-    //Sint32 s = SDL_GetTicks();
+    // dprintf("Called for %d rects\n", count);
+    // Sint32 s = SDL_GetTicks();
 
     if (!bitmap) {
         return -1;
@@ -460,11 +462,11 @@ OS4_RenderFillRects(SDL_Renderer * renderer, const SDL_Rect * points, int count,
                 OS4_ConvertBlendMode(mode),
                 data->solidcolor,
                 bitmap,
-                COMPTAG_DestX,      data->cliprect.x,
-                COMPTAG_DestY,      data->cliprect.y,
-                COMPTAG_DestWidth,  data->cliprect.w,
+                COMPTAG_DestX, data->cliprect.x,
+                COMPTAG_DestY, data->cliprect.y,
+                COMPTAG_DestWidth, data->cliprect.w,
                 COMPTAG_DestHeight, data->cliprect.h,
-                COMPTAG_Flags,      OS4_GetCompositeFlags(mode),
+                COMPTAG_Flags, OS4_GetCompositeFlags(mode),
                 COMPTAG_VertexArray, vertices,
                 COMPTAG_VertexFormat, COMPVF_STW0_Present,
                 COMPTAG_NumTriangles, 2,
@@ -483,7 +485,7 @@ OS4_RenderFillRects(SDL_Renderer * renderer, const SDL_Rect * points, int count,
         status = 0;
     }
 
-    //dprintf("Took %d\n", SDL_GetTicks() - s);
+    // dprintf("Took %d\n", SDL_GetTicks() - s);
 
     return status;
 }
@@ -493,27 +495,26 @@ OS4_GetYUVStandard(int w, int h)
 {
     // NOTE: SDL has more options
     switch (SDL_GetYUVConversionModeForResolution(w, h)) {
-        case SDL_YUV_CONVERSION_BT601:
-        default:
-            return COMPYUV_BT601;
+    case SDL_YUV_CONVERSION_BT601:
+    default:
+        return COMPYUV_BT601;
 
-        case SDL_YUV_CONVERSION_BT709:
-            return COMPYUV_BT709;
+    case SDL_YUV_CONVERSION_BT709:
+        return COMPYUV_BT709;
     }
 }
 
 static int
-OS4_RenderCopyEx(SDL_Renderer * renderer, SDL_RenderCommand * cmd, const OS4_Vertex * vertices,
-    size_t count, struct BitMap * dst)
+OS4_RenderCopyEx(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const OS4_Vertex *vertices,
+                 size_t count, struct BitMap *dst)
 {
-    SDL_Texture * texture = cmd->data.draw.texture;
+    SDL_Texture *texture = cmd->data.draw.texture;
     const SDL_BlendMode mode = cmd->data.draw.blend;
 
-    OS4_RenderData *data = (OS4_RenderData *) renderer->driverdata;
-    OS4_TextureData *texturedata = (OS4_TextureData *) texture->driverdata;
+    OS4_RenderData *data = (OS4_RenderData *)renderer->driverdata;
+    OS4_TextureData *texturedata = (OS4_TextureData *)texture->driverdata;
 
-    struct BitMap *src = OS4_IsColorModEnabled(texture) ?
-        texturedata->finalbitmap : texturedata->bitmap;
+    struct BitMap *src = OS4_IsColorModEnabled(texture) ? texturedata->finalbitmap : texturedata->bitmap;
 
     OS4_CompositingParams params;
     uint32 ret_code;
@@ -524,7 +525,7 @@ OS4_RenderCopyEx(SDL_Renderer * renderer, SDL_RenderCommand * cmd, const OS4_Ver
 
     OS4_SetupCompositing(renderer->target, &params, texture->scaleMode, mode, cmd->data.draw.a);
 
-    //dprintf("clip x %d, y %d, w %d, h %d\n", data->cliprect.x, data->cliprect.y, data->cliprect.w, data->cliprect.h);
+    // dprintf("clip x %d, y %d, w %d, h %d\n", data->cliprect.x, data->cliprect.y, data->cliprect.w, data->cliprect.h);
 
     const uint32 standard = OS4_GetYUVStandard(texture->w, texture->h);
 
@@ -536,13 +537,13 @@ OS4_RenderCopyEx(SDL_Renderer * renderer, SDL_RenderCommand * cmd, const OS4_Ver
         src,
         dst,
         yuv ? COMPTAG_SrcYUVStandard : TAG_IGNORE, standard,
-        COMPTAG_SrcAlpha,   COMP_FLOAT_TO_FIX(params.srcAlpha),
-        COMPTAG_DestAlpha,  COMP_FLOAT_TO_FIX(params.destAlpha),
-        COMPTAG_DestX,      data->cliprect.x,
-        COMPTAG_DestY,      data->cliprect.y,
-        COMPTAG_DestWidth,  data->cliprect.w,
+        COMPTAG_SrcAlpha, COMP_FLOAT_TO_FIX(params.srcAlpha),
+        COMPTAG_DestAlpha, COMP_FLOAT_TO_FIX(params.destAlpha),
+        COMPTAG_DestX, data->cliprect.x,
+        COMPTAG_DestY, data->cliprect.y,
+        COMPTAG_DestWidth, data->cliprect.w,
         COMPTAG_DestHeight, data->cliprect.h,
-        COMPTAG_Flags,      params.flags,
+        COMPTAG_Flags, params.flags,
         COMPTAG_VertexArray, vertices,
         COMPTAG_VertexFormat, COMPVF_STW0_Present,
         COMPTAG_NumTriangles, 2 * count,
@@ -563,14 +564,14 @@ OS4_RenderCopyEx(SDL_Renderer * renderer, SDL_RenderCommand * cmd, const OS4_Ver
 }
 
 static int
-OS4_RenderGeometry(SDL_Renderer * renderer, SDL_RenderCommand * cmd, const OS4_Vertex * vertices,
-    struct BitMap * dst)
+OS4_RenderGeometry(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const OS4_Vertex *vertices,
+                   struct BitMap *dst)
 {
-    SDL_Texture * texture = cmd->data.draw.texture;
+    SDL_Texture *texture = cmd->data.draw.texture;
     const SDL_BlendMode mode = cmd->data.draw.blend;
 
-    OS4_RenderData *data = (OS4_RenderData *) renderer->driverdata;
-    OS4_TextureData *texturedata = (OS4_TextureData *) texture->driverdata;
+    OS4_RenderData *data = (OS4_RenderData *)renderer->driverdata;
+    OS4_TextureData *texturedata = (OS4_TextureData *)texture->driverdata;
 
     OS4_CompositingParams params;
     uint32 ret_code;
@@ -585,13 +586,13 @@ OS4_RenderGeometry(SDL_Renderer * renderer, SDL_RenderCommand * cmd, const OS4_V
         OS4_ConvertBlendMode(mode),
         texturedata->bitmap,
         dst,
-        COMPTAG_SrcAlpha,   COMP_FLOAT_TO_FIX(params.srcAlpha),
-        COMPTAG_DestAlpha,  COMP_FLOAT_TO_FIX(params.destAlpha),
-        COMPTAG_DestX,      data->cliprect.x,
-        COMPTAG_DestY,      data->cliprect.y,
-        COMPTAG_DestWidth,  data->cliprect.w,
+        COMPTAG_SrcAlpha, COMP_FLOAT_TO_FIX(params.srcAlpha),
+        COMPTAG_DestAlpha, COMP_FLOAT_TO_FIX(params.destAlpha),
+        COMPTAG_DestX, data->cliprect.x,
+        COMPTAG_DestY, data->cliprect.y,
+        COMPTAG_DestWidth, data->cliprect.w,
         COMPTAG_DestHeight, data->cliprect.h,
-        COMPTAG_Flags,      params.flags,
+        COMPTAG_Flags, params.flags,
         COMPTAG_VertexArray, vertices,
         COMPTAG_VertexFormat, COMPVF_STW0_Present,
         COMPTAG_NumTriangles, cmd->data.draw.count / 3,
@@ -607,26 +608,25 @@ OS4_RenderGeometry(SDL_Renderer * renderer, SDL_RenderCommand * cmd, const OS4_V
         return SDL_SetError("CompositeTags failed");
     }
 
-
     return 0;
 }
 
 static int
-OS4_RenderReadPixels(SDL_Renderer * renderer, const SDL_Rect * rect,
-                    Uint32 format, void * pixels, int pitch)
+OS4_RenderReadPixels(SDL_Renderer *renderer, const SDL_Rect *rect,
+                     Uint32 format, void *pixels, int pitch)
 {
-    OS4_RenderData *data = (OS4_RenderData *) renderer->driverdata;
+    OS4_RenderData *data = (OS4_RenderData *)renderer->driverdata;
 
     struct BitMap *bitmap = OS4_ActivateRenderer(renderer);
 
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     if (!bitmap) {
         return -1;
     }
 
-    if (rect->x < 0 || rect->x+rect->w > renderer->window->w ||
-        rect->y < 0 || rect->y+rect->h > renderer->window->h) {
+    if (rect->x < 0 || rect->x + rect->w > renderer->window->w ||
+        rect->y < 0 || rect->y + rect->h > renderer->window->h) {
         return SDL_SetError("Tried to read outside of surface bounds");
     }
 
@@ -655,13 +655,13 @@ static int min(int a, int b)
 }
 
 static int
-OS4_RenderPresent(SDL_Renderer * renderer)
+OS4_RenderPresent(SDL_Renderer *renderer)
 {
     SDL_Window *window = renderer->window;
     struct BitMap *source = OS4_ActivateRenderer(renderer);
 
-    //dprintf("Called\n");
-    //Uint32 s = SDL_GetTicks();
+    // dprintf("Called\n");
+    // Uint32 s = SDL_GetTicks();
 
     if (window && source) {
         OS4_RenderData *data = (OS4_RenderData *)renderer->driverdata;
@@ -678,7 +678,7 @@ OS4_RenderPresent(SDL_Renderer * renderer)
             int width;
             int height;
 
-            //dprintf("target %p\n", data->target);
+            // dprintf("target %p\n", data->target);
 
             if (data->vsyncEnabled) {
                 IGraphics->WaitTOF();
@@ -703,18 +703,18 @@ OS4_RenderPresent(SDL_Renderer * renderer)
 
             if (ret != -1) {
                 dprintf("BltBitMapTags(): %ld\n", ret);
-		return -1;
+                return -1;
             }
         }
     }
-    //dprintf("Took %d\n", SDL_GetTicks() - s);
+    // dprintf("Took %d\n", SDL_GetTicks() - s);
     return 0;
 }
 
 static void
-OS4_RenderClear(SDL_Renderer * renderer, Uint8 a, Uint8 r, Uint8 g, Uint8 b, struct BitMap * bitmap)
+OS4_RenderClear(SDL_Renderer *renderer, Uint8 a, Uint8 r, Uint8 g, Uint8 b, struct BitMap *bitmap)
 {
-    OS4_RenderData *data = (OS4_RenderData *) renderer->driverdata;
+    OS4_RenderData *data = (OS4_RenderData *)renderer->driverdata;
     const Uint32 color = (a << 24) | (r << 16) | (g << 8) | b;
 
     int width = 0;
@@ -732,9 +732,9 @@ OS4_RenderClear(SDL_Renderer * renderer, Uint8 a, Uint8 r, Uint8 g, Uint8 b, str
 }
 
 static void
-OS4_DestroyRenderer(SDL_Renderer * renderer)
+OS4_DestroyRenderer(SDL_Renderer *renderer)
 {
-    OS4_RenderData *data = (OS4_RenderData *) renderer->driverdata;
+    OS4_RenderData *data = (OS4_RenderData *)renderer->driverdata;
 
     if (data->bitmap) {
         dprintf("Freeing renderer bitmap %p\n", data->bitmap);
@@ -752,15 +752,15 @@ OS4_DestroyRenderer(SDL_Renderer * renderer)
 }
 
 static int
-OS4_QueueNop(SDL_Renderer * renderer, SDL_RenderCommand *cmd)
+OS4_QueueNop(SDL_Renderer *renderer, SDL_RenderCommand *cmd)
 {
     return 0;
 }
 
 static int
-OS4_QueueDrawPoints(SDL_Renderer * renderer, SDL_RenderCommand *cmd, const SDL_FPoint * points, int count)
+OS4_QueueDrawPoints(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const SDL_FPoint *points, int count)
 {
-    SDL_Point *verts = (SDL_Point *) SDL_AllocateRenderVertices(renderer, count * sizeof(SDL_Point), 0, &cmd->data.draw.first);
+    SDL_Point *verts = (SDL_Point *)SDL_AllocateRenderVertices(renderer, count * sizeof(SDL_Point), 0, &cmd->data.draw.first);
     size_t i;
 
     if (!verts) {
@@ -778,15 +778,15 @@ OS4_QueueDrawPoints(SDL_Renderer * renderer, SDL_RenderCommand *cmd, const SDL_F
 }
 
 static int
-OS4_QueueDrawLines(SDL_Renderer * renderer, SDL_RenderCommand *cmd, const SDL_FPoint * points, int count)
+OS4_QueueDrawLines(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const SDL_FPoint *points, int count)
 {
     return OS4_QueueDrawPoints(renderer, cmd, points, count);
 }
 
 static int
-OS4_QueueFillRects(SDL_Renderer * renderer, SDL_RenderCommand *cmd, const SDL_FRect * rects, int count)
+OS4_QueueFillRects(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const SDL_FRect *rects, int count)
 {
-    SDL_Rect *verts = (SDL_Rect *) SDL_AllocateRenderVertices(renderer, count * sizeof(SDL_Rect), 0, &cmd->data.draw.first);
+    SDL_Rect *verts = (SDL_Rect *)SDL_AllocateRenderVertices(renderer, count * sizeof(SDL_Rect), 0, &cmd->data.draw.first);
     size_t i;
 
     if (!verts) {
@@ -806,20 +806,20 @@ OS4_QueueFillRects(SDL_Renderer * renderer, SDL_RenderCommand *cmd, const SDL_FR
 }
 
 static int
-OS4_QueueCopyEx(SDL_Renderer * renderer, SDL_RenderCommand *cmd, SDL_Texture * texture,
-               const SDL_Rect * srcrect, const SDL_FRect * dstrect,
-               const double angle, const SDL_FPoint *center, const SDL_RendererFlip flip, float scale_x, float scale_y)
+OS4_QueueCopyEx(SDL_Renderer *renderer, SDL_RenderCommand *cmd, SDL_Texture *texture,
+                const SDL_Rect *srcrect, const SDL_FRect *dstrect,
+                const double angle, const SDL_FPoint *center, const SDL_RendererFlip flip, float scale_x, float scale_y)
 {
     SDL_Rect final_rect;
     SDL_FPoint final_center;
 
-    OS4_Vertex *verts = (OS4_Vertex *) SDL_AllocateRenderVertices(renderer,
-        4 * sizeof(OS4_Vertex), 0, &cmd->data.draw.first);
+    OS4_Vertex *verts = (OS4_Vertex *)SDL_AllocateRenderVertices(renderer,
+                                                                 4 * sizeof(OS4_Vertex), 0, &cmd->data.draw.first);
 
     if (!verts) {
         return -1;
     }
-    //dprintf("SRC %d, %d, %d, %d, DST %f, %f, %f, %f\n", srcrect->x, srcrect->y, srcrect->w, srcrect->h, dstrect->x, dstrect->y, dstrect->w, dstrect->h);
+    // dprintf("SRC %d, %d, %d, %d, DST %f, %f, %f, %f\n", srcrect->x, srcrect->y, srcrect->w, srcrect->h, dstrect->x, dstrect->y, dstrect->w, dstrect->h);
     cmd->data.draw.count = 1;
 
     final_rect.x = (int)dstrect->x;
@@ -836,17 +836,17 @@ OS4_QueueCopyEx(SDL_Renderer * renderer, SDL_RenderCommand *cmd, SDL_Texture * t
 }
 
 static int
-OS4_QueueCopy(SDL_Renderer * renderer, SDL_RenderCommand * cmd, SDL_Texture * texture,
-    const SDL_Rect * srcrect, const SDL_FRect *dstrect)
+OS4_QueueCopy(SDL_Renderer *renderer, SDL_RenderCommand *cmd, SDL_Texture *texture,
+              const SDL_Rect *srcrect, const SDL_FRect *dstrect)
 {
     const SDL_FPoint center = { 0.0f, 0.0f };
     return OS4_QueueCopyEx(renderer, cmd, texture, srcrect, dstrect, 0.0, &center, SDL_FLIP_NONE, 1.0f, 1.0f);
 }
 
 static int OS4_QueueGeometry(SDL_Renderer *renderer, SDL_RenderCommand *cmd, SDL_Texture *texture,
-    const float *xy, int xy_stride, const SDL_Color *color, int color_stride, const float *uv, int uv_stride,
-    int num_vertices, const void *indices, int num_indices, int size_indices,
-    float scale_x, float scale_y)
+                             const float *xy, int xy_stride, const SDL_Color *color, int color_stride, const float *uv, int uv_stride,
+                             int num_vertices, const void *indices, int num_indices, int size_indices,
+                             float scale_x, float scale_y)
 {
     int i;
     int count = indices ? num_indices : num_vertices;
@@ -867,10 +867,10 @@ static int OS4_QueueGeometry(SDL_Renderer *renderer, SDL_RenderCommand *cmd, SDL
         if (counter++ < 10) {
             dprintf("Per-vertex color modulation not supported\n");
         }
-        //return SDL_Unsupported();
+        // return SDL_Unsupported();
     }
 
-    verts = (OS4_Vertex *) SDL_AllocateRenderVertices(renderer, count * sizeof(OS4_Vertex), 0, &cmd->data.draw.first);
+    verts = (OS4_Vertex *)SDL_AllocateRenderVertices(renderer, count * sizeof(OS4_Vertex), 0, &cmd->data.draw.first);
     if (!verts) {
         return -1;
     }
@@ -891,12 +891,12 @@ static int OS4_QueueGeometry(SDL_Renderer *renderer, SDL_RenderCommand *cmd, SDL
             j = i;
         }
 
-        xy_ = (float *)((char*)xy + j * xy_stride);
+        xy_ = (float *)((char *)xy + j * xy_stride);
 
         verts->x = xy_[0] * scale_x;
         verts->y = xy_[1] * scale_y;
 
-        float *uv_ = (float *)((char*)uv + j * uv_stride);
+        float *uv_ = (float *)((char *)uv + j * uv_stride);
         verts->s = uv_[0] * texture->w;
         verts->t = uv_[1] * texture->h;
         verts->w = 1.0f;
@@ -907,7 +907,7 @@ static int OS4_QueueGeometry(SDL_Renderer *renderer, SDL_RenderCommand *cmd, SDL
 }
 
 static void
-OS4_ResetClipRect(SDL_Renderer * renderer, struct BitMap * bitmap)
+OS4_ResetClipRect(SDL_Renderer *renderer, struct BitMap *bitmap)
 {
     // CompositeTags uses cliprect: with clipping disabled, maximize it
 
@@ -924,7 +924,7 @@ OS4_ResetClipRect(SDL_Renderer * renderer, struct BitMap * bitmap)
 }
 
 static int
-OS4_RunCommandQueue(SDL_Renderer * renderer, SDL_RenderCommand * cmd, void * vertices, size_t vertsize)
+OS4_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd, void *vertices, size_t vertsize)
 {
     OS4_RenderData *data = (OS4_RenderData *)renderer->driverdata;
 
@@ -937,190 +937,198 @@ OS4_RunCommandQueue(SDL_Renderer * renderer, SDL_RenderCommand * cmd, void * ver
 
     while (cmd) {
         switch (cmd->command) {
-            case SDL_RENDERCMD_SETDRAWCOLOR:
-                // Nothing to do
-                break;
+        case SDL_RENDERCMD_SETDRAWCOLOR:
+            // Nothing to do
+            break;
 
-            case SDL_RENDERCMD_SETVIEWPORT: {
-                SDL_Rect *viewport = &data->viewport;
-                if (SDL_memcmp(viewport, &cmd->data.viewport.rect, sizeof(SDL_Rect)) != 0) {
-                    SDL_memcpy(viewport, &cmd->data.viewport.rect, sizeof(SDL_Rect));
+        case SDL_RENDERCMD_SETVIEWPORT:
+        {
+            SDL_Rect *viewport = &data->viewport;
+            if (SDL_memcmp(viewport, &cmd->data.viewport.rect, sizeof(SDL_Rect)) != 0) {
+                SDL_memcpy(viewport, &cmd->data.viewport.rect, sizeof(SDL_Rect));
 
-                    //dprintf("viewport x %d, y %d, w %d, h %d\n", viewport->x, viewport->y, viewport->w, viewport->h);
-
-                    if (!data->cliprect_enabled) {
-                        OS4_ResetClipRect(renderer, bitmap);
-                    }
-
-                    SDL_IntersectRect(viewport, &data->cliprect, &data->cliprect);
-                }
-                break;
-            }
-
-            case SDL_RENDERCMD_SETCLIPRECT: {
-                const SDL_Rect *rect = &cmd->data.cliprect.rect;
-                if (data->cliprect_enabled != cmd->data.cliprect.enabled) {
-                    data->cliprect_enabled = cmd->data.cliprect.enabled;
-
-                    //dprintf("cliprect enabled %d\n", data->cliprect_enabled);
-                }
-
-                if (SDL_memcmp(&data->cliprect, rect, sizeof(SDL_Rect)) != 0) {
-                    SDL_memcpy(&data->cliprect, rect, sizeof(SDL_Rect));
-
-                    //dprintf("cliprect x %d, y %d, w %d, h %d\n", data->cliprect.x, data->cliprect.y, data->cliprect.w, data->cliprect.h);
-
-                    if (data->cliprect_enabled) {
-                        data->cliprect.x += data->viewport.x;
-                        data->cliprect.y += data->viewport.y;
-                    }
-                }
+                // dprintf("viewport x %d, y %d, w %d, h %d\n", viewport->x, viewport->y, viewport->w, viewport->h);
 
                 if (!data->cliprect_enabled) {
                     OS4_ResetClipRect(renderer, bitmap);
                 }
 
-                SDL_IntersectRect(&data->viewport, &data->cliprect, &data->cliprect);
-                break;
+                SDL_IntersectRect(viewport, &data->cliprect, &data->cliprect);
+            }
+            break;
+        }
+
+        case SDL_RENDERCMD_SETCLIPRECT:
+        {
+            const SDL_Rect *rect = &cmd->data.cliprect.rect;
+            if (data->cliprect_enabled != cmd->data.cliprect.enabled) {
+                data->cliprect_enabled = cmd->data.cliprect.enabled;
+
+                // dprintf("cliprect enabled %d\n", data->cliprect_enabled);
             }
 
-            case SDL_RENDERCMD_CLEAR: {
-                const Uint8 r = cmd->data.color.r;
-                const Uint8 g = cmd->data.color.g;
-                const Uint8 b = cmd->data.color.b;
-                const Uint8 a = cmd->data.color.a;
-                OS4_RenderClear(renderer, a, r, g, b, bitmap);
-                break;
+            if (SDL_memcmp(&data->cliprect, rect, sizeof(SDL_Rect)) != 0) {
+                SDL_memcpy(&data->cliprect, rect, sizeof(SDL_Rect));
+
+                // dprintf("cliprect x %d, y %d, w %d, h %d\n", data->cliprect.x, data->cliprect.y, data->cliprect.w, data->cliprect.h);
+
+                if (data->cliprect_enabled) {
+                    data->cliprect.x += data->viewport.x;
+                    data->cliprect.y += data->viewport.y;
+                }
             }
 
-            case SDL_RENDERCMD_DRAW_POINTS: {
-                const Uint8 r = cmd->data.draw.r;
-                const Uint8 g = cmd->data.draw.g;
-                const Uint8 b = cmd->data.draw.b;
-                const Uint8 a = cmd->data.draw.a;
+            if (!data->cliprect_enabled) {
+                OS4_ResetClipRect(renderer, bitmap);
+            }
+
+            SDL_IntersectRect(&data->viewport, &data->cliprect, &data->cliprect);
+            break;
+        }
+
+        case SDL_RENDERCMD_CLEAR:
+        {
+            const Uint8 r = cmd->data.color.r;
+            const Uint8 g = cmd->data.color.g;
+            const Uint8 b = cmd->data.color.b;
+            const Uint8 a = cmd->data.color.a;
+            OS4_RenderClear(renderer, a, r, g, b, bitmap);
+            break;
+        }
+
+        case SDL_RENDERCMD_DRAW_POINTS:
+        {
+            const Uint8 r = cmd->data.draw.r;
+            const Uint8 g = cmd->data.draw.g;
+            const Uint8 b = cmd->data.draw.b;
+            const Uint8 a = cmd->data.draw.a;
+            const size_t count = cmd->data.draw.count;
+            SDL_Point *verts = (SDL_Point *)(((Uint8 *)vertices) + cmd->data.draw.first);
+            const SDL_BlendMode blend = cmd->data.draw.blend;
+
+            /* Apply viewport */
+            if (data->viewport.x || data->viewport.y) {
+                int i;
+                for (i = 0; i < count; i++) {
+                    verts[i].x += data->viewport.x;
+                    verts[i].y += data->viewport.y;
+                }
+            }
+
+            OS4_RenderDrawPoints(renderer, verts, count, blend, a, r, g, b);
+            break;
+        }
+
+        case SDL_RENDERCMD_DRAW_LINES:
+        {
+            const Uint8 r = cmd->data.draw.r;
+            const Uint8 g = cmd->data.draw.g;
+            const Uint8 b = cmd->data.draw.b;
+            const Uint8 a = cmd->data.draw.a;
+            const size_t count = cmd->data.draw.count;
+            SDL_Point *verts = (SDL_Point *)(((Uint8 *)vertices) + cmd->data.draw.first);
+            const SDL_BlendMode blend = cmd->data.draw.blend;
+
+            /* Apply viewport */
+            if (data->viewport.x || data->viewport.y) {
+                int i;
+                for (i = 0; i < count; i++) {
+                    verts[i].x += data->viewport.x;
+                    verts[i].y += data->viewport.y;
+                }
+            }
+
+            OS4_RenderDrawLines(renderer, verts, count, blend, a, r, g, b);
+            break;
+        }
+
+        case SDL_RENDERCMD_FILL_RECTS:
+        {
+            const Uint8 r = cmd->data.draw.r;
+            const Uint8 g = cmd->data.draw.g;
+            const Uint8 b = cmd->data.draw.b;
+            const Uint8 a = cmd->data.draw.a;
+            const size_t count = cmd->data.draw.count;
+            SDL_Rect *verts = (SDL_Rect *)(((Uint8 *)vertices) + cmd->data.draw.first);
+            const SDL_BlendMode blend = cmd->data.draw.blend;
+
+            /* Apply viewport */
+            if (data->viewport.x || data->viewport.y) {
+                int i;
+                for (i = 0; i < count; i++) {
+                    verts[i].x += data->viewport.x;
+                    verts[i].y += data->viewport.y;
+                }
+            }
+
+            OS4_RenderFillRects(renderer, verts, count, blend, a, r, g, b);
+            break;
+        }
+
+        case SDL_RENDERCMD_COPY:
+        case SDL_RENDERCMD_COPY_EX:
+        {
+            OS4_Vertex *verts = (OS4_Vertex *)(((Uint8 *)vertices) + cmd->data.draw.first);
+            SDL_Texture *thistexture = cmd->data.draw.texture;
+            SDL_BlendMode thisblend = cmd->data.draw.blend;
+            const SDL_RenderCommandType thiscmdtype = cmd->command;
+            SDL_RenderCommand *finalcmd = cmd;
+            SDL_RenderCommand *nextcmd = cmd->next;
+            size_t count = cmd->data.draw.count;
+            while (nextcmd) {
+                const SDL_RenderCommandType nextcmdtype = nextcmd->command;
+                if (nextcmdtype != thiscmdtype) {
+                    break; /* can't go any further on this draw call, different render command up next. */
+                } else if (nextcmd->data.draw.texture != thistexture || nextcmd->data.draw.blend != thisblend) {
+                    break; /* can't go any further on this draw call, different texture/blendmode copy up next. */
+                } else if (nextcmd->data.draw.a != cmd->data.draw.a ||
+                           nextcmd->data.draw.r != cmd->data.draw.r ||
+                           nextcmd->data.draw.g != cmd->data.draw.g ||
+                           nextcmd->data.draw.b != cmd->data.draw.b) {
+                    break; /* different color value */
+                } else if ((count + nextcmd->data.draw.count) > MAX_QUADS) {
+                    break; /* Too much data for one call */
+                } else {
+                    finalcmd = nextcmd; /* we can combine copy operations here. Mark this one as the furthest okay command. */
+                    count += nextcmd->data.draw.count;
+                }
+                nextcmd = nextcmd->next;
+            }
+
+            /* Apply viewport */
+            if (data->viewport.x || data->viewport.y) {
+                for (int i = 0; i < count * 4; i++) {
+                    verts[i].x += data->viewport.x;
+                    verts[i].y += data->viewport.y;
+                }
+            }
+
+            OS4_RenderCopyEx(renderer, cmd, verts, count, bitmap);
+            cmd = finalcmd;
+            break;
+        }
+
+        case SDL_RENDERCMD_GEOMETRY:
+        {
+            OS4_Vertex *verts = (OS4_Vertex *)(((Uint8 *)vertices) + cmd->data.draw.first);
+
+            /* Apply viewport */
+            if (data->viewport.x || data->viewport.y) {
                 const size_t count = cmd->data.draw.count;
-                SDL_Point *verts = (SDL_Point *)(((Uint8 *) vertices) + cmd->data.draw.first);
-                const SDL_BlendMode blend = cmd->data.draw.blend;
 
-                /* Apply viewport */
-                if (data->viewport.x || data->viewport.y) {
-                    int i;
-                    for (i = 0; i < count; i++) {
-                        verts[i].x += data->viewport.x;
-                        verts[i].y += data->viewport.y;
-                    }
+                int i;
+                for (i = 0; i < count; i++) {
+                    verts[i].x += data->viewport.x;
+                    verts[i].y += data->viewport.y;
                 }
-
-                OS4_RenderDrawPoints(renderer, verts, count, blend, a, r, g, b);
-                break;
             }
 
-            case SDL_RENDERCMD_DRAW_LINES: {
-                const Uint8 r = cmd->data.draw.r;
-                const Uint8 g = cmd->data.draw.g;
-                const Uint8 b = cmd->data.draw.b;
-                const Uint8 a = cmd->data.draw.a;
-                const size_t count = cmd->data.draw.count;
-                SDL_Point *verts = (SDL_Point *)(((Uint8 *) vertices) + cmd->data.draw.first);
-                const SDL_BlendMode blend = cmd->data.draw.blend;
+            OS4_RenderGeometry(renderer, cmd, verts, bitmap);
+            break;
+        }
 
-                /* Apply viewport */
-                if (data->viewport.x || data->viewport.y) {
-                    int i;
-                    for (i = 0; i < count; i++) {
-                        verts[i].x += data->viewport.x;
-                        verts[i].y += data->viewport.y;
-                    }
-                }
-
-                OS4_RenderDrawLines(renderer, verts, count, blend, a, r, g, b);
-                break;
-            }
-
-            case SDL_RENDERCMD_FILL_RECTS: {
-                const Uint8 r = cmd->data.draw.r;
-                const Uint8 g = cmd->data.draw.g;
-                const Uint8 b = cmd->data.draw.b;
-                const Uint8 a = cmd->data.draw.a;
-                const size_t count = cmd->data.draw.count;
-                SDL_Rect *verts = (SDL_Rect *)(((Uint8 *) vertices) + cmd->data.draw.first);
-                const SDL_BlendMode blend = cmd->data.draw.blend;
-
-                /* Apply viewport */
-                if (data->viewport.x || data->viewport.y) {
-                    int i;
-                    for (i = 0; i < count; i++) {
-                        verts[i].x += data->viewport.x;
-                        verts[i].y += data->viewport.y;
-                    }
-                }
-
-                OS4_RenderFillRects(renderer, verts, count, blend, a, r, g, b);
-                break;
-            }
-
-            case SDL_RENDERCMD_COPY:
-            case SDL_RENDERCMD_COPY_EX: {
-                OS4_Vertex *verts = (OS4_Vertex *)(((Uint8 *) vertices) + cmd->data.draw.first);
-                SDL_Texture *thistexture = cmd->data.draw.texture;
-                SDL_BlendMode thisblend = cmd->data.draw.blend;
-                const SDL_RenderCommandType thiscmdtype = cmd->command;
-                SDL_RenderCommand *finalcmd = cmd;
-                SDL_RenderCommand *nextcmd = cmd->next;
-                size_t count = cmd->data.draw.count;
-                while (nextcmd) {
-                    const SDL_RenderCommandType nextcmdtype = nextcmd->command;
-                    if (nextcmdtype != thiscmdtype) {
-                        break; /* can't go any further on this draw call, different render command up next. */
-                    } else if (nextcmd->data.draw.texture != thistexture || nextcmd->data.draw.blend != thisblend) {
-                        break; /* can't go any further on this draw call, different texture/blendmode copy up next. */
-                    } else if (nextcmd->data.draw.a != cmd->data.draw.a ||
-                               nextcmd->data.draw.r != cmd->data.draw.r ||
-                               nextcmd->data.draw.g != cmd->data.draw.g ||
-                               nextcmd->data.draw.b != cmd->data.draw.b) {
-                        break; /* different color value */
-                    } else if ((count + nextcmd->data.draw.count) > MAX_QUADS) {
-                        break; /* Too much data for one call */
-                    } else {
-                        finalcmd = nextcmd; /* we can combine copy operations here. Mark this one as the furthest okay command. */
-                        count += nextcmd->data.draw.count;
-                    }
-                    nextcmd = nextcmd->next;
-                }
-
-                /* Apply viewport */
-                if (data->viewport.x || data->viewport.y) {
-                    for (int i = 0; i < count * 4; i++) {
-                        verts[i].x += data->viewport.x;
-                        verts[i].y += data->viewport.y;
-                    }
-                }
-
-                OS4_RenderCopyEx(renderer, cmd, verts, count, bitmap);
-                cmd = finalcmd;
-                break;
-            }
-
-            case SDL_RENDERCMD_GEOMETRY: {
-                OS4_Vertex *verts = (OS4_Vertex *)(((Uint8 *) vertices) + cmd->data.draw.first);
-
-                /* Apply viewport */
-                if (data->viewport.x || data->viewport.y) {
-                    const size_t count = cmd->data.draw.count;
-
-                    int i;
-                    for (i = 0; i < count; i++) {
-                        verts[i].x += data->viewport.x;
-                        verts[i].y += data->viewport.y;
-                    }
-                }
-
-                OS4_RenderGeometry(renderer, cmd, verts, bitmap);
-                break;
-            }
-
-            case SDL_RENDERCMD_NO_OP:
-                break;
+        case SDL_RENDERCMD_NO_OP:
+            break;
         }
 
         cmd = cmd->next;
@@ -1130,7 +1138,7 @@ OS4_RunCommandQueue(SDL_Renderer * renderer, SDL_RenderCommand * cmd, void * ver
 }
 
 static int
-OS4_SetVSync(SDL_Renderer * renderer, int vsync)
+OS4_SetVSync(SDL_Renderer *renderer, int vsync)
 {
     OS4_RenderData *data = renderer->driverdata;
 
@@ -1157,14 +1165,13 @@ OS4_PrecalculateIndices(void)
     }
 }
 
-int
-OS4_CreateRenderer(SDL_Renderer * renderer, SDL_Window * window, Uint32 flags)
+int OS4_CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, Uint32 flags)
 {
     OS4_RenderData *data;
 
     dprintf("Creating renderer for '%s' (flags 0x%x)\n", window->title, flags);
 
-    data = (OS4_RenderData *) SDL_calloc(1, sizeof(*data));
+    data = (OS4_RenderData *)SDL_calloc(1, sizeof(*data));
     if (!data) {
         OS4_DestroyRenderer(renderer);
         return SDL_OutOfMemory();
@@ -1217,16 +1224,14 @@ OS4_CreateRenderer(SDL_Renderer * renderer, SDL_Window * window, Uint32 flags)
 
 SDL_RenderDriver OS4_RenderDriver = {
     OS4_CreateRenderer,
-    {
-        "compositing",
-        SDL_RENDERER_ACCELERATED | SDL_RENDERER_TARGETTEXTURE | SDL_RENDERER_PRESENTVSYNC,
-        1,
-        {
-            SDL_PIXELFORMAT_ARGB8888,
-        },
-        0,
-        0
-    }
+    { "compositing",
+      SDL_RENDERER_ACCELERATED | SDL_RENDERER_TARGETTEXTURE | SDL_RENDERER_PRESENTVSYNC,
+      1,
+      {
+          SDL_PIXELFORMAT_ARGB8888,
+      },
+      0,
+      0 }
 };
 
 #endif /* !SDL_RENDER_DISABLED */

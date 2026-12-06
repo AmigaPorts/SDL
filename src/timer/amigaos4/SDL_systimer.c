@@ -29,8 +29,7 @@
 
 static SDL_bool started = SDL_FALSE;
 
-void
-SDL_TicksInit(void)
+void SDL_TicksInit(void)
 {
     if (started) {
         return;
@@ -38,8 +37,7 @@ SDL_TicksInit(void)
     started = SDL_TRUE;
 }
 
-void
-SDL_TicksQuit(void)
+void SDL_TicksQuit(void)
 {
     started = SDL_FALSE;
 }
@@ -66,8 +64,7 @@ SDL_GetPerformanceFrequency(void)
     return OS4_TimerGetFrequency();
 }
 
-void
-SDL_Delay(Uint32 ms)
+void SDL_Delay(Uint32 ms)
 {
     OS4_TimerDelay(ms);
 }

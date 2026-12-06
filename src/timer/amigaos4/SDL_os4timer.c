@@ -37,13 +37,15 @@
 
 #include "../../main/amigaos4/SDL_os4debug.h"
 
-static struct TimerIFace* SDL2_ITimer;
+static struct TimerIFace *SDL2_ITimer;
 
 static Uint64 OS4_StartTicks;
 static ULONG OS4_TimerFrequency;
 
-typedef struct OS4_ClockVal {
-    union {
+typedef struct OS4_ClockVal
+{
+    union
+    {
         struct EClockVal cv;
         Uint64 ticks;
     } u;
@@ -54,8 +56,8 @@ void OS4_InitTimerSubSystem(void)
 {
     dprintf("Called\n");
 
-    struct ExecBase* sysbase = (struct ExecBase *)IExec->Data.LibBase;
-    struct Library* timerBase = (struct Library *)IExec->FindName(&sysbase->DeviceList, TIMERNAME);
+    struct ExecBase *sysbase = (struct ExecBase *)IExec->Data.LibBase;
+    struct Library *timerBase = (struct Library *)IExec->FindName(&sysbase->DeviceList, TIMERNAME);
 
     SDL2_ITimer = (struct TimerIFace *)IExec->GetInterface(timerBase, "main", 1, NULL);
 
@@ -82,7 +84,7 @@ void OS4_QuitTimerSubSystem(void)
 }
 
 static void
-OS4_TimerCleanup(OS4_TimerInstance * timer)
+OS4_TimerCleanup(OS4_TimerInstance *timer)
 {
     if (!timer) {
         return;
@@ -107,8 +109,7 @@ OS4_TimerCleanup(OS4_TimerInstance * timer)
     }
 }
 
-BOOL
-OS4_TimerCreate(OS4_TimerInstance * timer)
+BOOL OS4_TimerCreate(OS4_TimerInstance *timer)
 {
     dprintf("Creating timer %p for task %p\n", timer, IExec->FindTask(NULL));
 
@@ -147,8 +148,7 @@ OS4_TimerCreate(OS4_TimerInstance * timer)
     return TRUE;
 }
 
-void
-OS4_TimerDestroy(OS4_TimerInstance * timer)
+void OS4_TimerDestroy(OS4_TimerInstance *timer)
 {
     dprintf("Destroying timer %p for task %p\n", timer, IExec->FindTask(NULL));
 
@@ -163,14 +163,14 @@ OS4_TimerDestroy(OS4_TimerInstance * timer)
 }
 
 ULONG
-OS4_TimerSetAlarm(OS4_TimerInstance * timer, Uint32 alarmTicks)
+OS4_TimerSetAlarm(OS4_TimerInstance *timer, Uint32 alarmTicks)
 {
     if (!SDL2_ITimer) {
         dprintf("Timer subsystem not initialized\n");
         return 0;
     }
 
-    //dprintf("Called for timer %p, ticks %u\n", timer, alarmTicks);
+    // dprintf("Called for timer %p, ticks %u\n", timer, alarmTicks);
 
     if (timer && timer->request && timer->port) {
         const Uint64 seconds = alarmTicks / 1000;
@@ -185,7 +185,7 @@ OS4_TimerSetAlarm(OS4_TimerInstance * timer, Uint32 alarmTicks)
 
         timer->request->Request.io_Command = TR_ADDREQUEST;
         timer->request->Time.Seconds = clock.u.cv.ev_hi;
-        timer->request->Time.Microseconds  = clock.u.cv.ev_lo;
+        timer->request->Time.Microseconds = clock.u.cv.ev_lo;
 
         IExec->SetSignal(0, 1L << timer->port->mp_SigBit);
         IExec->SendIO((struct IORequest *)timer->request);
@@ -198,8 +198,7 @@ OS4_TimerSetAlarm(OS4_TimerInstance * timer, Uint32 alarmTicks)
     return 0;
 }
 
-void
-OS4_TimerClearAlarm(OS4_TimerInstance * timer)
+void OS4_TimerClearAlarm(OS4_TimerInstance *timer)
 {
     if (timer && timer->request && timer->requestSent) {
         if (!IExec->CheckIO((struct IORequest *)timer->request)) {
@@ -210,10 +209,9 @@ OS4_TimerClearAlarm(OS4_TimerInstance * timer)
     }
 }
 
-BOOL
-OS4_TimerDelay(Uint32 ticks)
+BOOL OS4_TimerDelay(Uint32 ticks)
 {
-    OS4_TimerInstance* timer = OS4_ThreadGetTimer();
+    OS4_TimerInstance *timer = OS4_ThreadGetTimer();
 
     if (!timer) {
         return FALSE;
@@ -275,4 +273,3 @@ OS4_TimerGetFrequency(void)
 }
 
 #endif /* (SDL_TIMER_AMIGAOS4) || defined(SDL_TIMERS_DISABLED) */
-

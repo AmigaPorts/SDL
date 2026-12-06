@@ -38,8 +38,8 @@
 
 #include "../../main/amigaos4/SDL_os4debug.h"
 
-SDL_WindowShaper*
-OS4_CreateShaper(SDL_Window * window)
+SDL_WindowShaper *
+OS4_CreateShaper(SDL_Window *window)
 {
     SDL_WindowData *windowdata = window->driverdata;
     SDL_WindowShaper *result = NULL;
@@ -48,8 +48,8 @@ OS4_CreateShaper(SDL_Window * window)
     dprintf("Called %p\n", window);
 
     LONG r = IIntuition->GetScreenAttrs(windowdata->syswin->WScreen,
-        SA_Compositing, &compositing,
-        TAG_DONE);
+                                        SA_Compositing, &compositing,
+                                        TAG_DONE);
 
     if (r != 0) {
         dprintf("Failed to query compositing mode\n");
@@ -89,7 +89,7 @@ OS4_CreateShaper(SDL_Window * window)
                 result = NULL;
             }
         } else {
-            //SDL_SetError("Failed to create shaper");
+            // SDL_SetError("Failed to create shaper");
             dprintf("Failed to create shaper\n");
             SDL_SetError("Failed to create shaper");
         }
@@ -102,7 +102,7 @@ OS4_CreateShaper(SDL_Window * window)
 }
 
 static struct BitMap *
-OS4_MakeAlphaBitMap(void * source, int width, int height)
+OS4_MakeAlphaBitMap(void *source, int width, int height)
 {
     struct BitMap *sysbm = IGraphics->AllocBitMapTags(
         width,
@@ -119,9 +119,9 @@ OS4_MakeAlphaBitMap(void * source, int width, int height)
         APTR baseaddress;
 
         APTR lock = IGraphics->LockBitMapTags(sysbm,
-            LBM_BaseAddress, &baseaddress,
-            LBM_BytesPerRow, &bytesperrow,
-            TAG_DONE);
+                                              LBM_BaseAddress, &baseaddress,
+                                              LBM_BytesPerRow, &bytesperrow,
+                                              TAG_DONE);
 
         if (lock) {
             int y;
@@ -150,8 +150,8 @@ OS4_MakeAlphaBitMap(void * source, int width, int height)
     return sysbm;
 }
 
-static struct ClipRect*
-OS4_SetAlphaLayer(struct Window * window, SDL_ShapeData * data)
+static struct ClipRect *
+OS4_SetAlphaLayer(struct Window *window, SDL_ShapeData *data)
 {
     struct ClipRect *cliprect;
     struct ClipRect *oldCliprect = NULL;
@@ -176,7 +176,7 @@ OS4_SetAlphaLayer(struct Window * window, SDL_ShapeData * data)
         cliprect->bounds.MaxY = data->height - 1;
 
         oldCliprect = ILayers->ChangeLayerAlpha(window->WLayer, cliprect, NULL);
-        //IIntuition->SetWindowAttrs(window, WA_AlphaClips, cliprect, TAG_DONE); //TODO: which method is better?
+        // IIntuition->SetWindowAttrs(window, WA_AlphaClips, cliprect, TAG_DONE); //TODO: which method is better?
     } else {
         dprintf("Failed to allocate cliprect\n");
     }
@@ -190,8 +190,7 @@ OS4_SetAlphaLayer(struct Window * window, SDL_ShapeData * data)
     return cliprect;
 }
 
-void
-OS4_DestroyShape(_THIS, SDL_Window * window)
+void OS4_DestroyShape(_THIS, SDL_Window *window)
 {
     SDL_WindowShaper *shaper = window->shaper;
 
@@ -230,8 +229,7 @@ OS4_DestroyShape(_THIS, SDL_Window * window)
     }
 }
 
-int
-OS4_SetWindowShape(SDL_WindowShaper * shaper, SDL_Surface * shape, SDL_WindowShapeMode * shape_mode)
+int OS4_SetWindowShape(SDL_WindowShaper *shaper, SDL_Surface *shape, SDL_WindowShapeMode *shape_mode)
 {
     if (shaper && shape && shape_mode && shaper->driverdata) {
         SDL_ShapeData *data = shaper->driverdata;
@@ -280,8 +278,7 @@ OS4_SetWindowShape(SDL_WindowShaper * shaper, SDL_Surface * shape, SDL_WindowSha
     }
 }
 
-int
-OS4_ResizeWindowShape(SDL_Window * window)
+int OS4_ResizeWindowShape(SDL_Window *window)
 {
     if (window->shaper) {
         SDL_ShapeData *data = window->shaper->driverdata;
@@ -313,9 +310,9 @@ OS4_ResizeWindowShape(SDL_Window * window)
                 dprintf("Resize ignored\n");
             }
 
-            //window->shaper->userx = window->x;
-            //window->shaper->usery = window->y;
-            //SDL_SetWindowPosition(window, -1000, -1000);//??
+            // window->shaper->userx = window->x;
+            // window->shaper->usery = window->y;
+            // SDL_SetWindowPosition(window, -1000, -1000);//??
             return 0;
         } else {
             dprintf("No shape data\n");
