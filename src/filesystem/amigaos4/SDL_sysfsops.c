@@ -51,7 +51,7 @@ bool SDL_SYS_EnumerateDirectory(const char *path, SDL_EnumerateDirectoryCallback
     APTR context = IDOS->ObtainDirContextTags(EX_StringNameInput, path, EX_DataFields, (EXF_NAME | EXF_LINK | EXF_TYPE), TAG_DONE);
 
     if (!context) {
-        return SDL_SetError("Failed to obtain dir context for '%s' (err %ld)", path, IDOS->IoErr());
+        return SDL_SetError("Failed to obtain dir context for '%s' (error %ld)", path, IDOS->IoErr());
     }
 
     char dirname[1024];
@@ -106,11 +106,11 @@ bool SDL_SYS_RemovePath(const char *path)
         dprintf("'%s' deleted\n", path);
     } else {
         const int32 err = IDOS->IoErr();
-        dprintf("Failed to delete '%s' (err %ld)\n", path, err);
+        dprintf("Failed to delete '%s' (error %ld)\n", path, err);
         if (err == ERROR_OBJECT_NOT_FOUND) {
             dprintf("Object doesn't exist -> success\n");
         } else {
-            return SDL_SetError("Failed to delete path (err %ld)", err);
+            return SDL_SetError("Failed to delete path (error %ld)", err);
         }
     }
 
@@ -128,7 +128,7 @@ bool SDL_SYS_RenamePath(const char *oldpath, const char *newpath)
     if (success) {
         dprintf("'%s' renamed to '%s'\n", oldpath, newpath);
     } else {
-        return SDL_SetError("Failed to rename '%s' to '%s' (err %ld)", oldpath, newpath, IDOS->IoErr());
+        return SDL_SetError("Failed to rename '%s' to '%s' (error %ld)", oldpath, newpath, IDOS->IoErr());
     }
 
     return true;
@@ -143,6 +143,118 @@ static bool OS4_CloseFile(BPTR file, const char *name)
     }
 
     return true;
+}
+
+static void OS4_CloneFileSize(BPTR oldFile, BPTR newFile)
+{
+    const int64 size = IDOS->GetFileSize(oldFile);
+
+    if (size == -1) {
+        dprintf("GetFileSize() failed (error %ld)\n", IDOS->IoErr());
+        return;
+    }
+
+    const int32 success = IDOS->ChangeFileSize(newFile, size, OFFSET_BEGINNING);
+
+    if (success == 0) {
+        dprintf("Failed to set file size (error %ld)\n", IDOS->IoErr());
+    } else {
+        dprintf("File size changed to %lld\n", size);
+    }
+}
+
+static void OS4_SetComment(const char *name, const char *comment)
+{
+    const int32 success = IDOS->SetComment(name, comment);
+
+    if (success == 0) {
+        dprintf("Failed to set comment for '%s' (error %ld)\n", name, IDOS->IoErr());
+    } else {
+        dprintf("'%s' comment set to '%s'\n", name, comment);
+    }
+}
+
+static void OS4_SetOwnerInfo(const char *name, const uint32 uid, const uint32 gid)
+{
+    // Set values separately due to a documented bug before DOS 54.20
+
+    const int32 success = IDOS->SetOwnerInfoTags(OI_StringNameInput, name,
+                                                 OI_OwnerUID, uid,
+                                                 TAG_DONE);
+
+    if (success == 0) {
+        dprintf("Failed to set uid for '%s' (error %ld)\n", name, IDOS->IoErr());
+    } else {
+        dprintf("'%s' uid: %lu\n", name, uid);
+    }
+
+    const int32 success2 = IDOS->SetOwnerInfoTags(OI_StringNameInput, name,
+                                                  OI_OwnerGID, gid,
+                                                  TAG_DONE);
+
+    if (success2 == 0) {
+        dprintf("Failed to set gid for '%s' (error %ld)\n", name, IDOS->IoErr());
+    } else {
+        dprintf("'%s' gid: %lu\n", name, gid);
+    }
+}
+
+static void OS4_SetDate(const char *name, const struct DateStamp *date)
+{
+    const int32 success = IDOS->SetDate(name, date);
+
+    if (success == 0) {
+        dprintf("Failed to set date for '%s' (error %ld)\n", name, IDOS->IoErr());
+    } else {
+#ifdef DEBUG
+        char dateBuffer[LEN_DATSTRING];
+        char timeBuffer[LEN_DATSTRING];
+
+        struct DateTime dt;
+
+        dt.dat_Stamp = *date;
+        dt.dat_Format = FORMAT_DOS; // dd-mmm-yy
+        dt.dat_Flags = 0;
+        dt.dat_StrDay = NULL; // Skip
+        dt.dat_StrDate = dateBuffer;
+        dt.dat_StrTime = timeBuffer;
+
+        if (IDOS->DateToStr(&dt) == 0) {
+            dprintf("Failed to convert date to string\n");
+        } else {
+            dprintf("'%s' date %s, time %s\n", name, dateBuffer, timeBuffer);
+        }
+#endif
+    }
+}
+
+static void OS4_SetProtection(const char *name, const uint32 protection)
+{
+    const int32 success = IDOS->SetProtection(name, protection);
+
+    if (success == 0) {
+        dprintf("Failed to set protection for '%s' (error %ld)\n", name, IDOS->IoErr());
+    } else {
+        dprintf("'%s' protection set to 0x%lX\n", name, protection);
+    }
+}
+
+static void OS4_CloneMetaData(const char *oldpath, const char *newpath)
+{
+    struct ExamineData *data = IDOS->ExamineObjectTags(EX_StringNameInput, oldpath, TAG_DONE);
+
+    if (!data) {
+        dprintf("Failed to examine object '%s' (error %ld)\n", oldpath, IDOS->IoErr());
+        return;
+    }
+
+    // If any of these fails, we are sorry but don't care too much.
+    OS4_SetComment(newpath, data->Comment);
+    OS4_SetOwnerInfo(newpath, data->OwnerUID, data->OwnerGID);
+    OS4_SetDate(newpath, &data->Date);
+    OS4_SetProtection(newpath, data->Protection);
+
+    IDOS->FreeDosObject(DOS_EXAMINEDATA, data);
 }
 
 bool SDL_SYS_CopyFile(const char *oldpath, const char *newpath)
@@ -173,6 +285,8 @@ bool SDL_SYS_CopyFile(const char *oldpath, const char *newpath)
         return SDL_SetError("Failed to open '%s'", newpath);
     }
 
+    OS4_CloneFileSize(oldFile, newFile);
+
     bool result = false;
     int32 readLen = 0;
     int32 writeLen = 0;
@@ -197,7 +311,13 @@ bool SDL_SYS_CopyFile(const char *oldpath, const char *newpath)
 
     SDL_free(buffer);
 
-    return result && result2 && result3;
+    const bool success = result && result2 && result3;
+
+    if (success) {
+        OS4_CloneMetaData(oldpath, newpath);
+    }
+
+    return success;
 }
 
 bool SDL_SYS_CreateDirectory(const char *path)
@@ -215,7 +335,7 @@ bool SDL_SYS_GetPathInfo(const char *path, SDL_PathInfo *info)
 
     if (!data) {
         info->type = SDL_PATHTYPE_NONE;
-        return SDL_SetError("Failed to examine object '%s' (err %ld)", path, IDOS->IoErr());
+        return SDL_SetError("Failed to examine object '%s' (error %ld)", path, IDOS->IoErr());
     }
 
     if (EXD_IS_FILE(data)) {
@@ -228,6 +348,7 @@ bool SDL_SYS_GetPathInfo(const char *path, SDL_PathInfo *info)
     }
 
     // TODO: time fields are nanoseconds since Jan 1, 1970.
+    // Amiga time is measured since 01-01-1978
 
     IDOS->FreeDosObject(DOS_EXAMINEDATA, data);
 
