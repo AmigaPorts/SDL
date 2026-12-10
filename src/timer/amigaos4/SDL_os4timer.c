@@ -210,9 +210,17 @@ void OS4_TimerClearAlarm(OS4_TimerInstance *timer)
 bool OS4_TimerDelayNS(Uint64 ticks)
 {
     OS4_TimerInstance *timer = OS4_ThreadGetTimer();
+    OS4_TimerInstance temp;
+    bool tempTimer = false;
 
     if (!timer) {
-        return false;
+        // Create timer for foreign threads
+        if (!OS4_TimerCreate(&temp)) {
+            return SDL_SetError("Failed to create timer");
+        }
+
+        timer = &temp;
+        tempTimer = true;
     }
 
     const ULONG alarmSig = OS4_TimerSetAlarmNS(timer, ticks);
@@ -224,6 +232,10 @@ bool OS4_TimerDelayNS(Uint64 ticks)
     const ULONG sigsReceived = IExec->Wait(alarmSig);
 
     OS4_TimerClearAlarm(timer);
+
+    if (tempTimer) {
+        OS4_TimerDestroy(&temp);
+    }
 
     return (sigsReceived & alarmSig) == alarmSig;
 }

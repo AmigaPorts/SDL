@@ -46,24 +46,43 @@ typedef struct OS4_ThreadNode
     struct MinNode node;
     struct Task *task;
     SDL_Thread *thread;
-    OS4_TimerInstance timer;
 } OS4_ThreadNode;
+
+typedef struct OS4_WaiterNode
+{
+    struct MinNode node;
+    struct Task *task;
+} OS4_WaiterNode;
 
 typedef struct OS4_ThreadControl
 {
-    OS4_ThreadNode primary;
+    struct Task *mainTask;
     OS4_SafeList children;
     OS4_SafeList waiters;
 } OS4_ThreadControl;
 
 static OS4_ThreadControl control;
 
+static SDL_TLSID tlsId;
+
+static void OS4_TimerTLSDestructorCallback(void *value)
+{
+    if (!value) {
+        dprintf("nullptr value\n");
+        return;
+    }
+
+    OS4_TimerDestroy((OS4_TimerInstance *)value);
+
+    SDL_free(value);
+}
+
 // Called from AMIGAOS4_INIT() constructor.
 void OS4_InitThreadSubSystem(void)
 {
-    control.primary.task = IExec->FindTask(NULL);
+    control.mainTask = IExec->FindTask(NULL);
 
-    dprintf("Main task %p\n", control.primary.task);
+    dprintf("Main task %p\n", control.mainTask);
 
     control.children.mutex = IExec->AllocSysObjectTags(ASOT_MUTEX, TAG_DONE);
     control.waiters.mutex = IExec->AllocSysObjectTags(ASOT_MUTEX, TAG_DONE);
@@ -74,19 +93,14 @@ void OS4_InitThreadSubSystem(void)
     IExec->NewMinList((struct MinList *)&control.waiters.list);
 
     OS4_InitTimerSubSystem();
-    OS4_TimerCreate(&control.primary.timer);
-
-    control.primary.task->tc_UserData = &control.primary; // Timer lookup requires this
 }
 
 static bool OS4_WaitForChildThreads(void)
 {
-    struct MinNode *iter;
-
     // Signal known SDL threads
     IExec->MutexObtain(control.children.mutex);
 
-    for (iter = control.children.list.mlh_Head; iter->mln_Succ; iter = iter->mln_Succ) {
+    for (struct MinNode *iter = control.children.list.mlh_Head; iter->mln_Succ; iter = iter->mln_Succ) {
         OS4_ThreadNode *node = (OS4_ThreadNode *)iter;
         dprintf("Sending CTRL-C to %s\n", ((struct Node *)node->task)->ln_Name);
         IExec->Signal(node->task, SIGBREAKF_CTRL_C);
@@ -115,7 +129,7 @@ static bool OS4_WaitForChildThreads(void)
 #ifdef DEBUG
         IExec->MutexObtain(control.children.mutex);
 
-        for (iter = control.children.list.mlh_Head; iter->mln_Succ; iter = iter->mln_Succ) {
+        for (struct MinNode *iter = control.children.list.mlh_Head; iter->mln_Succ; iter = iter->mln_Succ) {
             OS4_ThreadNode *node = (OS4_ThreadNode *)iter;
             dprintf("%s didn't exit on time\n", ((struct Node *)node->task)->ln_Name);
         }
@@ -134,7 +148,7 @@ void OS4_QuitThreadSubSystem(void)
     dprintf("Called from task %p\n", IExec->FindTask(NULL));
 
     const bool success = OS4_WaitForChildThreads();
-    OS4_TimerDestroy(&control.primary.timer);
+
     OS4_QuitTimerSubSystem();
 
     if (!success) {
@@ -156,11 +170,18 @@ void OS4_QuitThreadSubSystem(void)
 static LONG
 OS4_RunThread(STRPTR args, int32 length, APTR execbase)
 {
+#ifdef DEBUG
     struct Task *thisTask = IExec->FindTask(NULL);
+#endif
 
-    OS4_ThreadNode *node = thisTask->tc_UserData;
+    OS4_ThreadNode *node = (OS4_ThreadNode *)IDOS->GetEntryData();
 
-    OS4_TimerCreate(&node->timer);
+    dprintf("Entry data %p\n", node);
+
+    if (!node) {
+        dprintf("Failed to get thread node\n");
+        return RETURN_ERROR;
+    }
 
     dprintf("This task %p, node %p, SDL_Thread %p\n", thisTask, node, node->thread);
 
@@ -176,13 +197,33 @@ OS4_ExitThread(int32 returnCode, int32 finalData)
     struct Task *thisTask = IExec->FindTask(NULL);
 #endif
 
-    OS4_ThreadNode *node = (OS4_ThreadNode *)finalData; // TODO: cannot use thisTask->tc_UserData if this is sometimes called from other process' context
-
     dprintf("Called from task %p, finalData %p\n", thisTask, (void *)finalData);
+
+    // Find task node for removal
+
+    OS4_ThreadNode *target = (OS4_ThreadNode *)finalData;
+    OS4_ThreadNode *node = NULL;
 
     IExec->MutexObtain(control.children.mutex);
 
+    if (IsMinListEmpty(&control.children.list)) {
+        // This should never happen
+        dprintf("Children list is empty\n");
+    } else {
+        for (struct MinNode *iter = control.children.list.mlh_Head; iter->mln_Succ; iter = iter->mln_Succ) {
+            if (target == (OS4_ThreadNode *)iter) {
+                node = (OS4_ThreadNode *)iter;
+                break;
+            }
+        }
+    }
+
     dprintf("Removing node %p from children list\n", node);
+
+    if (!node) {
+        IExec->MutexRelease(control.children.mutex);
+        return;
+    }
 
     IExec->Remove((struct Node *)node);
 
@@ -193,17 +234,13 @@ OS4_ExitThread(int32 returnCode, int32 finalData)
     if (IsMinListEmpty(&control.waiters.list)) {
         dprintf("Waiters list is empty\n");
     } else {
-        struct MinNode *iter;
-
-        for (iter = control.waiters.list.mlh_Head; iter->mln_Succ; iter = iter->mln_Succ) {
+        for (struct MinNode *iter = control.waiters.list.mlh_Head; iter->mln_Succ; iter = iter->mln_Succ) {
             // dprintf("iter %p, sending CHILD_SIGNAL\n", iter);
-            IExec->Signal(((OS4_ThreadNode *)iter)->task, CHILD_SIGNAL);
+            IExec->Signal(((OS4_WaiterNode *)iter)->task, CHILD_SIGNAL);
         }
     }
 
     IExec->MutexRelease(control.waiters.mutex);
-
-    OS4_TimerDestroy(&node->timer);
 
     IExec->FreeVec(node);
 
@@ -245,16 +282,16 @@ bool SDL_SYS_CreateThread(SDL_Thread *thread,
 
     node->thread = thread;
 
+    const int32 stackSize = thread->stacksize ? thread->stacksize : 32 * 1024;
+
     IExec->MutexObtain(control.children.mutex);
 
     struct Process *child = IDOS->CreateNewProcTags(
         NP_Child, TRUE,
         NP_Entry, OS4_RunThread,
+        NP_EntryData, node,
         NP_FinalCode, OS4_ExitThread,
-        // HACK: when running testthread, sometimes child process is calling exit() and SDL cleanup fails
-        // because ExitThread() is called from other context. By passing the node pointer, it can be removed
-        // from the list and quit doesn't hang.
-        NP_FinalData, (int32)node,
+        NP_FinalData, node,
         NP_Input, inputStream,
         NP_CloseInput, inputStream != ZERO,
         NP_Output, outputStream,
@@ -263,8 +300,7 @@ bool SDL_SYS_CreateThread(SDL_Thread *thread,
         NP_CloseError, errorStream != ZERO,
         NP_Name, nameBuffer,
         NP_Priority, thisTask->tc_Node.ln_Pri,
-        NP_StackSize, thread->stacksize,
-        NP_UserData, (APTR)node,
+        NP_StackSize, stackSize,
         TAG_DONE);
 
     if (!child) {
@@ -284,7 +320,7 @@ bool SDL_SYS_CreateThread(SDL_Thread *thread,
     IExec->AddTail((struct List *)&control.children.list, (struct Node *)node);
     IExec->MutexRelease(control.children.mutex);
 
-    dprintf("Created new thread '%s' (task %p, stack size %zu)\n", thread->name, child, thread->stacksize);
+    dprintf("Created new thread '%s' (task %p, stack size %ld)\n", thread->name, child, stackSize);
 
     return true;
 }
@@ -331,11 +367,9 @@ bool SDL_SYS_SetThreadPriority(SDL_ThreadPriority priority)
 }
 
 static bool
-OS4_StartJoining(OS4_ThreadNode *waiterNode, SDL_Thread *thread)
+OS4_StartJoining(OS4_WaiterNode *waiterNode, SDL_Thread *thread)
 {
     bool found = false;
-
-    struct MinNode *iter;
 
     // dprintf("Start\n");
 
@@ -344,7 +378,7 @@ OS4_StartJoining(OS4_ThreadNode *waiterNode, SDL_Thread *thread)
     if (IsMinListEmpty(&control.children.list)) {
         dprintf("Children list is empty\n");
     } else {
-        for (iter = control.children.list.mlh_Head; iter->mln_Succ; iter = iter->mln_Succ) {
+        for (struct MinNode *iter = control.children.list.mlh_Head; iter->mln_Succ; iter = iter->mln_Succ) {
             if (((OS4_ThreadNode *)iter)->thread == thread) {
                 found = true;
                 IExec->MutexObtain(control.waiters.mutex);
@@ -363,7 +397,7 @@ OS4_StartJoining(OS4_ThreadNode *waiterNode, SDL_Thread *thread)
 }
 
 static void
-OS4_StopJoining(OS4_ThreadNode *node)
+OS4_StopJoining(OS4_WaiterNode *node)
 {
     // dprintf("Start\n");
     IExec->MutexObtain(control.waiters.mutex);
@@ -376,9 +410,8 @@ void SDL_SYS_WaitThread(SDL_Thread *thread)
 {
     dprintf("Waiting for '%s'\n", thread->name);
 
-    OS4_ThreadNode node;
+    OS4_WaiterNode node;
     node.task = IExec->FindTask(NULL);
-    node.thread = ((OS4_ThreadNode *)node.task->tc_UserData)->thread;
 
     while (true) {
         const bool found = OS4_StartJoining(&node, thread);
@@ -404,37 +437,81 @@ void SDL_SYS_DetachThread(SDL_Thread *thread)
 
     // NOTE: not removing from child thread list because child tasks should exit
     // before their parent (NP_Child, TRUE)
-
-#if 0
-    IExec->MutexObtain(control.children.mutex);
-
-    if (IsMinListEmpty(&control.children.list)) {
-        dprintf("Children list is empty\n");
-    } else {
-        struct MinNode* iter;
-
-        for (iter = control.children.list.mlh_Head; iter->mln_Succ; iter = iter->mln_Succ) {
-            if (((OS4_ThreadNode *)iter)->thread == thread) {
-                IExec->Remove((struct Node *)iter);
-                IExec->FreeVec(iter);
-                break;
-            }
-        }
-    }
-
-    IExec->MutexRelease(control.children.mutex);
-#endif
 }
 
 OS4_TimerInstance *
 OS4_ThreadGetTimer(void)
 {
     struct Task *task = IExec->FindTask(NULL);
-    OS4_ThreadNode *node = task->tc_UserData;
 
-    // dprintf("Task %p, timer %p\n", task, &node->timer);
+    // Check if we have a timer already
 
-    return &node->timer;
+    OS4_TimerInstance *timer = (OS4_TimerInstance *)SDL_GetTLS(&tlsId);
+
+    if (timer && timer->port) {
+        if (timer->port->mp_SigTask == task) {
+            // dprintf("Timer %p\n", timer);
+            return timer;
+        }
+
+        dprintf("Task mismatch\n");
+        return NULL;
+    }
+
+    // Identify running task
+
+    bool sdlThread = false;
+
+    if (task == control.mainTask) {
+        sdlThread = true;
+    } else {
+        IExec->MutexObtain(control.children.mutex);
+
+        if (IsMinListEmpty(&control.children.list)) {
+            dprintf("Children list is empty\n");
+        } else {
+            for (struct MinNode *iter = control.children.list.mlh_Head; iter->mln_Succ; iter = iter->mln_Succ) {
+                OS4_ThreadNode *node = (OS4_ThreadNode *)iter;
+                if (node->task == task) {
+                    sdlThread = true;
+                    break;
+                }
+            }
+        }
+
+        IExec->MutexRelease(control.children.mutex);
+    }
+
+    // Create timer for each SDL thread
+
+    if (sdlThread) {
+        timer = SDL_calloc(1, sizeof(OS4_TimerInstance));
+
+        if (!timer) {
+            dprintf("Failed to allocate timer\n");
+            return NULL;
+        }
+
+        if (!OS4_TimerCreate(timer)) {
+            SDL_free(timer);
+            return NULL;
+        }
+
+        if (!SDL_SetTLS(&tlsId, timer, OS4_TimerTLSDestructorCallback)) {
+            dprintf("Failed to set thread-local storage\n");
+            OS4_TimerDestroy(timer);
+            SDL_free(timer);
+            return NULL;
+        }
+
+        return timer;
+    }
+
+    // Foreign tasks will get temporary timers
+
+    dprintf("Task %p is not SDL task\n", task);
+
+    return NULL;
 }
 
 #endif // SDL_THREAD_AMIGAOS4
