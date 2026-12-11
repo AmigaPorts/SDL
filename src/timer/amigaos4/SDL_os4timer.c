@@ -111,6 +111,11 @@ OS4_TimerCleanup(OS4_TimerInstance *timer)
 
 BOOL OS4_TimerCreate(OS4_TimerInstance *timer)
 {
+    if (!SDL2_ITimer) {
+        dprintf("Timer subsystem not initialized\n");
+        return FALSE;
+    }
+
     dprintf("Creating timer %p for task %p\n", timer, IExec->FindTask(NULL));
 
     if (!timer) {
@@ -157,6 +162,7 @@ void OS4_TimerDestroy(OS4_TimerInstance *timer)
             IExec->AbortIO((struct IORequest *)timer->request);
         }
         IExec->WaitIO((struct IORequest *)timer->request);
+        timer->requestSent = FALSE;
     }
 
     OS4_TimerCleanup(timer);
@@ -212,20 +218,36 @@ void OS4_TimerClearAlarm(OS4_TimerInstance *timer)
 BOOL OS4_TimerDelay(Uint32 ticks)
 {
     OS4_TimerInstance *timer = OS4_ThreadGetTimer();
+    OS4_TimerInstance temp;
+    BOOL tempTimer = FALSE;
 
     if (!timer) {
-        return FALSE;
+        // Create timer for foreign threads
+        if (!OS4_TimerCreate(&temp)) {
+            dprintf("Failed to create timer\n");
+            return FALSE;
+        }
+
+        timer = &temp;
+        tempTimer = TRUE;
     }
 
     const ULONG alarmSig = OS4_TimerSetAlarm(timer, ticks);
 
     if (!alarmSig) {
+        if (tempTimer) {
+            OS4_TimerDestroy(&temp);
+        }
         return FALSE;
     }
 
     const ULONG sigsReceived = IExec->Wait(alarmSig);
 
     OS4_TimerClearAlarm(timer);
+
+    if (tempTimer) {
+        OS4_TimerDestroy(&temp);
+    }
 
     return (sigsReceived & alarmSig) == alarmSig;
 }
