@@ -57,7 +57,6 @@ SDL_CreateSemaphore(Uint32 initial_value)
                                                TAG_DONE);
 
         if (!sem->mutex) {
-            dprintf("Failed to allocate mutex\n");
             SDL_SetError("Failed to allocate mutex");
             SDL_free(sem);
             return NULL;
@@ -118,10 +117,32 @@ int SDL_SemWaitTimeout(SDL_sem *sem, Uint32 timeout)
 
     ULONG alarmSignal = 0;
     OS4_TimerInstance *timer = NULL;
+    OS4_TimerInstance temp;
+    BOOL tempTimer = FALSE;
 
     if (timeout > 0 && timeout != SDL_MUTEX_MAXWAIT) {
         timer = OS4_ThreadGetTimer();
+        if (!timer) {
+            // Create timer for foreign threads
+            if (!OS4_TimerCreate(&temp)) {
+                if (SDL_SemTryWait(sem) == 0) {
+                    return 0;
+                }
+                return SDL_SetError("Failed to create timer");
+            }
+            timer = &temp;
+            tempTimer = TRUE;
+        }
         alarmSignal = OS4_TimerSetAlarm(timer, timeout);
+        if (alarmSignal == 0) {
+            if (tempTimer) {
+                OS4_TimerDestroy(&temp);
+            }
+            if (SDL_SemTryWait(sem) == 0) {
+                return 0;
+            }
+            return SDL_SetError("Failed to set alarm");
+        }
     }
 
     while (wait) {
@@ -163,6 +184,9 @@ int SDL_SemWaitTimeout(SDL_sem *sem, Uint32 timeout)
                 IExec->MutexRelease(sem->mutex);
                 if (timer) {
                     OS4_TimerClearAlarm(timer);
+                    if (tempTimer) {
+                        OS4_TimerDestroy(&temp);
+                    }
                 }
                 return 0;
             }
@@ -173,6 +197,9 @@ int SDL_SemWaitTimeout(SDL_sem *sem, Uint32 timeout)
                 // dprintf("Semaphore %p timer triggered\n");
                 if (timer) {
                     OS4_TimerClearAlarm(timer);
+                    if (tempTimer) {
+                        OS4_TimerDestroy(&temp);
+                    }
                 }
                 return SDL_MUTEX_TIMEDOUT;
             }
@@ -185,6 +212,9 @@ int SDL_SemWaitTimeout(SDL_sem *sem, Uint32 timeout)
 
     if (timer) {
         OS4_TimerClearAlarm(timer);
+        if (tempTimer) {
+            OS4_TimerDestroy(&temp);
+        }
     }
 
     // dprintf("Semaphore %p obtained\n", sem);
