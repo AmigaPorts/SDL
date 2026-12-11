@@ -61,6 +61,7 @@ typedef struct OS4_ThreadControl
     OS4_SafeList waiters;
 } OS4_ThreadControl;
 
+static OS4_TimerInstance* mainTimer; // For cleanup without SDL_Quit()
 static OS4_ThreadControl control;
 
 static SDL_TLSID tlsId;
@@ -70,6 +71,10 @@ static void OS4_TimerTLSDestructorCallback(void *value)
     if (!value) {
         dprintf("nullptr value\n");
         return;
+    }
+
+    if (value == mainTimer) {
+        mainTimer = NULL;
     }
 
     OS4_TimerDestroy((OS4_TimerInstance *)value);
@@ -145,9 +150,18 @@ static bool OS4_WaitForChildThreads(void)
 // Called from AMIGAOS4_QUIT() destructor function.
 void OS4_QuitThreadSubSystem(void)
 {
-    dprintf("Called from task %p\n", IExec->FindTask(NULL));
+    struct Task *task = IExec->FindTask(NULL);
+
+    dprintf("Called from task %p\n", task);
 
     const bool success = OS4_WaitForChildThreads();
+
+    if (mainTimer && control.mainTask == task) {
+        dprintf("Destroy main task's timer\n");
+        OS4_TimerDestroy(mainTimer);
+        SDL_free(mainTimer);
+        mainTimer = NULL;
+    }
 
     OS4_QuitTimerSubSystem();
 
@@ -256,7 +270,6 @@ bool SDL_SYS_CreateThread(SDL_Thread *thread,
 {
     if (!control.children.mutex) {
         // Workaround for potential calls after SDL_Quit() (testautomation_subsystems)
-        dprintf("Thread subsystem not initialized\n");
         return SDL_SetError("Thread subsystem not initialized");
     }
 
@@ -268,7 +281,6 @@ bool SDL_SYS_CreateThread(SDL_Thread *thread,
                                                TAG_DONE);
 
     if (!node) {
-        dprintf("Failed to allocate thread node\n");
         return SDL_SetError("Failed to allocate thread node");
     }
 
@@ -282,7 +294,7 @@ bool SDL_SYS_CreateThread(SDL_Thread *thread,
 
     node->thread = thread;
 
-    const int32 stackSize = thread->stacksize ? thread->stacksize : 32 * 1024;
+    const int32 stackSize = thread->stacksize ? thread->stacksize : 64 * 1024;
 
     IExec->MutexObtain(control.children.mutex);
 
@@ -306,11 +318,10 @@ bool SDL_SYS_CreateThread(SDL_Thread *thread,
     if (!child) {
         IExec->MutexRelease(control.children.mutex);
         IExec->FreeVec(node);
-        dprintf("Failed to create a new thread '%s'\n", thread->name);
         IDOS->Close(inputStream);
         IDOS->Close(outputStream);
         IDOS->Close(errorStream);
-        return SDL_SetError("Failed to create a new thread");
+        return SDL_SetError("Failed to create a new thread '%s'", thread->name);
     }
 
     node->task = (struct Task *)child;
@@ -427,8 +438,6 @@ void SDL_SYS_WaitThread(SDL_Thread *thread)
             return;
         }
     }
-
-    dprintf("Waiting over\n");
 }
 
 void SDL_SYS_DetachThread(SDL_Thread *thread)
@@ -502,6 +511,10 @@ OS4_ThreadGetTimer(void)
             OS4_TimerDestroy(timer);
             SDL_free(timer);
             return NULL;
+        }
+
+        if (task == control.mainTask) {
+            mainTimer = timer;
         }
 
         return timer;

@@ -107,6 +107,11 @@ OS4_TimerCleanup(OS4_TimerInstance *timer)
 
 bool OS4_TimerCreate(OS4_TimerInstance *timer)
 {
+    if (!SDL3_ITimer) {
+        dprintf("Timer subsystem not initialized\n");
+        return false;
+    }
+
     dprintf("Creating timer %p for task %p\n", timer, IExec->FindTask(NULL));
 
     if (!timer) {
@@ -153,6 +158,7 @@ void OS4_TimerDestroy(OS4_TimerInstance *timer)
             IExec->AbortIO((struct IORequest *)timer->request);
         }
         IExec->WaitIO((struct IORequest *)timer->request);
+        timer->requestSent = false;
     }
 
     OS4_TimerCleanup(timer);
@@ -226,6 +232,9 @@ bool OS4_TimerDelayNS(Uint64 ticks)
     const ULONG alarmSig = OS4_TimerSetAlarmNS(timer, ticks);
 
     if (!alarmSig) {
+        if (tempTimer) {
+            OS4_TimerDestroy(&temp);
+        }
         return false;
     }
 

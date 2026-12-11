@@ -62,7 +62,6 @@ SDL_CreateSemaphore(Uint32 initial_value)
                                            TAG_DONE);
 
     if (!sem->mutex) {
-        dprintf("Failed to allocate mutex\n");
         SDL_SetError("Failed to allocate mutex");
         SDL_free(sem);
         return NULL;
@@ -134,12 +133,24 @@ bool SDL_WaitSemaphoreTimeoutNS(SDL_Semaphore *sem, Sint64 timeout)
         if (!timer) {
             // Create timer for foreign threads
             if (!OS4_TimerCreate(&temp)) {
+                if (SDL_TryWaitSemaphore(sem)) {
+                    return true;
+                }
                 return SDL_SetError("Failed to create timer");
             }
             timer = &temp;
             tempTimer = true;
         }
         alarmSignal = OS4_TimerSetAlarmNS(timer, timeout);
+        if (alarmSignal == 0) {
+            if (tempTimer) {
+                OS4_TimerDestroy(&temp);
+            }
+            if (SDL_TryWaitSemaphore(sem)) {
+                return true;
+            }
+            return SDL_SetError("Failed to set alarm");
+        }
     }
 
     while (wait) {
