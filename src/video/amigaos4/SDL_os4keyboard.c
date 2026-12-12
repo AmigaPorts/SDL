@@ -45,11 +45,14 @@ OS4_MapRawKey(SDL_VideoDevice *_this, int code)
     struct InputEvent ie;
     char buffer[2] = { 0, 0 };
 
+    ie.ie_NextEvent = NULL;
     ie.ie_Class = IECLASS_RAWKEY;
     ie.ie_SubClass = 0;
     ie.ie_Code = code;
     ie.ie_Qualifier = 0;
     ie.ie_EventAddress = NULL;
+    ie.ie_TimeStamp.Seconds = 0;
+    ie.ie_TimeStamp.Microseconds = 0;
 
     const WORD res = IKeymap->MapRawKey(&ie, buffer, sizeof(buffer), NULL);
 
@@ -67,13 +70,16 @@ OS4_TranslateUnicode(SDL_VideoDevice *_this, uint16 code, uint32 qualifier, APTR
     struct InputEvent ie;
     char buffer[10];
 
+    ie.ie_NextEvent = NULL;
     ie.ie_Class = IECLASS_RAWKEY;
     ie.ie_SubClass = 0;
     ie.ie_Code = code & ~(IECODE_UP_PREFIX);
     ie.ie_Qualifier = qualifier;
-    ie.ie_EventAddress = iaddress; /* Enables dead key support */
+    ie.ie_EventAddress = iaddress; // Enables dead key support
+    ie.ie_TimeStamp.Seconds = 0;
+    ie.ie_TimeStamp.Microseconds = 0;
 
-    const WORD res = IKeymap->MapRawKey(&ie, buffer, sizeof(buffer), 0);
+    const WORD res = IKeymap->MapRawKey(&ie, buffer, sizeof(buffer), NULL);
 
     if (res == 1) {
         if (unicodeMappingTable) {
@@ -97,7 +103,7 @@ OS4_UpdateKeymap(SDL_VideoDevice *_this)
     SDL_Keymap *keymap = SDL_CreateKeymap(true);
 
     for (int i = 0; i < SDL_arraysize(amiga_scancode_table); i++) {
-        /* Make sure this scancode is a valid character scancode */
+        // Make sure this scancode is a valid character scancode
         const SDL_Scancode scancode = amiga_scancode_table[i];
         if (scancode == SDL_SCANCODE_UNKNOWN ||
             (SDL_GetKeyFromScancode(scancode, SDL_KMOD_NONE, false) & SDLK_SCANCODE_MASK)) {
@@ -201,4 +207,4 @@ void OS4_QuitKeyboard(SDL_VideoDevice *_this)
 {
 }
 
-#endif /* SDL_VIDEO_DRIVER_AMIGAOS4 */
+#endif // SDL_VIDEO_DRIVER_AMIGAOS4

@@ -58,7 +58,6 @@ struct MyIntuiMessage
     uint16 Code;
     uint16 Qualifier;
 
-    APTR IAddress;
     struct Window *IDCMPWindow;
 
     int16 RelativeMouseX;
@@ -75,6 +74,12 @@ struct MyIntuiMessage
 
     WORD LeftEdge;
     WORD TopEdge;
+
+    // Behind IAddress
+    APTR DeadKey;
+    int16 WheelX;
+    int16 WheelY;
+    uint16 GadgetID;
 };
 
 struct QualifierItem
@@ -167,7 +172,6 @@ OS4_FindWindow(SDL_VideoDevice *_this, struct Window *syswin)
         SDL_WindowData *data = sdlwin->internal;
 
         if (data->syswin == syswin) {
-
             // dprintf("Found window %p\n", syswin);
             return sdlwin;
         }
@@ -176,6 +180,21 @@ OS4_FindWindow(SDL_VideoDevice *_this, struct Window *syswin)
     dprintf("No SDL window found\n");
 
     return NULL;
+}
+
+static bool
+OS4_IsValidSdlWindow(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    for (SDL_Window *sdlwin = _this->windows; sdlwin; sdlwin = sdlwin->next) {
+        if (sdlwin == window) {
+            // dprintf("Found window %p\n", sdlwin);
+            return true;
+        }
+    }
+
+    dprintf("No SDL window found\n");
+
+    return false;
 }
 
 static void
@@ -220,6 +239,7 @@ OS4_DetectNumLock(const SDL_Scancode s)
         oldState = currentState;
         dprintf("Toggling numlock state\n");
         SDL_SendKeyboardKey(0, SDL_GLOBAL_KEYBOARD_ID, 0, SDL_SCANCODE_NUMLOCKCLEAR, true);
+        SDL_SendKeyboardKey(0, SDL_GLOBAL_KEYBOARD_ID, 0, SDL_SCANCODE_NUMLOCKCLEAR, false);
     }
 }
 
@@ -237,7 +257,7 @@ OS4_HandleKeyboard(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
             OS4_DetectNumLock(s);
             SDL_SendKeyboardKey(0, SDL_GLOBAL_KEYBOARD_ID, 0, s, true);
 
-            const uint32 unicode = OS4_TranslateUnicode(_this, imsg->Code, imsg->Qualifier, (APTR) * ((ULONG *)imsg->IAddress));
+            const uint32 unicode = OS4_TranslateUnicode(_this, imsg->Code, imsg->Qualifier, imsg->DeadKey);
 
             if (unicode) {
                 SDL_UCS4ToUTF8(unicode, text);
@@ -389,31 +409,33 @@ OS4_HandleMouseMotion(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
-    if (sdlwin) {
-        HitTestInfo *hti = &((SDL_WindowData *)sdlwin->internal)->hti;
-
-        dprintf("X:%d Y:%d, ScreenX: %d ScreenY: %d\n",
-                imsg->WindowMouseX, imsg->WindowMouseY, imsg->ScreenMouseX, imsg->ScreenMouseY);
-
-        globalMouseState.x = imsg->ScreenMouseX;
-        globalMouseState.y = imsg->ScreenMouseY;
-
-        if (SDL_GetRelativeMouseMode()) {
-            SDL_SendMouseMotion(0, sdlwin, 0 /*mouse->mouseID*/, 1,
-                                imsg->RelativeMouseX,
-                                imsg->RelativeMouseY);
-        } else {
-            SDL_SendMouseMotion(0, sdlwin, 0 /*mouse->mouseID*/, 0,
-                                imsg->WindowMouseX,
-                                imsg->WindowMouseY);
-        }
-
-        if (hti->htr != SDL_HITTEST_NORMAL) {
-            OS4_HandleHitTestMotion(_this, sdlwin, imsg);
-        }
-
-        OS4_UpdateMousePointer(_this, sdlwin, imsg);
+    if (!sdlwin) {
+        return;
     }
+
+    HitTestInfo *hti = &((SDL_WindowData *)sdlwin->internal)->hti;
+
+    dprintf("X:%d Y:%d, ScreenX: %d ScreenY: %d\n",
+            imsg->WindowMouseX, imsg->WindowMouseY, imsg->ScreenMouseX, imsg->ScreenMouseY);
+
+    globalMouseState.x = imsg->ScreenMouseX;
+    globalMouseState.y = imsg->ScreenMouseY;
+
+    if (SDL_GetRelativeMouseMode()) {
+        SDL_SendMouseMotion(0, sdlwin, 0 /*mouse->mouseID*/, 1,
+                            imsg->RelativeMouseX,
+                            imsg->RelativeMouseY);
+    } else {
+        SDL_SendMouseMotion(0, sdlwin, 0 /*mouse->mouseID*/, 0,
+                            imsg->WindowMouseX,
+                            imsg->WindowMouseY);
+    }
+
+    if (hti->htr != SDL_HITTEST_NORMAL) {
+        OS4_HandleHitTestMotion(_this, sdlwin, imsg);
+    }
+
+    OS4_UpdateMousePointer(_this, sdlwin, imsg);
 }
 
 static bool
@@ -479,32 +501,34 @@ OS4_HandleMouseButtons(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
-    if (sdlwin) {
-        const uint8 button = OS4_GetButton(imsg->Code);
-        const bool state = OS4_GetButtonState(imsg->Code);
-
-        globalMouseState.buttonPressed[button] = state;
-
-        dprintf("X:%d Y:%d button:%d state:%d\n",
-                imsg->WindowMouseX, imsg->WindowMouseY, button, state);
-
-        if (button == SDL_BUTTON_LEFT) {
-            if (state == true) {
-                if (OS4_HandleHitTest(_this, sdlwin, imsg)) {
-                    return;
-                }
-            } else {
-                HitTestInfo *hti = &((SDL_WindowData *)sdlwin->internal)->hti;
-
-                hti->htr = SDL_HITTEST_NORMAL;
-                // TODO: OpenGL resize?
-                SDL_SendWindowEvent(sdlwin, SDL_EVENT_WINDOW_RESIZED,
-                                    imsg->InnerWidth, imsg->InnerHeight);
-            }
-        }
-
-        SDL_SendMouseButton(0, sdlwin, 0, button, state);
+    if (!sdlwin) {
+        return;
     }
+
+    const uint8 button = OS4_GetButton(imsg->Code);
+    const bool state = OS4_GetButtonState(imsg->Code);
+
+    globalMouseState.buttonPressed[button] = state;
+
+    dprintf("X:%d Y:%d button:%d state:%d\n",
+            imsg->WindowMouseX, imsg->WindowMouseY, button, state);
+
+    if (button == SDL_BUTTON_LEFT) {
+        if (state == true) {
+            if (OS4_HandleHitTest(_this, sdlwin, imsg)) {
+                return;
+            }
+        } else {
+            HitTestInfo *hti = &((SDL_WindowData *)sdlwin->internal)->hti;
+
+            hti->htr = SDL_HITTEST_NORMAL;
+            // TODO: OpenGL resize?
+            SDL_SendWindowEvent(sdlwin, SDL_EVENT_WINDOW_RESIZED,
+                                imsg->InnerWidth, imsg->InnerHeight);
+        }
+    }
+
+    SDL_SendMouseButton(0, sdlwin, 0, button, state);
 }
 
 static void
@@ -512,20 +536,20 @@ OS4_HandleMouseWheel(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
-    if (sdlwin) {
-        struct IntuiWheelData *data = (struct IntuiWheelData *)imsg->IAddress;
+    if (!sdlwin) {
+        return;
+    }
 
-        if (data->WheelY < 0) {
-            SDL_SendMouseWheel(0, sdlwin, 0, 0, 1, SDL_MOUSEWHEEL_NORMAL);
-        } else if (data->WheelY > 0) {
-            SDL_SendMouseWheel(0, sdlwin, 0, 0, -1, SDL_MOUSEWHEEL_NORMAL);
-        }
+    if (imsg->WheelY < 0) {
+        SDL_SendMouseWheel(0, sdlwin, 0, 0, 1, SDL_MOUSEWHEEL_NORMAL);
+    } else if (imsg->WheelY > 0) {
+        SDL_SendMouseWheel(0, sdlwin, 0, 0, -1, SDL_MOUSEWHEEL_NORMAL);
+    }
 
-        if (data->WheelX < 0) {
-            SDL_SendMouseWheel(0, sdlwin, 0, 1, 0, SDL_MOUSEWHEEL_NORMAL);
-        } else if (data->WheelX > 0) {
-            SDL_SendMouseWheel(0, sdlwin, 0, -1, 0, SDL_MOUSEWHEEL_NORMAL);
-        }
+    if (imsg->WheelX < 0) {
+        SDL_SendMouseWheel(0, sdlwin, 0, 1, 0, SDL_MOUSEWHEEL_NORMAL);
+    } else if (imsg->WheelX > 0) {
+        SDL_SendMouseWheel(0, sdlwin, 0, -1, 0, SDL_MOUSEWHEEL_NORMAL);
     }
 }
 
@@ -534,27 +558,29 @@ OS4_HandleResize(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
-    if (sdlwin) {
-        HitTestInfo *hti = &((SDL_WindowData *)sdlwin->internal)->hti;
+    if (!sdlwin) {
+        return;
+    }
 
-        if (OS4_IsHitTestResize(hti)) {
-            // Intuition notifies about resize during hit test action,
-            // but it will confuse hit test logic.
-            // That is why we ignore these for now.
-            dprintf("Resize notification ignored because resize is still in progress\n");
-        } else {
-            dprintf("Window resized to %d*%d\n", imsg->InnerWidth, imsg->InnerHeight);
+    HitTestInfo *hti = &((SDL_WindowData *)sdlwin->internal)->hti;
 
-            if (imsg->InnerWidth != sdlwin->w || imsg->InnerHeight != sdlwin->h) {
-                SDL_WindowData *data = (SDL_WindowData *)sdlwin->internal;
+    if (OS4_IsHitTestResize(hti)) {
+        // Intuition notifies about resize during hit test action,
+        // but it will confuse hit test logic.
+        // That is why we ignore these for now.
+        dprintf("Resize notification ignored because resize is still in progress\n");
+    } else {
+        dprintf("Window resized to %d*%d\n", imsg->InnerWidth, imsg->InnerHeight);
 
-                SDL_SendWindowEvent(sdlwin, SDL_EVENT_WINDOW_RESIZED,
-                                    imsg->InnerWidth,
-                                    imsg->InnerHeight);
+        if (imsg->InnerWidth != sdlwin->w || imsg->InnerHeight != sdlwin->h) {
+            SDL_WindowData *data = (SDL_WindowData *)sdlwin->internal;
 
-                if (data->glContext && OS4_ResizeGlContext /*sdlwin->flags & SDL_WINDOW_OPENGL*/) {
-                    OS4_ResizeGlContext(_this, sdlwin);
-                }
+            SDL_SendWindowEvent(sdlwin, SDL_EVENT_WINDOW_RESIZED,
+                                imsg->InnerWidth,
+                                imsg->InnerHeight);
+
+            if (data->glContext && OS4_ResizeGlContext /*sdlwin->flags & SDL_WINDOW_OPENGL*/) {
+                OS4_ResizeGlContext(_this, sdlwin);
             }
         }
     }
@@ -565,13 +591,15 @@ OS4_HandleMove(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
-    if (sdlwin) {
-        SDL_SendWindowEvent(sdlwin, SDL_EVENT_WINDOW_MOVED,
-                            imsg->LeftEdge,
-                            imsg->TopEdge);
-
-        dprintf("Window %p changed\n", sdlwin);
+    if (!sdlwin) {
+        return;
     }
+
+    SDL_SendWindowEvent(sdlwin, SDL_EVENT_WINDOW_MOVED,
+                        imsg->LeftEdge,
+                        imsg->TopEdge);
+
+    dprintf("Window %p changed\n", sdlwin);
 }
 
 static void
@@ -579,26 +607,28 @@ OS4_HandleActivation(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg, bool a
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
-    if (sdlwin) {
-        if (activated) {
-            SDL_SendWindowEvent(sdlwin, SDL_EVENT_WINDOW_SHOWN, 0, 0);
-            OS4_SyncKeyModifiers(_this);
+    if (!sdlwin) {
+        return;
+    }
 
-            if (SDL_GetKeyboardFocus() != sdlwin) {
-                SDL_SetKeyboardFocus(sdlwin);
-            }
+    if (activated) {
+        SDL_SendWindowEvent(sdlwin, SDL_EVENT_WINDOW_SHOWN, 0, 0);
+        OS4_SyncKeyModifiers(_this);
 
-            SDL_SetMouseFocus(sdlwin);
-        } else {
-            if (SDL_GetKeyboardFocus() == sdlwin) {
-                SDL_SetKeyboardFocus(NULL);
-            }
+        if (SDL_GetKeyboardFocus() != sdlwin) {
+            SDL_SetKeyboardFocus(sdlwin);
         }
 
-        OS4_UpdateMousePointer(_this, sdlwin, imsg);
-
-        dprintf("Window %p activation %d\n", sdlwin, activated);
+        SDL_SetMouseFocus(sdlwin);
+    } else {
+        if (SDL_GetKeyboardFocus() == sdlwin) {
+            SDL_SetKeyboardFocus(NULL);
+        }
     }
+
+    OS4_UpdateMousePointer(_this, sdlwin, imsg);
+
+    dprintf("Window %p activation %d\n", sdlwin, activated);
 }
 
 static void
@@ -606,9 +636,11 @@ OS4_HandleClose(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
-    if (sdlwin) {
-        SDL_SendWindowEvent(sdlwin, SDL_EVENT_WINDOW_CLOSE_REQUESTED, 0, 0);
+    if (!sdlwin) {
+        return;
     }
+
+    SDL_SendWindowEvent(sdlwin, SDL_EVENT_WINDOW_CLOSE_REQUESTED, 0, 0);
 }
 
 static void
@@ -616,19 +648,21 @@ OS4_HandleTicks(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
-    if (sdlwin) {
-        if (((sdlwin->flags & SDL_WINDOW_MOUSE_GRABBED) || SDL_GetRelativeMouseMode()) &&
-            !(sdlwin->flags & SDL_WINDOW_FULLSCREEN) && (SDL_GetKeyboardFocus() == sdlwin)) {
-            SDL_WindowData *data = sdlwin->internal;
+    if (!sdlwin) {
+        return;
+    }
 
-            dprintf("Window %p ticks %d\n", imsg->IDCMPWindow, data->pointerGrabTicks);
+    if (((sdlwin->flags & SDL_WINDOW_MOUSE_GRABBED) || SDL_GetRelativeMouseMode()) &&
+        !(sdlwin->flags & SDL_WINDOW_FULLSCREEN) && (SDL_GetKeyboardFocus() == sdlwin)) {
+        SDL_WindowData *data = sdlwin->internal;
 
-            // Re-grab the window after our ticks have passed
-            if (++data->pointerGrabTicks >= POINTER_GRAB_TIMEOUT) {
-                data->pointerGrabTicks = 0;
+        dprintf("Window %p ticks %d\n", imsg->IDCMPWindow, data->pointerGrabTicks);
 
-                OS4_SetWindowGrabPrivate(_this, imsg->IDCMPWindow, TRUE);
-            }
+        // Re-grab the window after our ticks have passed
+        if (++data->pointerGrabTicks >= POINTER_GRAB_TIMEOUT) {
+            data->pointerGrabTicks = 0;
+
+            OS4_SetWindowGrabPrivate(_this, imsg->IDCMPWindow, TRUE);
         }
     }
 }
@@ -638,18 +672,19 @@ OS4_HandleIconify(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
-    if (sdlwin) {
-        OS4_IconifyWindow(_this, sdlwin);
+    if (!sdlwin) {
+        return;
     }
+
+    OS4_IconifyWindow(_this, sdlwin);
 }
 
 static void
 OS4_HandleGadget(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
 {
-    struct Gadget *gadget = imsg->IAddress;
-    dprintf("Gadget event %p\n", gadget);
+    dprintf("Gadget ID %d\n", imsg->GadgetID);
 
-    if (gadget->GadgetID == GID_ICONIFY) {
+    if (imsg->GadgetID == GID_ICONIFY) {
         dprintf("Iconify button pressed\n");
         OS4_HandleIconify(_this, imsg);
     }
@@ -661,12 +696,12 @@ OS4_ShowAboutWindow(struct MyIntuiMessage *imsg)
     const int version = SDL_GetVersion();
 
     static char buffer[64];
-    snprintf(buffer, sizeof(buffer),
-             "%s %d.%d.%d (" __AMIGADATE__ ")",
-             OS4_GetString(MSG_APP_LIBRARY_VERSION),
-             SDL_VERSIONNUM_MAJOR(version),
-             SDL_VERSIONNUM_MINOR(version),
-             SDL_VERSIONNUM_MICRO(version));
+    SDL_snprintf(buffer, sizeof(buffer),
+                 "%s %d.%d.%d (" __AMIGADATE__ ")",
+                 OS4_GetString(MSG_APP_LIBRARY_VERSION),
+                 SDL_VERSIONNUM_MAJOR(version),
+                 SDL_VERSIONNUM_MINOR(version),
+                 SDL_VERSIONNUM_MICRO(version));
 
     Object *aboutWindow = IIntuition->NewObject(NULL, "requester.class",
                                                 REQ_TitleText, OS4_GetString(MSG_APP_APPLICATION),
@@ -707,6 +742,10 @@ OS4_HandleMenuPick(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
 
     struct Window *window = imsg->IDCMPWindow;
 
+    if (!OS4_FindWindow(_this, window)) {
+        return;
+    }
+
     while (window && window->MenuStrip && ((id = IIntuition->IDoMethod((Object *)window->MenuStrip, MM_NEXTSELECT, 0, id))) != NO_MENU_ID) {
         switch (id) {
         case MID_Iconify:
@@ -741,8 +780,11 @@ OS4_HandleAppWindow(SDL_VideoDevice *_this, struct AppMessage *msg)
 {
     SDL_Window *window = (SDL_Window *)msg->am_UserData;
 
-    int i;
-    for (i = 0; i < msg->am_NumArgs; i++) {
+    if (!OS4_IsValidSdlWindow(_this, window)) {
+        return;
+    }
+
+    for (int i = 0; i < msg->am_NumArgs; i++) {
         const size_t maxPathLen = 255;
         char buf[maxPathLen];
 
@@ -762,7 +804,12 @@ static void
 OS4_HandleAppIcon(SDL_VideoDevice *_this, struct AppMessage *msg)
 {
     SDL_Window *window = (SDL_Window *)msg->am_UserData;
-    dprintf("Window ptr = %p\n", window);
+
+    if (!OS4_IsValidSdlWindow(_this, window)) {
+        return;
+    }
+
+    dprintf("SDL_Window %p\n", window);
 
     OS4_UniconifyWindow(_this, window);
 }
@@ -770,13 +817,26 @@ OS4_HandleAppIcon(SDL_VideoDevice *_this, struct AppMessage *msg)
 static void
 OS4_CopyIdcmpMessage(struct IntuiMessage *src, struct MyIntuiMessage *dst)
 {
+    SDL_zerop(dst);
+
     // Copy relevant fields. This makes it safer if the window goes away during
     // this loop (re-open due to keystroke)
     dst->Class = src->Class;
     dst->Code = src->Code;
     dst->Qualifier = src->Qualifier;
 
-    dst->IAddress = src->IAddress;
+    if (src->IAddress) {
+        if (src->Class == IDCMP_RAWKEY) {
+            dst->DeadKey = (APTR) *((ULONG *)src->IAddress);
+        } else if (src->Class == IDCMP_EXTENDEDMOUSE) {
+            struct IntuiWheelData *data = (struct IntuiWheelData *)src->IAddress;
+            dst->WheelX = data->WheelX;
+            dst->WheelY = data->WheelY;
+        } else if (src->Class == IDCMP_GADGETUP) {
+            struct Gadget *gadget = src->IAddress;
+            dst->GadgetID = gadget->GadgetID;
+        }
+    }
 
     dst->RelativeMouseX = src->MouseX;
     dst->RelativeMouseY = src->MouseY;
