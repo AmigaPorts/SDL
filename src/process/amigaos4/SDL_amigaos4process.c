@@ -29,10 +29,16 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 
+typedef struct OS4_ExitInfo
+{
+    SDL_AtomicInt refs;
+    int32 exitCode;
+} OS4_ExitInfo;
+
 struct SDL_ProcessData
 {
     uint32 pid;
-    int32 exitCode;
+    OS4_ExitInfo *exit;
 };
 
 static void OS4_CleanupStream(void *userdata, void *value)
@@ -91,6 +97,43 @@ static bool OS4_GetStreamBPTR(SDL_PropertiesID props, const char *property, BPTR
     return true;
 }
 
+static size_t OS4_AppendTextSafely(char *buffer, size_t pos, size_t size, const char *text)
+{
+    for ( ; *text; text++) {
+        const size_t needed = (*text == '"' || *text == '*' || *text == '\n' || *text == '\\') ? 2 : 1;
+
+        if (pos + needed >= size) {
+            return pos;
+        }
+
+        if (*text == '"' || *text == '*' || *text == '\n') {
+            buffer[pos++] = '*';
+        }
+
+        if (*text == '\n') {
+            buffer[pos++] = 'N';
+        } else if (*text == '\\') {
+            // Escape backslash for process_testArguments to pass.
+            // C library startup code unescapes these.
+            buffer[pos++] = '\\';
+            buffer[pos++] = '\\';
+        } else {
+            buffer[pos++] = *text;
+        }
+    }
+
+    return pos;
+}
+
+static size_t OS4_AppendCharSafely(char *buffer, size_t pos, size_t size, char c)
+{
+    if (pos + 1 < size) {
+        buffer[pos++] = c;
+    }
+
+    return pos;
+}
+
 static char *OS4_MakeCommandLine(char *const *args)
 {
     uint32 index = 0;
@@ -98,7 +141,7 @@ static char *OS4_MakeCommandLine(char *const *args)
     size_t len = 0;
 
     while (args[index]) {
-        len += SDL_strlen(args[index]) + 1;
+        len += 2 * SDL_strlen(args[index]) + 3;
         index++;
     }
 
@@ -111,13 +154,16 @@ static char *OS4_MakeCommandLine(char *const *args)
         return NULL;
     }
 
-    // NOTE: process_testArguments has an array of arguments that may contain whitespace,
-    // so that test fails because arguments are not passed as an array here.
+    size_t pos = 0;
+
     for (index = 0; args[index]; index++) {
-        SDL_strlcat(command, args[index], len);
+        // Quote every argument
+        pos = OS4_AppendCharSafely(command, pos, len, '"');
+        pos = OS4_AppendTextSafely(command, pos, len, args[index]);
+        pos = OS4_AppendCharSafely(command, pos, len, '"');
 
         if (args[index + 1]) {
-            SDL_strlcat(command, " ", len);
+            pos = OS4_AppendCharSafely(command, pos, len, ' ');
         }
     }
 
@@ -166,6 +212,11 @@ static char **OS4_MakeEnvVariables(char **envp)
 
 static void OS4_FreeEnvVariables(char **variables)
 {
+    if (!variables) {
+        dprintf("variables nullptr\n");
+        return;
+    }
+
     int index = 0;
     while (variables[index]) {
         SDL_free(variables[index]);
@@ -174,17 +225,38 @@ static void OS4_FreeEnvVariables(char **variables)
     SDL_free(variables);
 }
 
-static void OS4_FinalCode(int32 returnCode, int32 finalData, struct ExecBase *sysbase)
+static OS4_ExitInfo *OS4_AllocExitInfo()
 {
-    SDL_ProcessData *data = (SDL_ProcessData *)finalData;
-    if (!data) {
-        dprintf("NULL pointer");
+    return IExec->AllocVecTags(sizeof(OS4_ExitInfo),
+                               AVT_ClearWithValue, 0,
+                               TAG_DONE);
+}
+
+static void OS4_FreeExitInfo(OS4_ExitInfo *info)
+{
+    if (!info) {
         return;
     }
 
-    dprintf("Process %lu return code %ld, final data %p\n", data->pid, returnCode, (void *)finalData);
+    if (SDL_AtomicDecRef(&info->refs)) {
+        dprintf("Freeing exit info\n");
+        // When refs drop to zero, we are safe to free the block
+        IExec->FreeVec(info);
+    }
+}
 
-    data->exitCode = returnCode;
+static void OS4_FinalCode(int32 returnCode, int32 finalData, struct ExecBase *sysbase)
+{
+    dprintf("Process return code %ld, final data %p\n", returnCode, (void *)finalData);
+
+    OS4_ExitInfo *info = (OS4_ExitInfo *)finalData;
+    if (!info) {
+        return;
+    }
+
+    info->exitCode = returnCode;
+
+    OS4_FreeExitInfo(info);
 }
 
 #define READ_END  0
@@ -197,8 +269,7 @@ static BPTR OS4_OpenNil()
     if (file) {
         dprintf("Opened NIL: (%p)\n", (void *)file);
     } else {
-        dprintf("Failed to open NIL: (error %ld)\n", IDOS->IoErr());
-        SDL_SetError("Failed to open NIL:");
+        SDL_SetError("Failed to open NIL: (error %ld)", IDOS->IoErr());
     }
 
     return file;
@@ -211,12 +282,14 @@ static bool OS4_Close(BPTR *bptr, const char *name)
         return false;
     }
 
-    if (!IDOS->FClose(*bptr)) {
-        dprintf("Failed to close %s (%p)\n", name, (void *)*bptr);
+    BPTR file = *bptr;
+    *bptr = ZERO;
+
+    if (file && !IDOS->FClose(file)) {
+        dprintf("Failed to close %s (%p)\n", name, (void *)file);
         return false;
     }
 
-    *bptr = ZERO;
     return true;
 }
 
@@ -225,8 +298,7 @@ static bool OS4_CreatePipe(BPTR *pipe, const char *reason)
     pipe[WRITE_END] = IDOS->FOpen("PIPE:/100000/UNIQUE", MODE_NEWFILE, 0);
 
     if (!pipe[WRITE_END]) {
-        dprintf("Failed to open %s pipe for writing (error %ld)\n", reason, IDOS->IoErr());
-        return SDL_SetError("Failed to open %s pipe\n", reason);
+        return SDL_SetError("Failed to open %s pipe for writing (error %ld)", reason, IDOS->IoErr());
     }
 
     struct ExamineData *data = IDOS->ExamineObjectTags(EX_FileHandleInput, pipe[WRITE_END], TAG_DONE);
@@ -244,14 +316,14 @@ static bool OS4_CreatePipe(BPTR *pipe, const char *reason)
         pipe[READ_END] = IDOS->FOpen(name, MODE_OLDFILE, 0);
 
         if (!pipe[READ_END]) {
-            dprintf("Failed to open %s pipe for reading (error %ld)\n", reason, IDOS->IoErr());
+            const int32 error = IDOS->IoErr();
             OS4_Close(&pipe[WRITE_END], "pipe write end");
-            return SDL_SetError("Failed to open %s pipe\n", reason);
+            return SDL_SetError("Failed to open %s pipe for reading (error %ld)", reason, error);
         }
     } else {
-        dprintf("ExamineObjectTags() failed (error %ld)\n", IDOS->IoErr());
+        const int32 error = IDOS->IoErr();
         OS4_Close(&pipe[WRITE_END], "pipe write end");
-        return SDL_SetError("Failed to open %s pipe\n", reason);
+        return SDL_SetError("ExamineObjectTags() failed (error %ld)", error);
     }
 
     dprintf("%s pipe opened (read %p, write %p)\n", reason, (void *)pipe[READ_END], (void *)pipe[WRITE_END]);
@@ -279,21 +351,35 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
         return false;
     }
 
-    SDL_ProcessData *data = SDL_calloc(1, sizeof(*data));
-    if (!data) {
-        dprintf("Failed to allocate process data\n");
+    OS4_ExitInfo *info = OS4_AllocExitInfo();
+    if (!info) {
+        dprintf("Failed to allocate exit info\n");
         SDL_free(envp);
         return SDL_OutOfMemory();
     }
+
+    SDL_SetAtomicInt(&info->refs, 2); // Both parent and child refer to same data
+
+    SDL_ProcessData *data = SDL_calloc(1, sizeof(*data));
+    if (!data) {
+        dprintf("Failed to allocate process data\n");
+        IExec->FreeVec(info);
+        SDL_free(envp);
+        return SDL_OutOfMemory();
+    }
+
+    data->exit = info;
 
     BPTR lock = IDOS->Lock(args[0], SHARED_LOCK);
 
     if (lock) {
         IDOS->UnLock(lock);
     } else {
-        dprintf("Failed to lock '%s' (%ld)\n", args[0], IDOS->IoErr());
+        const int32 error = IDOS->IoErr();
+        IExec->FreeVec(info);
         SDL_free(envp);
-        return SDL_SetError("Failed to lock '%s'", args[0]);
+        SDL_free(data);
+        return SDL_SetError("Failed to lock '%s' (%ld)", args[0], error);
     }
 
     // Background processes don't have access to the terminal
@@ -314,6 +400,8 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
 
     if (!command) {
         OS4_FreeEnvVariables(variables);
+        IExec->FreeVec(info);
+        SDL_free(data);
         return SDL_OutOfMemory();
     }
 
@@ -332,6 +420,10 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
         BPTR file = ZERO;
         if (OS4_GetStreamBPTR(props, SDL_PROP_PROCESS_CREATE_STDIN_POINTER, &file)) {
             inputHandle = IDOS->DupFileHandle(file);
+            if (inputHandle) {
+                const bool blocking = true;
+                OS4_SetBlockingMode(inputHandle, blocking, "input handle");
+            }
             dprintf("Redirected input handle %p\n", (void *)inputHandle);
         } else {
             dprintf("Failed to get redirected STDIN BPTR\n");
@@ -340,7 +432,8 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
         break;
     case SDL_PROCESS_STDIO_APP:
         if (OS4_CreatePipe(stdin_pipe, "stdin")) {
-            inputHandle = IDOS->DupFileHandle(stdin_pipe[READ_END]);
+            inputHandle = stdin_pipe[READ_END];
+            stdin_pipe[READ_END] = ZERO;
             dprintf("input handle %p is stdin_pipe's read end\n", (void *)inputHandle);
         } else {
             goto fail;
@@ -366,6 +459,10 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
         BPTR file = ZERO;
         if (OS4_GetStreamBPTR(props, SDL_PROP_PROCESS_CREATE_STDOUT_POINTER, &file)) {
             outputHandle = IDOS->DupFileHandle(file);
+            if (outputHandle) {
+                const bool blocking = true;
+                OS4_SetBlockingMode(outputHandle, blocking, "output handle");
+            }
             dprintf("Redirected output handle %p\n", (void *)outputHandle);
         } else {
             dprintf("Failed to get redirected STDOUT BPTR\n");
@@ -374,7 +471,8 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
         break;
     case SDL_PROCESS_STDIO_APP:
         if (OS4_CreatePipe(stdout_pipe, "stdout")) {
-            outputHandle = IDOS->DupFileHandle(stdout_pipe[WRITE_END]);
+            outputHandle = stdout_pipe[WRITE_END];
+            stdout_pipe[WRITE_END] = ZERO;
             dprintf("output handle %p is stdout_pipe's write end\n", (void *)outputHandle);
         } else {
             goto fail;
@@ -396,9 +494,9 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
     }
 
     if (redirect_stderr) {
-        errorHandle = IDOS->DupFileHandle(IDOS->Output());
+        errorHandle = IDOS->DupFileHandle(outputHandle);
         if (errorHandle == ZERO) {
-            dprintf("Failed to duplicate error handle (error %ld)\n", IDOS->IoErr());
+            dprintf("Failed to duplicate output handle (error %ld)\n", IDOS->IoErr());
         }
     } else {
         switch (stderr_option) {
@@ -406,6 +504,10 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
             BPTR file = ZERO;
             if (OS4_GetStreamBPTR(props, SDL_PROP_PROCESS_CREATE_STDERR_POINTER, &file)) {
                 errorHandle = IDOS->DupFileHandle(file);
+                if (errorHandle) {
+                    const bool blocking = true;
+                    OS4_SetBlockingMode(errorHandle, blocking, "error handle");
+                }
                 dprintf("Redirected error handle %p\n", (void *)errorHandle);
             } else {
                 dprintf("Failed to get redirected STDERR BPTR\n");
@@ -414,7 +516,8 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
             break;
         case SDL_PROCESS_STDIO_APP:
             if (OS4_CreatePipe(stderr_pipe, "stderr")) {
-                errorHandle = IDOS->DupFileHandle(stderr_pipe[WRITE_END]);
+                errorHandle = stderr_pipe[WRITE_END];
+                stderr_pipe[WRITE_END] = ZERO;
                 dprintf("error handle is stderr_pipe's write end\n");
             } else {
                 goto fail;
@@ -458,21 +561,21 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
                                          NP_Child, TRUE,
                                          NP_CloseInput, inputHandle != ZERO,
                                          NP_CloseOutput, outputHandle != ZERO,
-                                         NP_CloseError, errorHandle != ZERO,
-                                         NP_FinalData, data,
+                                         SYS_CloseError, errorHandle != ZERO,
+                                         NP_FinalData, info,
                                          NP_FinalCode, OS4_FinalCode,
                                          NP_LocalVars, variables,
                                          TAG_DONE);
 
     const int32 ioErr = IDOS->IoErr();
 
+    if (error == -1) {
+        SDL_SetError("Failed to start process '%s'. SystemTags() returned %ld (error %ld)", args[0], error, ioErr);
+        goto fail;
+    }
+
     SDL_free(command);
     OS4_FreeEnvVariables(variables);
-
-    if (error == -1) {
-        dprintf("Failed to start process '%s'. SystemTags() returned %ld (error %ld)\n", args[0], error, ioErr);
-        return SDL_SetError("Failed to start process '%s'", args[0]);
-    }
 
     data->pid = ioErr; // DOS 51.77
     dprintf("'%s' started with pid %lu\n", args[0], data->pid);
@@ -506,6 +609,8 @@ bool SDL_SYS_CreateProcessWithProperties(SDL_Process *process, SDL_PropertiesID 
     return true;
 
 fail:
+    (void)SDL_AtomicDecRef(&info->refs);
+
     SDL_free(command);
     OS4_FreeEnvVariables(variables);
 
@@ -572,12 +677,11 @@ bool SDL_SYS_WaitProcess(SDL_Process *process, bool block, int *exitcode)
     if (block) {
         const int32 found = IDOS->WaitForChildExit(pid);
         if (found) {
-            dprintf("Found, exitCode %ld\n", process->internal->exitCode);
+            dprintf("Found, exitCode %ld\n", process->internal->exit->exitCode);
         } else {
             dprintf("Failed, error %ld\n", IDOS->IoErr());
             // return SDL_SetError("Failed to wait process");
         }
-        *exitcode = process->internal->exitCode;
     } else {
         const int32 found = IDOS->CheckForChildExit(pid);
         if (found) {
@@ -587,13 +691,12 @@ bool SDL_SYS_WaitProcess(SDL_Process *process, bool block, int *exitcode)
             dprintf("Process %lu not found, error %ld\n", pid, IDOS->IoErr());
         }
     }
+    *exitcode = process->internal->exit->exitCode;
     return true;
 }
 
 void SDL_SYS_DestroyProcess(SDL_Process *process)
 {
-    dprintf("\n");
-
     SDL_IOStream *io = (SDL_IOStream *)SDL_GetPointerProperty(process->props, SDL_PROP_PROCESS_STDIN_POINTER, NULL);
     if (io) {
         dprintf("Closing STDIN\n");
@@ -611,6 +714,15 @@ void SDL_SYS_DestroyProcess(SDL_Process *process)
         dprintf("Closing STDERR\n");
         SDL_CloseIO(io);
     }
+
+    if (!process->internal) {
+        dprintf("SDL_ProcessData missing\n");
+        return;
+    }
+
+    dprintf("Pid %lu\n", process->internal->pid);
+
+    OS4_FreeExitInfo(process->internal->exit);
 
     SDL_free(process->internal);
 }
