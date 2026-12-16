@@ -509,6 +509,7 @@ typedef struct IOStreamAmigaOS4Data
     bool read;
     bool autoclose;
     bool buffered;
+    bool pipe;
 } IOStreamAmigaOS4Data;
 
 static bool amigaos4_buffered(void)
@@ -516,10 +517,10 @@ static bool amigaos4_buffered(void)
     return SDL_GetBooleanProperty(SDL_GetGlobalProperties(), SDL_PROP_IOSTREAM_AMIGAOS4_USE_BUFFERED, false);
 }
 
-static BPTR SDLCALL amigaos4_file_open(const char *filename, const char *mode)
+static BPTR SDLCALL amigaos4_file_open(const char *filename, const char *mode, bool buffered)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
+        SDL_SetError("IDOS nullptr");
         return ZERO;
     }
 
@@ -548,12 +549,10 @@ static BPTR SDLCALL amigaos4_file_open(const char *filename, const char *mode)
         BPTR lock = IDOS->Lock(filename, SHARED_LOCK);
         if (lock) {
             IDOS->UnLock(lock);
-            dprintf("Cannot create file '%s' because it already exists\n", filename);
+            SDL_SetError("Cannot create file '%s' because it already exists", filename);
             return ZERO;
         }
     }
-
-    const bool buffered = amigaos4_buffered();
 
     dprintf("filename '%s' mode '%s' accessMode %ld, buffered %d\n", filename, mode, accessMode, buffered);
 
@@ -567,10 +566,10 @@ static BPTR SDLCALL amigaos4_file_open(const char *filename, const char *mode)
         // Use shared to mode to allow a child process to write the file
         const int32 success = IDOS->ChangeMode(CHANGE_FH, bptr, CHANGE_MODE_SHARED);
         if (!success) {
-            dprintf("Failed to change %p to shared mode\n", (void *)bptr);
+            dprintf("Failed to change '%s' to shared mode (error %ld)\n", filename, IDOS->IoErr());
         }
     } else {
-        SDL_SetError("Failed to open file (error %ld)", IDOS->IoErr());
+        SDL_SetError("Failed to open file '%s' (error %ld)", filename, IDOS->IoErr());
     }
 
     return bptr;
@@ -579,11 +578,16 @@ static BPTR SDLCALL amigaos4_file_open(const char *filename, const char *mode)
 static Sint64 SDLCALL amigaos4_file_size(void *userdata)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
+        SDL_SetError("IDOS nullptr");
         return -1;
     }
 
     IOStreamAmigaOS4Data *iodata = (IOStreamAmigaOS4Data *) userdata;
+
+    if (iodata->pipe) {
+        SDL_SetError("Pipe has unknown size");
+        return -1;
+    }
 
     const int64 filesize = IDOS->GetFileSize(iodata->bptr);
 
@@ -599,7 +603,7 @@ static Sint64 SDLCALL amigaos4_file_size(void *userdata)
 static Sint64 SDLCALL amigaos4_file_seek(void *userdata, Sint64 offset, SDL_IOWhence whence)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
+        SDL_SetError("IDOS nullptr");
         return -1;
     }
 
@@ -627,16 +631,14 @@ static Sint64 SDLCALL amigaos4_file_seek(void *userdata, Sint64 offset, SDL_IOWh
     const int32 success = IDOS->ChangeFilePosition(iodata->bptr, offset, mode);
 
     if (!success) {
-        dprintf("ChangeFilePosition() failed (error %ld)\n", IDOS->IoErr());
-        SDL_SetError("Error seeking in datastream");
+        SDL_SetError("ChangeFilePosition() failed (error %ld)", IDOS->IoErr());
         return -1;
     }
 
     const int64 position = IDOS->GetFilePosition(iodata->bptr);
 
     if (position == -1LL) {
-        dprintf("GetFilePosition() failed (error %ld)\n", IDOS->IoErr());
-        SDL_SetError("Error seeking in datastream");
+        SDL_SetError("GetFilePosition() failed (error %ld)", IDOS->IoErr());
     }
 
     return position;
@@ -645,7 +647,7 @@ static Sint64 SDLCALL amigaos4_file_seek(void *userdata, Sint64 offset, SDL_IOWh
 static size_t SDLCALL amigaos4_file_read(void *userdata, void *ptr, size_t size, SDL_IOStatus *status)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
+        SDL_SetError("IDOS nullptr");
         return 0;
     }
 
@@ -661,10 +663,22 @@ static size_t SDLCALL amigaos4_file_read(void *userdata, void *ptr, size_t size,
     size_t readCount = 0;
 
     if (iodata->buffered) {
+        IDOS->SetIoErr(0);
         const uint32 count = IDOS->FRead(iodata->bptr, ptr, 1, size);
 
         if (count < size) {
-            *status = SDL_IO_STATUS_NOT_READY;
+            const int32 error = IDOS->IoErr();
+
+            if (error == 0) {
+                if (count == 0) {
+                    *status = SDL_IO_STATUS_EOF;
+                }
+            } else if (error == ERROR_WOULD_BLOCK) {
+                *status = SDL_IO_STATUS_NOT_READY;
+            } else {
+                *status = SDL_IO_STATUS_ERROR;
+                SDL_SetError("Error reading from datastream (error %ld)", error);
+            }
         }
 
         readCount = count;
@@ -680,11 +694,13 @@ static size_t SDLCALL amigaos4_file_read(void *userdata, void *ptr, size_t size,
                 *status = SDL_IO_STATUS_EOF;
             } else if (error == ERROR_WOULD_BLOCK) {
                 *status = SDL_IO_STATUS_NOT_READY;
-            } else if (error > 0) {
+            } else {
                 *status = SDL_IO_STATUS_ERROR;
-                SDL_SetError("Error reading from datastream");
+                SDL_SetError("Error reading from datastream (error %ld)", error);
             }
-        } else if (count >= 0) {
+        } else if (count == 0) {
+            *status = SDL_IO_STATUS_EOF;
+        } else if (count > 0) {
             readCount = count;
         }
     }
@@ -697,7 +713,7 @@ static size_t SDLCALL amigaos4_file_read(void *userdata, void *ptr, size_t size,
 static size_t SDLCALL amigaos4_file_write(void *userdata, const void *ptr, size_t size, SDL_IOStatus *status)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
+        SDL_SetError("IDOS nullptr");
         return 0;
     }
 
@@ -714,13 +730,14 @@ static size_t SDLCALL amigaos4_file_write(void *userdata, const void *ptr, size_
         const int32 success = IDOS->ChangeFilePosition(iodata->bptr, 0, OFFSET_END);
         if (!success) {
             *status = SDL_IO_STATUS_ERROR;
-            dprintf("ChangeFilePosition() failed (error %ld)\n", IDOS->IoErr());
-            SDL_SetError("Error seeking in datastream");
+            SDL_SetError("ChangeFilePosition() failed (error %ld)", IDOS->IoErr());
             return 0;
         }
     }
 
     size_t writeCount = 0;
+
+    IDOS->SetIoErr(0);
 
     if (iodata->buffered) {
         writeCount = IDOS->FWrite(iodata->bptr, ptr, 1, size);
@@ -742,7 +759,7 @@ static size_t SDLCALL amigaos4_file_write(void *userdata, const void *ptr, size_
             *status = SDL_IO_STATUS_NOT_READY;
         } else if (error > 0) {
             *status = SDL_IO_STATUS_ERROR;
-            SDL_SetError("Error writing to datastream");
+            SDL_SetError("Error writing to datastream (error %ld)", error);
         }
     }
 
@@ -754,20 +771,17 @@ static size_t SDLCALL amigaos4_file_write(void *userdata, const void *ptr, size_
 static bool SDLCALL amigaos4_file_flush(void *userdata, SDL_IOStatus *status)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
-        return false;
+        return SDL_SetError("IDOS nullptr");
     }
 
     IOStreamAmigaOS4Data *iodata = (IOStreamAmigaOS4Data *) userdata;
-
-    // TODO: status
 
     if (iodata->buffered) {
         dprintf("BPTR %p\n", (void *)iodata->bptr);
 
         if (!IDOS->FFlush(iodata->bptr)) {
-            dprintf("FFlush() failed (error %ld)\n", IDOS->IoErr());
-            return SDL_SetError("Error flushing datastream");
+            *status = SDL_IO_STATUS_ERROR;
+            return SDL_SetError("FFlush() failed (error %ld)", IDOS->IoErr());
         }
     }
 
@@ -777,8 +791,7 @@ static bool SDLCALL amigaos4_file_flush(void *userdata, SDL_IOStatus *status)
 static bool SDLCALL amigaos4_file_close(void *userdata)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
-        return false;
+        return SDL_SetError("IDOS nullptr");
     }
 
     IOStreamAmigaOS4Data *iodata = (IOStreamAmigaOS4Data *) userdata;
@@ -789,13 +802,11 @@ static bool SDLCALL amigaos4_file_close(void *userdata)
     if (iodata->autoclose) {
         if (iodata->buffered) {
             if (!IDOS->FClose(iodata->bptr)) {
-                dprintf("FClose() failed (error %ld)\n", IDOS->IoErr());
-                status = SDL_SetError("Error closing datastream");
+                status = SDL_SetError("FClose() failed (error %ld)", IDOS->IoErr());
             }
         } else {
             if (!IDOS->Close(iodata->bptr)) {
-                dprintf("Close() failed (error %ld)\n", IDOS->IoErr());
-                status = SDL_SetError("Error closing datastream");
+                status = SDL_SetError("Close() failed (error %ld)", IDOS->IoErr());
             }
         }
         iodata->bptr = ZERO;
@@ -804,16 +815,14 @@ static bool SDLCALL amigaos4_file_close(void *userdata)
     return status;
 }
 
-SDL_IOStream *SDL_IOFromBPTR(BPTR bptr, const char *mode, bool autoclose)
+SDL_IOStream *SDL_IOFromBPTR(BPTR bptr, const char *mode, bool autoclose, bool buffered, bool pipe)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
+        SDL_SetError("IDOS nullptr");
         return NULL;
     }
 
-    const bool buffered = amigaos4_buffered();
-
-    dprintf("BPTR %p, autoclose %d, buffered %d\n", (void *)bptr, autoclose, buffered);
+    dprintf("BPTR %p, autoclose %d, buffered %d, pipe %d\n", (void *)bptr, autoclose, buffered, pipe);
 
     IOStreamAmigaOS4Data *iodata = (IOStreamAmigaOS4Data *) SDL_calloc(1, sizeof (*iodata));
     if (!iodata) {
@@ -830,6 +839,7 @@ SDL_IOStream *SDL_IOFromBPTR(BPTR bptr, const char *mode, bool autoclose)
     }
 
     iodata->buffered = buffered;
+    iodata->pipe = pipe;
 
     SDL_IOStreamInterface iface;
     SDL_INIT_INTERFACE(&iface);
@@ -1557,9 +1567,12 @@ SDL_IOStream *SDL_IOFromFile(const char *file, const char *mode)
     }
 
 #elif defined (SDL_PLATFORM_AMIGAOS4)
-    BPTR bptr = amigaos4_file_open(file, mode);
+    const bool autoclose = true;
+    const bool pipe = false;
+    const bool buffered = amigaos4_buffered();
+    BPTR bptr = amigaos4_file_open(file, mode, buffered);
     if (bptr != 0) {
-        iostr = SDL_IOFromBPTR(bptr, mode, true);
+        iostr = SDL_IOFromBPTR(bptr, mode, autoclose, buffered, pipe);
     }
 
 #elif defined(HAVE_STDIO_H)

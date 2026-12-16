@@ -43,16 +43,27 @@ static void OS4_CleanupStream(void *userdata, void *value)
     SDL_ClearProperty(process->props, property);
 }
 
-static bool OS4_SetupStream(SDL_Process *process, BPTR bptr, const char *name, const char *mode, const char *property)
+static void OS4_SetBlockingMode(BPTR bptr, bool blocking, const char *name)
 {
-    dprintf("Setting %p (%s) to non-blocking mode\n", (void *)bptr, name);
-    const int32 oldBlockingMode = IDOS->SetBlockingMode(bptr, SBM_NON_BLOCKING);
+    dprintf("Setting %p (%s) to %sblocking mode\n", (void *)bptr, name, blocking ? "" : "non-");
+
+    const int32 oldBlockingMode = IDOS->SetBlockingMode(bptr, blocking ? SBM_BLOCKING : SBM_NON_BLOCKING);
 
     if (oldBlockingMode <= 0) {
         dprintf("SetBlockingMode() returned %ld (error %ld)\n", oldBlockingMode, IDOS->IoErr());
     }
+}
 
-    SDL_IOStream *io = SDL_IOFromBPTR(bptr, mode, true);
+static bool OS4_SetupStream(SDL_Process *process, BPTR bptr, const char *name, const char *mode, const char *property)
+{
+    const bool blocking = false;
+    OS4_SetBlockingMode(bptr, blocking, name);
+
+    const bool autoclose = true;
+    const bool buffered = false;
+    const bool pipe = true;
+
+    SDL_IOStream *io = SDL_IOFromBPTR(bptr, mode, autoclose, buffered, pipe);
     if (!io) {
         return SDL_SetError("Failed to get iostream for bptr %p", (void *)bptr);
     }
