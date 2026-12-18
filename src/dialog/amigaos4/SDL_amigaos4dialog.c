@@ -64,63 +64,18 @@ static void OS4_HandleMultiselection(struct FileRequester *req, OS4_DialogArgs *
 {
     SDL_DialogFileCallback callback = args->callback;
 
-    char **paths = SDL_calloc(sizeof(char *), req->fr_NumArgs + 1);
+    char **paths = SDL_calloc(req->fr_NumArgs + 1, sizeof(char *));
 
-    if (paths) {
-        size_t pathLen = strlen(req->fr_Drawer);
-        const char *separator = "/";
-
-        if (pathLen > 0) {
-            // Try to handle existing path separators
-            const char lastChar = req->fr_Drawer[pathLen - 1];
-            if (lastChar == ':' || lastChar == '/') {
-                separator = "";
-            }
-
-            pathLen++; // Include separator
-        }
-
-        for (int i = 0; i < req->fr_NumArgs; i++) {
-            const char *filename = req->fr_ArgList[i].wa_Name;
-            const size_t totalLen = pathLen + strlen(filename) + 1;
-
-            paths[i] = SDL_calloc(totalLen, 1);
-
-            if (paths[i]) {
-                if (pathLen) {
-                    snprintf(paths[i], totalLen, "%s%s%s", req->fr_Drawer, separator, filename);
-                } else {
-                    snprintf(paths[i], totalLen, "%s", filename);
-                }
-                dprintf("[%d] '%s'\n", i, paths[i]);
-            } else {
-                dprintf("Failed to allocate memory\n");
-            }
-        }
-
-        paths[req->fr_NumArgs] = NULL;
-        callback(args->userdata, (const char *const *)paths, -1);
-
-        for (int i = 0; i < req->fr_NumArgs; i++) {
-            SDL_free(paths[i]);
-        }
-
-        SDL_free(paths);
-    } else {
+    if (!paths) {
         dprintf("Failed to allocate memory\n");
         callback(args->userdata, NULL, -1);
+        return;
     }
-}
 
-static void OS4_HandleSingleFile(struct FileRequester *req, OS4_DialogArgs *args)
-{
-    SDL_DialogFileCallback callback = args->callback;
-
-    size_t pathLen = strlen(req->fr_Drawer);
+    size_t pathLen = SDL_strlen(req->fr_Drawer);
+    const char *separator = "/";
 
     if (pathLen > 0) {
-        const char *separator = "/";
-
         // Try to handle existing path separators
         const char lastChar = req->fr_Drawer[pathLen - 1];
         if (lastChar == ':' || lastChar == '/') {
@@ -128,25 +83,73 @@ static void OS4_HandleSingleFile(struct FileRequester *req, OS4_DialogArgs *args
         }
 
         pathLen++; // Include separator
+    }
 
-        const char *filename = req->fr_File;
-        const size_t totalLen = pathLen + strlen(filename) + 1;
-        char *path = SDL_calloc(totalLen, 1);
+    for (int i = 0; i < req->fr_NumArgs; i++) {
+        const char *filename = req->fr_ArgList[i].wa_Name;
+        const size_t totalLen = pathLen + SDL_strlen(filename) + 1;
 
-        if (path) {
-            snprintf(path, totalLen, "%s%s%s", req->fr_Drawer, separator, filename);
-            dprintf("'%s'\n", path);
+        paths[i] = SDL_calloc(totalLen, 1);
 
-            const char *paths[2] = { path, NULL };
-            callback(args->userdata, paths, -1);
-            SDL_free(path);
+        if (paths[i]) {
+            if (pathLen) {
+                SDL_snprintf(paths[i], totalLen, "%s%s%s", req->fr_Drawer, separator, filename);
+            } else {
+                SDL_snprintf(paths[i], totalLen, "%s", filename);
+            }
+            dprintf("[%d] '%s'\n", i, paths[i]);
         } else {
             dprintf("Failed to allocate memory\n");
-            callback(args->userdata, NULL, -1);
+            break;
         }
-    } else {
+    }
+
+    paths[req->fr_NumArgs] = NULL;
+    callback(args->userdata, (const char *const *)paths, -1);
+
+    for (int i = 0; i < req->fr_NumArgs; i++) {
+        SDL_free(paths[i]);
+    }
+
+    SDL_free(paths);
+}
+
+static void OS4_HandleSingleFile(struct FileRequester *req, OS4_DialogArgs *args)
+{
+    SDL_DialogFileCallback callback = args->callback;
+
+    size_t pathLen = SDL_strlen(req->fr_Drawer);
+
+    if (pathLen == 0) {
         const char *paths[2] = { req->fr_File, NULL };
         callback(args->userdata, paths, -1);
+        return;
+    }
+
+    const char *separator = "/";
+
+    // Try to handle existing path separators
+    const char lastChar = req->fr_Drawer[pathLen - 1];
+    if (lastChar == ':' || lastChar == '/') {
+        separator = "";
+    }
+
+    pathLen++; // Include separator
+
+    const char *filename = req->fr_File;
+    const size_t totalLen = pathLen + SDL_strlen(filename) + 1;
+    char *path = SDL_calloc(totalLen, 1);
+
+    if (path) {
+        SDL_snprintf(path, totalLen, "%s%s%s", req->fr_Drawer, separator, filename);
+        dprintf("'%s'\n", path);
+
+        const char *paths[2] = { path, NULL };
+        callback(args->userdata, paths, -1);
+        SDL_free(path);
+    } else {
+        dprintf("Failed to allocate memory\n");
+        callback(args->userdata, NULL, -1);
     }
 }
 
@@ -175,34 +178,36 @@ static void OS4_ShowDialog(OS4_DialogArgs *args)
                                                           ASLFR_PrivateIDCMP, TRUE,
                                                           TAG_DONE);
 
-    if (req) {
-        const BOOL result = IAsl->AslRequestTags(req, TAG_DONE);
-
-        dprintf("Result %d\n", result);
-
-        if (result) {
-            dprintf("Drawer '%s', file '%s', args %ld\n", req->fr_Drawer, req->fr_File, req->fr_NumArgs);
-
-            if (req->fr_NumArgs > 0) {
-                OS4_HandleMultiselection(req, args);
-            } else {
-                if (args->dir_only) {
-                    const char *paths[2] = { req->fr_Drawer, NULL };
-                    callback(args->userdata, paths, -1);
-                } else {
-                    OS4_HandleSingleFile(req, args);
-                }
-            }
-        } else {
-            // User cancelled operation
-            const char *files[1] = { NULL };
-            callback(args->userdata, files, -1);
-        }
-
-        IAsl->FreeAslRequest(req);
-    } else {
+    if (!req) {
+        SDL_SetError("Failed to create ASL requester");
         callback(args->userdata, NULL, -1);
+        return;
     }
+
+    const BOOL result = IAsl->AslRequestTags(req, TAG_DONE);
+
+    dprintf("Result %d\n", result);
+
+    if (result) {
+        dprintf("Drawer '%s', file '%s', args %ld\n", req->fr_Drawer, req->fr_File, req->fr_NumArgs);
+
+        if (req->fr_NumArgs > 0) {
+            OS4_HandleMultiselection(req, args);
+        } else {
+            if (args->dir_only) {
+                const char *paths[2] = { req->fr_Drawer, NULL };
+                callback(args->userdata, paths, -1);
+            } else {
+                OS4_HandleSingleFile(req, args);
+            }
+        }
+    } else {
+        // User cancelled operation
+        const char *files[1] = { NULL };
+        callback(args->userdata, files, -1);
+    }
+
+    IAsl->FreeAslRequest(req);
 }
 
 static int OS4_DialogThread(void *ptr)
@@ -216,10 +221,10 @@ static void OS4_ShowFileDialog(SDL_DialogFileCallback callback, void *userdata, 
                                const SDL_DialogFileFilter *filters, int nfilters, const char *default_location, bool allow_many, bool is_save,
                                const char *title, const char *accept, const char *cancel)
 {
-    OS4_DialogArgs *args = SDL_calloc(sizeof(OS4_DialogArgs), 1);
+    OS4_DialogArgs *args = SDL_calloc(1, sizeof(OS4_DialogArgs));
 
     if (args == NULL) {
-        SDL_OutOfMemory();
+        dprintf("Failed to allocate memory\n");
         callback(userdata, NULL, -1);
         return;
     }
@@ -241,6 +246,7 @@ static void OS4_ShowFileDialog(SDL_DialogFileCallback callback, void *userdata, 
     SDL_Thread *thread = SDL_CreateThread(OS4_DialogThread, "SDL_ShowFileDialog", (void *)args);
 
     if (thread == NULL) {
+        dprintf("Failed to create thread\n");
         callback(userdata, NULL, -1);
         OS4_FreeDialogArgs(args);
         return;
@@ -254,10 +260,10 @@ static void OS4_ShowFolderDialog(SDL_DialogFileCallback callback, void *userdata
                                  const char *default_location, bool allow_many,
                                  const char *title, const char *accept, const char *cancel)
 {
-    OS4_DialogArgs *args = SDL_calloc(sizeof(OS4_DialogArgs), 1);
+    OS4_DialogArgs *args = SDL_calloc(1, sizeof(OS4_DialogArgs));
 
     if (args == NULL) {
-        SDL_OutOfMemory();
+        dprintf("Failed to allocate memory\n");
         callback(userdata, NULL, -1);
         return;
     }
@@ -278,6 +284,7 @@ static void OS4_ShowFolderDialog(SDL_DialogFileCallback callback, void *userdata
     SDL_Thread *thread = SDL_CreateThread(OS4_DialogThread, "SDL_ShowFolderDialog", (void *)args);
 
     if (thread == NULL) {
+        dprintf("Failed to create thread\n");
         callback(userdata, NULL, -1);
         OS4_FreeDialogArgs(args);
         return;
