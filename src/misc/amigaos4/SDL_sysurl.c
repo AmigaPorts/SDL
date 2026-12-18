@@ -30,22 +30,22 @@
 bool SDL_SYS_OpenURL(const char *url)
 {
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
-        return false;
+        return SDL_SetError("IDOS nullptr");
     }
 
     char buffer[1024];
-    snprintf(buffer, sizeof(buffer), "URL:%s", url);
+
+    if (SDL_snprintf(buffer, sizeof(buffer), "URL:%s", url) >= sizeof(buffer)) {
+        return SDL_SetError("URL too long");
+    }
 
     BPTR handle = IDOS->Open(buffer, MODE_OLDFILE);
 
-    if (handle) {
-        IDOS->Close(handle);
-        dprintf("URL '%s' opened\n", url);
-        return true;
+    if (!handle) {
+        return SDL_SetError("Failed to open URL '%s'", url);
     }
 
-    dprintf("Failed to open URL '%s'\n", url);
-
-    return false;
+    IDOS->Close(handle);
+    dprintf("URL '%s' opened\n", url);
+    return true;
 }
