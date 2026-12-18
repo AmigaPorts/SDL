@@ -21,45 +21,112 @@
 
 #include "SDL_internal.h"
 #include "../SDL_syslocale.h"
-// #include "../../main/amigaos4/SDL_os4debug.h"
+#include "../../main/amigaos4/SDL_os4debug.h"
 
-// #include <proto/exec.h>
-// #include <proto/locale.h>
+#include <proto/locale.h>
+
+typedef struct OS4_Language
+{
+    const char *name;
+    const char *code;
+} OS4_Language;
+
+static const OS4_Language OS4_Languages[] =
+{
+    { "albanian", "sq" },
+    { "bosnian", "bs" },
+    { "bulgarian", "bg" },
+    { "catalan", "ca" },
+    { "croatian", "hr" },
+    { "czech", "cs" },
+    { "danish", "da" },
+    { "dutch", "nl" },
+    { "english", "en" },
+    { "english-british", "en_GB" },
+    { "esperanto", "eo" },
+    { "estonian", "et" },
+    { "faroese", "fo" },
+    { "finnish", "fi" },
+    { "french", "fr" },
+    { "german", "de" },
+    { "greek", "el" },
+    { "hungarian", "hu" },
+    { "icelandic", "is" },
+    { "irish", "ga" },
+    { "italian", "it" },
+    { "latvian", "lv" },
+    { "lithuanian", "lt" },
+    { "macedonian", "mk" },
+    { "norwegian", "nb" },
+    { "norwegian-nynorsk", "nn" },
+    { "polish", "pl" },
+    { "portuguese", "pt" },
+    { "portuguese-brazil", "pt_BR" },
+    { "romanian", "ro" },
+    { "serbian", "sr" },
+    { "slovak", "sk" },
+    { "slovenian", "sl" },
+    { "spanish", "es" },
+    { "swedish", "sv" },
+    { "turkish", "tr" },
+    { "ukrainian", "uk" },
+    { NULL, NULL }
+};
+
+static const char *OS4_FindLanguage(const char *lang)
+{
+    for (int i = 0; OS4_Languages[i].name; i++) {
+        if (SDL_strcmp(OS4_Languages[i].name, lang) == 0) {
+            return OS4_Languages[i].code;
+        }
+    }
+
+    return NULL;
+}
 
 bool SDL_SYS_GetPreferredLocales(char *buf, size_t buflen)
 {
-    snprintf(buf, buflen, "en_GB, en");
+    if (!ILocale) {
+        return SDL_SetError("ILocale nullptr");
+    }
 
-#if 0 // TODO: improve this later.
-    struct Library* LocaleBase = IExec->OpenLibrary("locale.library", 53);
+    struct Locale *locale = ILocale->OpenLocale(NULL);
 
-    if (LocaleBase) {
-        struct LocaleIFace* ILocale = (struct LocaleIFace*)IExec->GetInterface(LocaleBase, "main", 1, NULL);
+    if (!locale) {
+        return SDL_SetError("Failed to open locale");
+    }
 
-        if (ILocale) {
-            struct Locale* locale = ILocale->OpenLocale(NULL);
-            if (locale) {
-                for (int i = 0; i < 10; i++) {
-                    if (locale->loc_PrefLanguages[i]) {
-                        printf("%s\n", locale->loc_PrefLanguages[i]);
-                    }
-                }
-            } else {
-                dprintf("Failed to open locale\n");
-                return false;
-            }
+    for (int i = 0; i < SDL_arraysize(locale->loc_PrefLanguages); i++) {
+        const char *lang = locale->loc_PrefLanguages[i];
 
-            IExec->DropInterface((struct Interface*)ILocale);
-        } else {
-            dprintf("Failed to get locale interface\n");
-            return false;
+        if (!lang) {
+            break;
         }
 
-        IExec->CloseLibrary(LocaleBase);
-    } else {
-        dprintf("Failed to open locale.library\n");
-        return false;
+        const char *code = OS4_FindLanguage(lang);
+
+        dprintf("%d: %s - %s\n", i, lang, code ? code : "");
+
+        if (!code) {
+            continue;
+        }
+
+        if (buf[0] != '\0') {
+            SDL_strlcat(buf, ",", buflen);
+        }
+
+        SDL_strlcat(buf, code, buflen);
     }
-#endif
+
+    ILocale->CloseLocale(locale);
+
+    dprintf("%s\n", buf);
+
+    if (buf[0] == '\0') {
+        SDL_strlcat(buf, "en", buflen);
+    }
+
+    // TODO: country
+
     return true;
 }
