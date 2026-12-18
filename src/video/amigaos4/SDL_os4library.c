@@ -30,6 +30,10 @@
 
 #include <proto/exec.h>
 
+#ifdef SDL_LOADSO_AMIGAOS4
+void OS4_InitSharedObject(void); // Implemented in SDL_sysloadso.c
+#endif
+
 // These symbols are required when libSDL3.so is loaded manually using elf.library.
 struct ExecIFace *IExec;
 struct Interface *INewlib;
@@ -281,6 +285,10 @@ void AMIGAOS4_INIT(void)
 
     OS4_LogVersion();
     OS4_InitThreadSubSystem();
+
+#ifdef SDL_LOADSO_AMIGAOS4
+    OS4_InitSharedObject();
+#endif
 
     initCount++;
 
