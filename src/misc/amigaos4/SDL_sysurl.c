@@ -29,27 +29,26 @@
 
 int SDL_SYS_OpenURL(const char *url)
 {
-    int result = -1;
-
     if (!IDOS) {
-        dprintf("IDOS nullptr\n");
-        return result;
+        return SDL_SetError("IDOS nullptr");
     }
 
     char buffer[1024];
-    snprintf(buffer, sizeof(buffer), "URL:%s", url);
+
+    if (SDL_snprintf(buffer, sizeof(buffer), "URL:%s", url) >= sizeof(buffer)) {
+        return SDL_SetError("URL too long");
+    }
 
     BPTR handle = IDOS->Open(buffer, MODE_OLDFILE);
 
-    if (handle) {
-        IDOS->Close(handle);
-        dprintf("URL '%s' opened\n", url);
-        result = 0;
-    } else {
-        dprintf("Failed to open URL '%s'\n", url);
+    if (!handle) {
+        return SDL_SetError("Failed to open URL '%s'", url);
     }
 
-    return result;
+    IDOS->Close(handle);
+    dprintf("URL '%s' opened\n", url);
+
+    return 0;
 }
 
 /* vi: set ts=4 sw=4 expandtab: */
