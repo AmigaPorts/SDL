@@ -32,28 +32,73 @@
 #include "../../main/amigaos4/SDL_os4debug.h"
 
 #define BUTTON_BUF_SIZE 1024
+#define RIGHTMOST_BUTTON 0
+
+static BOOL OS4_IsRightToLeft(const SDL_MessageBoxData *messageboxdata)
+{
+    return (messageboxdata->flags & SDL_MESSAGEBOX_BUTTONS_RIGHT_TO_LEFT) ==
+                                    SDL_MESSAGEBOX_BUTTONS_RIGHT_TO_LEFT;
+}
+
+static size_t OS4_AppendSafely(char *buffer, size_t pos, size_t size, const char *text)
+{
+    for ( ; *text; text++) {
+        const size_t needed = *text == '%' ? 2 : 1;
+
+        if (pos + needed >= size) {
+            return pos;
+        }
+
+        buffer[pos++] = *text;
+
+        if (*text == '%') {
+            buffer[pos++] = '%';
+        }
+    }
+
+    return pos;
+}
 
 static char *
 OS4_MakeButtonString(const SDL_MessageBoxData *messageboxdata)
 {
-    char *buttonBuffer = SDL_malloc(BUTTON_BUF_SIZE);
+    char *buttonBuffer = SDL_calloc(1, BUTTON_BUF_SIZE);
 
-    if (buttonBuffer) {
-        int b;
+    if (!buttonBuffer) {
+        dprintf("Failed to allocate button buffer\n");
+        return NULL;
+    }
 
-        SDL_memset(buttonBuffer, 0, BUTTON_BUF_SIZE);
+    if (messageboxdata->numbuttons == 0) {
+        dprintf("0 buttons, add OK button\n");
+        SDL_strlcat(buttonBuffer, "OK", BUTTON_BUF_SIZE);
+        return buttonBuffer;
+    }
 
-        /* Generate "Button 1|Button2... "*/
-        for (b = 0; b < messageboxdata->numbuttons; b++) {
-            strncat(buttonBuffer, messageboxdata->buttons[b].text, BUTTON_BUF_SIZE - strlen(buttonBuffer) - 1);
+    const BOOL rightToLeft = OS4_IsRightToLeft(messageboxdata);
+    size_t pos = 0;
 
-            if (b != (messageboxdata->numbuttons - 1)) {
-                strncat(buttonBuffer, "|", BUTTON_BUF_SIZE - strlen(buttonBuffer) - 1);
+    if (rightToLeft) {
+        // Button N ... Button 1
+        for (int b = messageboxdata->numbuttons - 1; b >= 0; b--) {
+            pos = OS4_AppendSafely(buttonBuffer, pos, BUTTON_BUF_SIZE, messageboxdata->buttons[b].text);
+
+            if (b != 0) {
+                pos = OS4_AppendSafely(buttonBuffer, pos, BUTTON_BUF_SIZE, "|");
             }
         }
+    } else {
+        // Button 1 ... Button N
+        for (int b = 0; b < messageboxdata->numbuttons; b++) {
+            pos = OS4_AppendSafely(buttonBuffer, pos, BUTTON_BUF_SIZE, messageboxdata->buttons[b].text);
 
-        dprintf("String '%s'\n", buttonBuffer);
+            if (b != (messageboxdata->numbuttons - 1)) {
+                pos = OS4_AppendSafely(buttonBuffer, pos, BUTTON_BUF_SIZE, "|");
+            }
+        }
     }
+
+    dprintf("String '%s'\n", buttonBuffer);
 
     return buttonBuffer;
 }
@@ -73,49 +118,60 @@ OS4_GetWindow(const SDL_MessageBoxData *messageboxdata)
 
 int OS4_ShowMessageBox(const SDL_MessageBoxData *messageboxdata, int *buttonid)
 {
-    int result = -1;
-
-    if (IIntuition) {
-        char *buttonString;
-
-        if ((buttonString = OS4_MakeButtonString(messageboxdata))) {
-
-            struct EasyStruct es = {
-                sizeof(struct EasyStruct),
-                0, // Flags
-                messageboxdata->title,
-                messageboxdata->message,
-                buttonString,
-                NULL, // Screen
-                NULL  // TagList
-            };
-
-            const int LAST_BUTTON = messageboxdata->numbuttons;
-
-            /* Amiga button order is 1, 2, ..., N, 0! */
-            int amigaButton = IIntuition->EasyRequest(OS4_GetWindow(messageboxdata), &es, 0, NULL);
-
-            dprintf("Button %d chosen\n", amigaButton);
-
-            if (amigaButton >= 0 && amigaButton < LAST_BUTTON) {
-                if (amigaButton == 0) {
-                    /* Last */
-                    *buttonid = messageboxdata->buttons[LAST_BUTTON - 1].buttonid;
-                } else {
-                    *buttonid = messageboxdata->buttons[amigaButton - 1].buttonid;
-                }
-
-                dprintf("Mapped button %d\n", *buttonid);
-            }
-
-            SDL_free(buttonString);
-            result = 0;
-        }
-    } else {
-        dprintf("Failed to open IIntuition\n");
+    if (!IIntuition) {
+        return SDL_SetError("Failed to open IIntuition");
     }
 
-    return result;
+    char *buttonString = OS4_MakeButtonString(messageboxdata);
+
+    if (!buttonString) {
+        return SDL_SetError("Failed to make button string");
+    }
+
+    struct EasyStruct es = {
+        sizeof(struct EasyStruct),
+        0, // Flags
+        messageboxdata->title ? messageboxdata->title : "",
+        "%s",
+        buttonString,
+        NULL, // Screen
+        NULL  // TagList
+    };
+
+    /* Amiga button order is 1, 2, ..., N, 0! */
+    const int amigaButton = IIntuition->EasyRequest(OS4_GetWindow(messageboxdata), &es, 0, messageboxdata->message ? messageboxdata->message : "");
+
+    dprintf("Button %d chosen\n", amigaButton);
+
+    SDL_free(buttonString);
+
+    if (amigaButton < 0) {
+        return SDL_SetError("EasyRequest failed");
+    }
+
+    if (messageboxdata->numbuttons == 0) {
+        return 0;
+    }
+
+    const BOOL rightToLeft = OS4_IsRightToLeft(messageboxdata);
+
+    if (rightToLeft) {
+        if (amigaButton == RIGHTMOST_BUTTON) {
+            *buttonid = messageboxdata->buttons[0].buttonid;
+        } else {
+            *buttonid = messageboxdata->buttons[messageboxdata->numbuttons - amigaButton].buttonid;
+        }
+    } else {
+        if (amigaButton == RIGHTMOST_BUTTON) {
+            *buttonid = messageboxdata->buttons[messageboxdata->numbuttons - 1].buttonid;
+        } else {
+            *buttonid = messageboxdata->buttons[amigaButton - 1].buttonid;
+        }
+    }
+
+    dprintf("Mapped button %d\n", *buttonid);
+
+    return 0;
 }
 
 #endif /* SDL_VIDEO_DRIVER_AMIGAOS4 */
