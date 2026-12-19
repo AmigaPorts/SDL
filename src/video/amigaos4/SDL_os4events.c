@@ -61,7 +61,6 @@ struct MyIntuiMessage
     uint16 Code;
     uint16 Qualifier;
 
-    APTR IAddress;
     struct Window *IDCMPWindow;
 
     int16 RelativeMouseX;
@@ -78,6 +77,12 @@ struct MyIntuiMessage
 
     WORD LeftEdge;
     WORD TopEdge;
+
+    // Behind IAddress
+    APTR DeadKey;
+    int16 WheelX;
+    int16 WheelY;
+    uint16 GadgetID;
 };
 
 struct QualifierItem
@@ -181,6 +186,21 @@ OS4_FindWindow(_THIS, struct Window *syswin)
     return NULL;
 }
 
+static BOOL
+OS4_IsValidSdlWindow(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    for (SDL_Window *sdlwin = _this->windows; sdlwin; sdlwin = sdlwin->next) {
+        if (sdlwin == window) {
+            // dprintf("Found window %p\n", sdlwin);
+            return TRUE;
+        }
+    }
+
+    dprintf("No SDL window found\n");
+
+    return FALSE;
+}
+
 static void
 OS4_DetectNumLock(const SDL_Scancode s)
 {
@@ -223,6 +243,7 @@ OS4_DetectNumLock(const SDL_Scancode s)
         oldState = currentState;
         dprintf("Toggling numlock state\n");
         SDL_SendKeyboardKey(SDL_PRESSED, SDL_SCANCODE_NUMLOCKCLEAR);
+        SDL_SendKeyboardKey(SDL_RELEASED, SDL_SCANCODE_NUMLOCKCLEAR);
     }
 }
 
@@ -240,7 +261,7 @@ OS4_HandleKeyboard(_THIS, struct MyIntuiMessage *imsg)
             OS4_DetectNumLock(s);
             SDL_SendKeyboardKey(SDL_PRESSED, s);
 
-            const uint32 unicode = OS4_TranslateUnicode(_this, imsg->Code, imsg->Qualifier, (APTR) * ((ULONG *)imsg->IAddress));
+            const uint32 unicode = OS4_TranslateUnicode(_this, imsg->Code, imsg->Qualifier, imsg->DeadKey);
 
             if (unicode) {
                 SDL_UCS4ToUTF8(unicode, text);
@@ -510,20 +531,20 @@ OS4_HandleMouseWheel(_THIS, struct MyIntuiMessage *imsg)
 {
     SDL_Window *sdlwin = OS4_FindWindow(_this, imsg->IDCMPWindow);
 
-    if (sdlwin) {
-        struct IntuiWheelData *data = (struct IntuiWheelData *)imsg->IAddress;
+    if (!sdlwin) {
+        return;
+    }
 
-        if (data->WheelY < 0) {
-            SDL_SendMouseWheel(sdlwin, 0, 0, 1, SDL_MOUSEWHEEL_NORMAL);
-        } else if (data->WheelY > 0) {
-            SDL_SendMouseWheel(sdlwin, 0, 0, -1, SDL_MOUSEWHEEL_NORMAL);
-        }
+    if (imsg->WheelY < 0) {
+        SDL_SendMouseWheel(sdlwin, 0, 0, 1, SDL_MOUSEWHEEL_NORMAL);
+    } else if (imsg->WheelY > 0) {
+        SDL_SendMouseWheel(sdlwin, 0, 0, -1, SDL_MOUSEWHEEL_NORMAL);
+    }
 
-        if (data->WheelX < 0) {
-            SDL_SendMouseWheel(sdlwin, 0, 1, 0, SDL_MOUSEWHEEL_NORMAL);
-        } else if (data->WheelX > 0) {
-            SDL_SendMouseWheel(sdlwin, 0, -1, 0, SDL_MOUSEWHEEL_NORMAL);
-        }
+    if (imsg->WheelX < 0) {
+        SDL_SendMouseWheel(sdlwin, 0, 1, 0, SDL_MOUSEWHEEL_NORMAL);
+    } else if (imsg->WheelX > 0) {
+        SDL_SendMouseWheel(sdlwin, 0, -1, 0, SDL_MOUSEWHEEL_NORMAL);
     }
 }
 
@@ -648,10 +669,9 @@ OS4_HandleIconify(_THIS, struct MyIntuiMessage *imsg)
 static void
 OS4_HandleGadget(_THIS, struct MyIntuiMessage *imsg)
 {
-    struct Gadget *gadget = imsg->IAddress;
-    dprintf("Gadget event %p\n", gadget);
+    dprintf("Gadget ID  %d\n", imsg->GadgetID);
 
-    if (gadget->GadgetID == GID_ICONIFY) {
+    if (imsg->GadgetID == GID_ICONIFY) {
         dprintf("Iconify button pressed\n");
         OS4_HandleIconify(_this, imsg);
     }
@@ -664,7 +684,7 @@ OS4_ShowAboutWindow(struct MyIntuiMessage *imsg)
     SDL_VERSION(&version);
 
     static char buffer[64];
-    snprintf(buffer, sizeof(buffer),
+    SDL_snprintf(buffer, sizeof(buffer),
              "%s %d.%d.%d (" __AMIGADATE__ ")",
              OS4_GetString(MSG_APP_LIBRARY_VERSION),
              version.major,
@@ -710,6 +730,10 @@ OS4_HandleMenuPick(_THIS, struct MyIntuiMessage *imsg)
 
     struct Window *window = imsg->IDCMPWindow;
 
+    if (!OS4_FindWindow(_this, window)) {
+        return;
+    }
+
     while (window && window->MenuStrip && ((id = IIntuition->IDoMethod((Object *)window->MenuStrip, MM_NEXTSELECT, 0, id))) != NO_MENU_ID) {
         switch (id) {
         case MID_Iconify:
@@ -744,6 +768,10 @@ OS4_HandleAppWindow(_THIS, struct AppMessage *msg)
 {
     SDL_Window *window = (SDL_Window *)msg->am_UserData;
 
+    if (!OS4_IsValidSdlWindow(_this, window)) {
+        return;
+    }
+
     int i;
     for (i = 0; i < msg->am_NumArgs; i++) {
         const size_t maxPathLen = 255;
@@ -772,13 +800,26 @@ OS4_HandleAppIcon(_THIS, struct AppMessage *msg)
 static void
 OS4_CopyIdcmpMessage(struct IntuiMessage *src, struct MyIntuiMessage *dst)
 {
+    SDL_zerop(dst);
+
     // Copy relevant fields. This makes it safer if the window goes away during
     // this loop (re-open due to keystroke)
     dst->Class = src->Class;
     dst->Code = src->Code;
     dst->Qualifier = src->Qualifier;
 
-    dst->IAddress = src->IAddress;
+    if (src->IAddress) {
+        if (src->Class == IDCMP_RAWKEY) {
+            dst->DeadKey = (APTR) *((ULONG *)src->IAddress);
+        } else if ((src->Class == IDCMP_EXTENDEDMOUSE) && (src->Code & IMSGCODE_INTUIWHEELDATA)) {
+            struct IntuiWheelData *data = (struct IntuiWheelData *)src->IAddress;
+            dst->WheelX = data->WheelX;
+            dst->WheelY = data->WheelY;
+        } else if (src->Class == IDCMP_GADGETUP) {
+            struct Gadget *gadget = src->IAddress;
+            dst->GadgetID = gadget->GadgetID;
+        }
+    }
 
     dst->RelativeMouseX = src->MouseX;
     dst->RelativeMouseY = src->MouseY;

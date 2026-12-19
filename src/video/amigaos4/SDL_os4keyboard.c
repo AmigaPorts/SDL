@@ -45,11 +45,9 @@ OS4_MapRawKey(_THIS, int code)
     struct InputEvent ie;
     char buffer[2] = { 0, 0 };
 
+    SDL_zero(ie);
     ie.ie_Class = IECLASS_RAWKEY;
-    ie.ie_SubClass = 0;
     ie.ie_Code = code;
-    ie.ie_Qualifier = 0;
-    ie.ie_EventAddress = NULL;
 
     const WORD res = IKeymap->MapRawKey(&ie, buffer, sizeof(buffer), NULL);
 
@@ -67,8 +65,8 @@ OS4_TranslateUnicode(SDL_VideoDevice *_this, uint16 code, uint32 qualifier, APTR
     struct InputEvent ie;
     char buffer[10];
 
+    SDL_zero(ie);
     ie.ie_Class = IECLASS_RAWKEY;
-    ie.ie_SubClass = 0;
     ie.ie_Code = code & ~(IECODE_UP_PREFIX);
     ie.ie_Qualifier = qualifier;
     ie.ie_EventAddress = iaddress; /* Enables dead key support */
