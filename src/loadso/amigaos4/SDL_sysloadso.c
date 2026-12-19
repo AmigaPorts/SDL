@@ -39,78 +39,112 @@ typedef struct
     APTR shared_object;
 } OS4_ObjectHandle;
 
+static Elf32_Handle OS4_RootHandle;
+
+// Open once from main task. Loading should work then from threads, too.
+void OS4_InitSharedObject(void)
+{
+    if (OS4_RootHandle) {
+        return;
+    }
+
+    if (!IDOS) {
+        dprintf("IDOS nullptr\n");
+        return;
+    }
+
+    BPTR seglist = IDOS->GetProcSegList(NULL, GPSLF_RUN);
+
+    if (!seglist) {
+        dprintf("GetProcSegList failed\n");
+        return;
+    }
+
+    const int32 count = IDOS->GetSegListInfoTags(seglist, GSLI_ElfHandle, &OS4_RootHandle, TAG_DONE);
+
+    if (count < 1 || OS4_RootHandle == NULL) {
+        dprintf("GetSegListInfoTags failed (count %ld, rootHandle %p)\n", count, OS4_RootHandle);
+        return;
+    }
+
+    dprintf("Root handle %p\n", OS4_RootHandle);
+}
+
 void *
 SDL_LoadObject(const char *sofile)
 {
     if (!IElf) {
-        dprintf("IElf nullptr\n");
+        SDL_SetError("IElf nullptr");
         return NULL;
     }
 
-    OS4_ObjectHandle *handle = SDL_malloc(sizeof(OS4_ObjectHandle));
-
-    if (handle) {
-        BPTR seglist = IDOS->GetProcSegList(NULL, GPSLF_RUN);
-
-        if (seglist) {
-            Elf32_Handle eh = NULL;
-
-            IDOS->GetSegListInfoTags(seglist, GSLI_ElfHandle, &eh, TAG_DONE);
-
-            dprintf("Elf handle %p\n", eh);
-
-            if (eh) {
-                APTR so = IElf->DLOpen(eh, sofile, 0);
-
-                if (so) {
-                    dprintf("'%s' loaded\n", sofile);
-
-                    handle->elf_handle = eh;
-                    handle->shared_object = so;
-
-                    return handle;
-                } else {
-                    dprintf("DLOpen failed for '%s'\n", sofile);
-                    SDL_SetError("DLOpen failed for '%s'", sofile);
-                }
-            } else {
-                dprintf("Failed to get elf handle of running task\n");
-                SDL_SetError("Failed to get elf handle");
-            }
-        } else {
-            dprintf("Failed to get seglist\n");
-            SDL_SetError("Failed to get seglist");
-        }
-
-        SDL_free(handle);
+    if (!IDOS) {
+        SDL_SetError("IDOS nullptr");
+        return NULL;
     }
 
-    return NULL;
+    if (!OS4_RootHandle) {
+        SDL_SetError("No root handle");
+        return NULL;
+    }
+
+    OS4_ObjectHandle *handle = SDL_calloc(1, sizeof(OS4_ObjectHandle));
+
+    if (!handle) {
+        SDL_OutOfMemory();
+        return NULL;
+    }
+
+    Elf32_Handle reloaded = IElf->OpenElfTags(OET_ElfHandle, OS4_RootHandle, TAG_DONE);
+
+    if (!reloaded) {
+        SDL_SetError("OpenElfTags failed");
+        SDL_free(handle);
+        return NULL;
+    }
+
+    APTR so = IElf->DLOpen(reloaded, sofile, ELF32_RTLD_LOCAL);
+
+    if (!so) {
+        SDL_SetError("DLOpen failed for '%s'", sofile);
+        SDL_free(handle);
+        IElf->CloseElfTags(reloaded, CET_ReClose, TRUE, TAG_DONE);
+        return NULL;
+    }
+
+    dprintf("'%s' loaded\n", sofile);
+
+    handle->elf_handle = reloaded;
+    handle->shared_object = so;
+
+    return handle;
 }
 
 void *
 SDL_LoadFunction(void *handle, const char *name)
 {
-    void *symbol = NULL;
-
     if (!IElf) {
-        dprintf("IElf nullptr\n");
+        SDL_SetError("IElf nullptr");
         return NULL;
     }
 
-    if (handle) {
-        APTR address = NULL;
-        OS4_ObjectHandle *oh = handle;
+    if (!handle) {
+        SDL_InvalidParamError("handle");
+        return NULL;
+    }
 
-        Elf32_Error result = IElf->DLSym(oh->elf_handle, oh->shared_object, name, &address);
+    void *symbol = NULL;
+    APTR address = NULL;
+    OS4_ObjectHandle *oh = handle;
 
-        if (result == ELF32_NO_ERROR) {
-            symbol = address;
-            dprintf("Symbol '%s' found at %p\n", name, address);
-        } else {
-            dprintf("Symbol '%s' not found\n", name);
-            SDL_SetError("Symbol '%s' not found", name);
-        }
+    Elf32_Error result = IElf->DLSym(oh->elf_handle, oh->shared_object, name, &address);
+
+    if (result == ELF32_NO_ERROR) {
+        symbol = address;
+        dprintf("Symbol '%s' found at %p\n", name, address);
+    } else {
+        dprintf("Symbol '%s' not found\n", name);
+        SDL_SetError("Symbol '%s' not found", name);
     }
 
     return symbol;
@@ -123,23 +157,22 @@ void SDL_UnloadObject(void *handle)
         return;
     }
 
-    if (handle) {
-        OS4_ObjectHandle *oh = handle;
+    if (!handle) {
+        return;
+    }
+
+    OS4_ObjectHandle *oh = handle;
 
 #ifdef DEBUG
-        Elf32_Error result =
+    Elf32_Error result =
 #endif
-            IElf->DLClose(oh->elf_handle, oh->shared_object);
+        IElf->DLClose(oh->elf_handle, oh->shared_object);
 
-        dprintf("DLClose %s\n", (result == ELF32_NO_ERROR) ? "OK" : "failed");
+    dprintf("DLClose %s\n", (result == ELF32_NO_ERROR) ? "OK" : "failed");
 
-        /* BUG: testloadso crashes on Final Edition...removed this block for now, until a solution is found.
-                IElf->CloseElfTags(
-                    oh->elf_handle,
-                    TAG_DONE);
-        */
-        SDL_free(handle);
-    }
+    IElf->CloseElfTags(oh->elf_handle, CET_ReClose, TRUE, TAG_DONE);
+
+    SDL_free(handle);
 }
 
 #endif /* SDL_LOADSO_AMIGAOS4 */
