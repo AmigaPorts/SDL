@@ -90,7 +90,7 @@ BLUE(Uint32 c)
 static inline Uint8
 MUL(Uint8 a, Uint8 b)
 {
-    Uint32 u = (a * b) / 255;
+    const Uint32 u = (a * b) / 255;
     return u;
 }
 
@@ -99,8 +99,9 @@ ADD(Uint8 a, Uint8 b)
 {
     Uint32 c = a + b;
 
-    if (c > 255)
+    if (c > 255) {
         c = 255;
+    }
 
     return c;
 }
@@ -108,14 +109,12 @@ ADD(Uint8 a, Uint8 b)
 static Uint32
 BlendPoint(Uint32 old, Uint8 sr, Uint8 sg, Uint8 sb, Uint8 sa)
 {
-    Uint8 dr, dg, db, da, one_minus_alpha;
+    const Uint8 one_minus_alpha = 255 - sa;
 
-    one_minus_alpha = 255 - sa;
-
-    dr = sr + MUL(one_minus_alpha, RED(old));
-    dg = sg + MUL(one_minus_alpha, GREEN(old));
-    db = sb + MUL(one_minus_alpha, BLUE(old));
-    da = sa + MUL(one_minus_alpha, ALPHA(old));
+    const Uint8 dr = sr + MUL(one_minus_alpha, RED(old));
+    const Uint8 dg = sg + MUL(one_minus_alpha, GREEN(old));
+    const Uint8 db = sb + MUL(one_minus_alpha, BLUE(old));
+    const Uint8 da = sa + MUL(one_minus_alpha, ALPHA(old));
 
     return da << 24 | dr << 16 | dg << 8 | db;
 }
@@ -123,12 +122,10 @@ BlendPoint(Uint32 old, Uint8 sr, Uint8 sg, Uint8 sb, Uint8 sa)
 static Uint32
 AddPoint(Uint32 old, Uint8 sr, Uint8 sg, Uint8 sb, Uint8 sa)
 {
-    Uint8 dr, dg, db, da;
-
-    dr = ADD(sr, RED(old));
-    dg = ADD(sg, GREEN(old));
-    db = ADD(sb, BLUE(old));
-    da = ALPHA(old);
+    const Uint8 dr = ADD(sr, RED(old));
+    const Uint8 dg = ADD(sg, GREEN(old));
+    const Uint8 db = ADD(sb, BLUE(old));
+    const Uint8 da = ALPHA(old);
 
     return da << 24 | dr << 16 | dg << 8 | db;
 }
@@ -136,12 +133,10 @@ AddPoint(Uint32 old, Uint8 sr, Uint8 sg, Uint8 sb, Uint8 sa)
 static Uint32
 ModPoint(Uint32 old, Uint8 sr, Uint8 sg, Uint8 sb, Uint8 sa)
 {
-    Uint8 dr, dg, db, da;
-
-    dr = MUL(sr, RED(old));
-    dg = MUL(sg, GREEN(old));
-    db = MUL(sb, BLUE(old));
-    da = ALPHA(old);
+    const Uint8 dr = MUL(sr, RED(old));
+    const Uint8 dg = MUL(sg, GREEN(old));
+    const Uint8 db = MUL(sb, BLUE(old));
+    const Uint8 da = ALPHA(old);
 
     return da << 24 | dr << 16 | dg << 8 | db;
 }
@@ -152,17 +147,16 @@ NopPoint(Uint32 old, Uint8 sr, Uint8 sg, Uint8 sb, Uint8 sa)
     return old;
 }
 
-int OS4_RenderDrawPoints(SDL_Renderer *renderer, const SDL_Point *points,
+bool OS4_RenderDrawPoints(SDL_Renderer *renderer, const SDL_Point *points,
                          int count, SDL_BlendMode mode, Uint8 a, Uint8 r, Uint8 g, Uint8 b)
 {
     OS4_RenderData *data = (OS4_RenderData *)renderer->internal;
     struct BitMap *bitmap = OS4_ActivateRenderer(renderer);
-    int i, status;
 
     int minx, miny, maxx, maxy;
 
     if (!bitmap) {
-        return -1;
+        return SDL_SetError("Bitmap NULL");
     }
 
     minx = data->cliprect.x;
@@ -171,19 +165,15 @@ int OS4_RenderDrawPoints(SDL_Renderer *renderer, const SDL_Point *points,
     maxy = data->cliprect.y + data->cliprect.h - 1;
 
     if (mode == SDL_BLENDMODE_NONE) {
-
         int32 ret = 0;
 
         const Uint32 color = a << 24 | r << 16 | g << 8 | b;
 
-        for (i = 0; i < count; ++i) {
+        for (int i = 0; i < count; ++i) {
+            const int x = points[i].x;
+            const int y = points[i].y;
 
-            int x, y;
-
-            x = points[i].x;
-            y = points[i].y;
-
-            /* Clipping - is it possible clip with RastPort? */
+            // Clipping - is it possible clip with RastPort?
             if (x < minx || x > maxx || y < miny || y > maxy) {
                 continue;
             }
@@ -195,94 +185,83 @@ int OS4_RenderDrawPoints(SDL_Renderer *renderer, const SDL_Point *points,
                 color);
         }
 
-        status = ret ? -1 : 0;
-
-    } else {
-
-        APTR baseaddress;
-        uint32 bytesperrow;
-
-        APTR lock = IGraphics->LockBitMapTags(
-            bitmap,
-            LBM_BaseAddress, &baseaddress,
-            LBM_BytesPerRow, &bytesperrow,
-            TAG_DONE);
-
-        if (lock) {
-
-            Uint32 (*blendfp)(Uint32, Uint8, Uint8, Uint8, Uint8);
-
-            const Uint32 width = bytesperrow / 4;
-            Uint8 sr, sg, sb, sa;
-
-            switch (mode) {
-            case SDL_BLENDMODE_BLEND:
-                sr = MUL(a, r);
-                sg = MUL(a, g);
-                sb = MUL(a, b);
-                sa = a;
-                blendfp = BlendPoint;
-                break;
-            case SDL_BLENDMODE_ADD:
-                sr = MUL(a, r);
-                sg = MUL(a, g);
-                sb = MUL(a, b);
-                sa = 0;
-                blendfp = AddPoint;
-                break;
-            case SDL_BLENDMODE_MOD:
-                sr = r;
-                sg = g;
-                sb = b;
-                sa = 0;
-                blendfp = ModPoint;
-                break;
-            default:
-                dprintf("Unknown blend mode %d\n", mode);
-                sr = r;
-                sg = g;
-                sb = b;
-                sa = a;
-                blendfp = NopPoint;
-                break;
-            }
-
-            for (i = 0; i < count; ++i) {
-                Uint32 newcolor, oldcolor;
-                int x, y;
-
-                x = points[i].x;
-                y = points[i].y;
-
-                /* Clipping */
-                if (x < minx || x > maxx || y < miny || y > maxy) {
-                    continue;
-                }
-
-                oldcolor = OS4_GetPixel(baseaddress, width, x, y);
-
-                newcolor = blendfp(oldcolor, sr, sg, sb, sa);
-
-                OS4_SetPixel(baseaddress, width, x, y, newcolor);
-            }
-
-            IGraphics->UnlockBitMap(lock);
-
-            status = 0;
-        } else {
-            dprintf("Lock failed\n");
-            status = -1;
-        }
+        return ret ? SDL_SetError("WritePixelColor failed") : true;
     }
 
-    return status;
+    APTR baseaddress;
+    uint32 bytesperrow;
+
+    APTR lock = IGraphics->LockBitMapTags(
+        bitmap,
+        LBM_BaseAddress, &baseaddress,
+        LBM_BytesPerRow, &bytesperrow,
+        TAG_DONE);
+
+    if (!lock) {
+        return SDL_SetError("Lock failed");
+    }
+
+    Uint32 (*blendfp)(Uint32, Uint8, Uint8, Uint8, Uint8);
+
+    const Uint32 width = bytesperrow / 4;
+    Uint8 sr, sg, sb, sa;
+
+    switch (mode) {
+    case SDL_BLENDMODE_BLEND:
+        sr = MUL(a, r);
+        sg = MUL(a, g);
+        sb = MUL(a, b);
+        sa = a;
+        blendfp = BlendPoint;
+        break;
+    case SDL_BLENDMODE_ADD:
+        sr = MUL(a, r);
+        sg = MUL(a, g);
+        sb = MUL(a, b);
+        sa = 0;
+        blendfp = AddPoint;
+        break;
+    case SDL_BLENDMODE_MOD:
+        sr = r;
+        sg = g;
+        sb = b;
+        sa = 0;
+        blendfp = ModPoint;
+        break;
+    default:
+        dprintf("Unknown blend mode %d\n", mode);
+        sr = r;
+        sg = g;
+        sb = b;
+        sa = a;
+        blendfp = NopPoint;
+        break;
+    }
+
+    for (int i = 0; i < count; ++i) {
+        const int x = points[i].x;
+        const int y = points[i].y;
+
+        // Clipping
+        if (x < minx || x > maxx || y < miny || y > maxy) {
+            continue;
+        }
+
+        const Uint32 oldcolor = OS4_GetPixel(baseaddress, width, x, y);
+        const Uint32 newcolor = blendfp(oldcolor, sr, sg, sb, sa);
+
+        OS4_SetPixel(baseaddress, width, x, y, newcolor);
+    }
+
+    IGraphics->UnlockBitMap(lock);
+
+    return true;
 }
 
 static void
 OS4_HLine(OS4_LineData *data)
 {
-    int x, minx, maxx;
-    Uint32 *memory;
+    int minx, maxx;
 
     if (data->x1 < data->x2) {
         minx = data->x1;
@@ -300,9 +279,9 @@ OS4_HLine(OS4_LineData *data)
         }
     }
 
-    memory = OS4_GetMemoryAddress(data->baseaddress, data->width, minx, data->y1);
+    Uint32 *memory = OS4_GetMemoryAddress(data->baseaddress, data->width, minx, data->y1);
 
-    for (x = minx; x <= maxx; ++x) {
+    for (int x = minx; x <= maxx; ++x) {
         Uint32 oldcolor, newcolor;
 
         oldcolor = *memory;
@@ -314,8 +293,7 @@ OS4_HLine(OS4_LineData *data)
 static void
 OS4_VLine(OS4_LineData *data)
 {
-    int y, miny, maxy;
-    Uint32 *memory;
+    int miny, maxy;
 
     if (data->y1 < data->y2) {
         miny = data->y1;
@@ -333,13 +311,11 @@ OS4_VLine(OS4_LineData *data)
         }
     }
 
-    memory = OS4_GetMemoryAddress(data->baseaddress, data->width, data->x1, miny);
+    Uint32 *memory = OS4_GetMemoryAddress(data->baseaddress, data->width, data->x1, miny);
 
-    for (y = miny; y <= maxy; ++y) {
-        Uint32 oldcolor, newcolor;
-
-        oldcolor = *memory;
-        newcolor = data->blendfp(oldcolor, data->sr, data->sg, data->sb, data->sa);
+    for (int y = miny; y <= maxy; ++y) {
+        const Uint32 oldcolor = *memory;
+        const Uint32 newcolor = data->blendfp(oldcolor, data->sr, data->sg, data->sb, data->sa);
         *memory = newcolor;
         memory += data->width;
     }
@@ -348,8 +324,7 @@ OS4_VLine(OS4_LineData *data)
 static void
 OS4_DLine(OS4_LineData *data)
 {
-    int x, y, startx, starty, endx, endy, ystep, width;
-    Uint32 *memory;
+    int startx, starty, endx, endy, ystep, width;
 
     if (data->x1 < data->x2) {
         startx = data->x1;
@@ -381,15 +356,13 @@ OS4_DLine(OS4_LineData *data)
         width = data->width;
     }
 
-    memory = OS4_GetMemoryAddress(data->baseaddress, data->width, startx, starty);
+    Uint32 *memory = OS4_GetMemoryAddress(data->baseaddress, data->width, startx, starty);
 
     // dprintf("%d, %d -> %d, %d, ystep %d\n", data->x1, data->y1, data->x2, data->y2, ystep);
 
-    for (x = startx, y = starty; x <= endx; ++x, y += ystep) {
-        Uint32 oldcolor, newcolor;
-
-        oldcolor = *memory;
-        newcolor = data->blendfp(oldcolor, data->sr, data->sg, data->sb, data->sa);
+    for (int x = startx, y = starty; x <= endx; ++x, y += ystep) {
+        const Uint32 oldcolor = *memory;
+        const Uint32 newcolor = data->blendfp(oldcolor, data->sr, data->sg, data->sb, data->sa);
         *memory++ = newcolor;
         memory += width;
     }
@@ -398,9 +371,7 @@ OS4_DLine(OS4_LineData *data)
 static void
 OS4_Line(OS4_LineData *data)
 {
-    float ystep;
-    int x, y, startx, starty, endx, endy;
-    Uint32 *memory;
+    int startx, starty, endx, endy;
 
     if (data->x1 < data->x2) {
         startx = data->x1;
@@ -417,55 +388,45 @@ OS4_Line(OS4_LineData *data)
     }
 
     // TODO: last
-    ystep = (float)(endy - starty) / (float)(endx - startx);
+    const float ystep = (float)(endy - starty) / (float)(endx - startx);
 
     // dprintf("%d, %d -> %d, %d, ystep %d\n", data->x1, data->y1, data->x2, data->y2, (int)(10 * ystep));
 
-    memory = OS4_GetMemoryAddress(data->baseaddress, data->width, startx, starty);
+    Uint32 *memory = OS4_GetMemoryAddress(data->baseaddress, data->width, startx, starty);
+    const int offset = (endy > starty) ? data->width : -data->width;
 
     if (ystep > 0.5f || ystep < -0.5f) {
-
-        float xstep = 1.0f / ystep;
+        const int len = ABS(endy - starty);
+        const float xstep = (float)(endx - startx) / (float)len;
         float fx = startx;
 
         int lastx = startx;
 
-        for (y = starty; y <= endy; fx += xstep, ++y) {
+        for (int i = 0; i <= len; ++i, fx += xstep) {
+            const int x = ROUNDF(fx);
 
-            Uint32 oldcolor, newcolor;
-
-            x = ROUNDF(fx);
-
-            oldcolor = *memory;
-            newcolor = data->blendfp(oldcolor, data->sr, data->sg, data->sb, data->sa);
+            const Uint32 oldcolor = *memory;
+            const Uint32 newcolor = data->blendfp(oldcolor, data->sr, data->sg, data->sb, data->sa);
             *memory = newcolor;
-            memory += data->width;
-
+            memory += offset;
             memory += (x - lastx);
             lastx = x;
         }
-
     } else {
         float fy = starty;
 
         int lasty = starty;
 
-        for (x = startx; x <= endx; ++x, fy += ystep) {
-            Uint32 oldcolor, newcolor;
-            int diff;
+        for (int x = startx; x <= endx; ++x, fy += ystep) {
+            const int y = ROUNDF(fy);
 
-            y = ROUNDF(fy);
-
-            oldcolor = *memory;
-            newcolor = data->blendfp(oldcolor, data->sr, data->sg, data->sb, data->sa);
+            const Uint32 oldcolor = *memory;
+            const Uint32 newcolor = data->blendfp(oldcolor, data->sr, data->sg, data->sb, data->sa);
             *memory++ = newcolor;
 
-            diff = y - lasty;
-            if (diff < 0) {
-                memory -= data->width;
-                lasty = y;
-            } else if (diff > 0) {
-                memory += data->width;
+            const int diff = y - lasty;
+            if (diff) {
+                memory += offset;
                 lasty = y;
             }
         }
@@ -486,34 +447,28 @@ OS4_BlendLine(OS4_LineData *data)
     }
 }
 
-int OS4_RenderDrawLines(SDL_Renderer *renderer, const SDL_Point *points,
+bool OS4_RenderDrawLines(SDL_Renderer *renderer, const SDL_Point *points,
                         int count, SDL_BlendMode mode, Uint8 a, Uint8 r, Uint8 g, Uint8 b)
 {
     OS4_RenderData *data = (OS4_RenderData *)renderer->internal;
     struct BitMap *bitmap = OS4_ActivateRenderer(renderer);
 
-    int i, status;
-
     if (!bitmap) {
-        return -1;
+        return SDL_SetError("Bitmap NULL");
     }
 
     if (mode == SDL_BLENDMODE_NONE) {
-
         const Uint32 color = a << 24 | r << 16 | g << 8 | b;
 
         IGraphics->SetRPAttrs(&data->rastport, RPTAG_APenColor, color, TAG_DONE);
 
-        for (i = 0; i < count - 1; ++i) {
+        for (int i = 0; i < count - 1; ++i) {
+            int x1 = points[i].x;
+            int y1 = points[i].y;
+            int x2 = points[i + 1].x;
+            int y2 = points[i + 1].y;
 
-            int x1, y1, x2, y2;
-
-            x1 = points[i].x;
-            y1 = points[i].y;
-            x2 = points[i + 1].x;
-            y2 = points[i + 1].y;
-
-            /* Clipping - is it possible to do with RastPort? */
+            // Clipping - is it possible to do with RastPort?
             if (!SDL_GetRectAndLineIntersection(&data->cliprect, &x1, &y1, &x2, &y2)) {
                 continue;
             }
@@ -529,86 +484,80 @@ int OS4_RenderDrawLines(SDL_Renderer *renderer, const SDL_Point *points,
                 y2);
         }
 
-        status = 0;
-    } else {
-
-        APTR baseaddress;
-        uint32 bytesperrow;
-
-        APTR lock = IGraphics->LockBitMapTags(
-            bitmap,
-            LBM_BaseAddress, &baseaddress,
-            LBM_BytesPerRow, &bytesperrow,
-            TAG_DONE);
-
-        if (lock) {
-
-            OS4_LineData ld;
-            ld.baseaddress = baseaddress;
-            ld.width = bytesperrow / 4;
-            ld.last = false;
-
-            switch (mode) {
-            case SDL_BLENDMODE_BLEND:
-                ld.sr = MUL(a, r);
-                ld.sg = MUL(a, g);
-                ld.sb = MUL(a, b);
-                ld.sa = a;
-                ld.blendfp = BlendPoint;
-                break;
-            case SDL_BLENDMODE_ADD:
-                ld.sr = MUL(a, r);
-                ld.sg = MUL(a, g);
-                ld.sb = MUL(a, b);
-                ld.sa = 0;
-                ld.blendfp = AddPoint;
-                break;
-            case SDL_BLENDMODE_MOD:
-                ld.sr = r;
-                ld.sg = g;
-                ld.sb = b;
-                ld.sa = a;
-                ld.blendfp = ModPoint;
-                break;
-            default:
-                dprintf("Unknown blend mode %d\n", mode);
-                ld.sr = r;
-                ld.sg = g;
-                ld.sb = b;
-                ld.sa = a;
-                ld.blendfp = NopPoint;
-                break;
-            }
-
-            for (i = 0; i < count - 1; ++i) {
-
-                ld.x1 = points[i].x;
-                ld.y1 = points[i].y;
-                ld.x2 = points[i + 1].x;
-                ld.y2 = points[i + 1].y;
-
-                /* Clipping */
-                if (!SDL_GetRectAndLineIntersection(&data->cliprect, &ld.x1, &ld.y1, &ld.x2, &ld.y2)) {
-                    continue;
-                }
-
-                if (i == count - 2) {
-                    ld.last = true;
-                }
-
-                OS4_BlendLine(&ld);
-            }
-
-            IGraphics->UnlockBitMap(lock);
-
-            status = 0;
-        } else {
-            dprintf("Lock failed\n");
-            status = -1;
-        }
+        return true;
     }
 
-    return status;
+    APTR baseaddress;
+    uint32 bytesperrow;
+
+    APTR lock = IGraphics->LockBitMapTags(
+        bitmap,
+        LBM_BaseAddress, &baseaddress,
+        LBM_BytesPerRow, &bytesperrow,
+        TAG_DONE);
+
+    if (!lock) {
+        return SDL_SetError("Lock failed");
+    }
+
+    OS4_LineData ld;
+    ld.baseaddress = baseaddress;
+    ld.width = bytesperrow / 4;
+    ld.last = false;
+
+    switch (mode) {
+    case SDL_BLENDMODE_BLEND:
+        ld.sr = MUL(a, r);
+        ld.sg = MUL(a, g);
+        ld.sb = MUL(a, b);
+        ld.sa = a;
+        ld.blendfp = BlendPoint;
+        break;
+    case SDL_BLENDMODE_ADD:
+        ld.sr = MUL(a, r);
+        ld.sg = MUL(a, g);
+        ld.sb = MUL(a, b);
+        ld.sa = 0;
+        ld.blendfp = AddPoint;
+        break;
+    case SDL_BLENDMODE_MOD:
+        ld.sr = r;
+        ld.sg = g;
+        ld.sb = b;
+        ld.sa = a;
+        ld.blendfp = ModPoint;
+        break;
+    default:
+        dprintf("Unknown blend mode %d\n", mode);
+        ld.sr = r;
+        ld.sg = g;
+        ld.sb = b;
+        ld.sa = a;
+        ld.blendfp = NopPoint;
+        break;
+    }
+
+    for (int i = 0; i < count - 1; ++i) {
+        ld.x1 = points[i].x;
+        ld.y1 = points[i].y;
+        ld.x2 = points[i + 1].x;
+        ld.y2 = points[i + 1].y;
+
+        // Clipping
+        if (!SDL_GetRectAndLineIntersection(&data->cliprect, &ld.x1, &ld.y1, &ld.x2, &ld.y2)) {
+            continue;
+        }
+
+        if (i == count - 2) {
+            ld.last = true;
+        }
+
+        OS4_BlendLine(&ld);
+    }
+
+    IGraphics->UnlockBitMap(lock);
+
+    return true;
 }
 
-#endif /* !SDL_RENDER_DISABLED */
+#endif // !SDL_RENDER_DISABLED
