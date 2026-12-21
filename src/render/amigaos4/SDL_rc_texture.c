@@ -73,7 +73,7 @@ bool OS4_CreateTexture(SDL_Renderer *renderer, SDL_Texture *texture, SDL_Propert
     texturedata = SDL_calloc(1, sizeof(*texturedata));
     if (!texturedata) {
         dprintf("Failed to allocate driver data\n");
-        return SDL_OutOfMemory();
+        return false;
     }
 
     texturedata->bitmap = OS4_AllocBitMap(renderer, texture->w, texture->h, bpp, format, reason);
@@ -83,7 +83,7 @@ bool OS4_CreateTexture(SDL_Renderer *renderer, SDL_Texture *texture, SDL_Propert
         return SDL_SetError("Failed to allocate bitmap");
     }
 
-    /* Check texture parameters just for debug */
+    // Check texture parameters just for debug
     // OS4_IsColorModEnabled(texture);
     OS4_IsBlendModeSupported(texture->blendMode);
 
@@ -95,51 +95,54 @@ bool OS4_CreateTexture(SDL_Renderer *renderer, SDL_Texture *texture, SDL_Propert
 static bool
 OS4_ModulateRGB(SDL_Texture *texture, Uint8 *src, int pitch)
 {
-    bool result = false;
-
     OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
-    if (texturedata->finalbitmap) {
-        APTR baseaddress;
-        uint32 bytesperrow;
+    if (!texturedata->finalbitmap) {
+        dprintf("finalbitmap missing\n");
+        return false;
+    }
 
-        APTR lock = IGraphics->LockBitMapTags(
-            texturedata->finalbitmap,
-            LBM_BaseAddress, &baseaddress,
-            LBM_BytesPerRow, &bytesperrow,
-            TAG_DONE);
+    APTR baseaddress;
+    uint32 bytesperrow;
 
-        if (lock) {
-            for (int y = 0; y < texture->h; y++) {
-                Uint32 *readaddress = (Uint32 *)(src + y * pitch);
-                Uint32 *writeaddress = (Uint32 *)(baseaddress + y * bytesperrow);
+    APTR lock = IGraphics->LockBitMapTags(
+        texturedata->finalbitmap,
+        LBM_BaseAddress, &baseaddress,
+        LBM_BytesPerRow, &bytesperrow,
+        TAG_DONE);
 
-                for (int x = 0; x < texture->w; x++) {
+    if (!lock) {
+        dprintf("Lock failed\n");
+        return false;
+    }
 
-                    Uint32 oldcolor = readaddress[x];
-                    Uint32 newcolor = (oldcolor & 0xFF000000);
+    const float cr = SDL_clamp(texture->color.r, 0.0f, 1.0f);
+    const float cg = SDL_clamp(texture->color.g, 0.0f, 1.0f);
+    const float cb = SDL_clamp(texture->color.b, 0.0f, 1.0f);
 
-                    Uint8 r = (oldcolor & 0x00FF0000) >> 16;
-                    Uint8 g = (oldcolor & 0x0000FF00) >> 8;
-                    Uint8 b = (oldcolor & 0x000000FF);
+    for (int y = 0; y < texture->h; y++) {
+        Uint32 *readaddress = (Uint32 *)(src + y * pitch);
+        Uint32 *writeaddress = (Uint32 *)(baseaddress + y * bytesperrow);
 
-                    newcolor |= (int)(r * texture->color.r) << 16;
-                    newcolor |= (int)(g * texture->color.g) << 8;
-                    newcolor |= (int)(b * texture->color.b);
+        for (int x = 0; x < texture->w; x++) {
+            const Uint32 oldcolor = readaddress[x];
+            Uint32 newcolor = (oldcolor & 0xFF000000);
 
-                    writeaddress[x] = newcolor;
-                }
-            }
+            const Uint8 r = (oldcolor & 0x00FF0000) >> 16;
+            const Uint8 g = (oldcolor & 0x0000FF00) >> 8;
+            const Uint8 b = (oldcolor & 0x000000FF);
 
-            IGraphics->UnlockBitMap(lock);
+            newcolor |= (int)(r * cr) << 16;
+            newcolor |= (int)(g * cg) << 8;
+            newcolor |= (int)(b * cb);
 
-            result = true;
-        } else {
-            dprintf("Lock failed\n");
+            writeaddress[x] = newcolor;
         }
     }
 
-    return result;
+    IGraphics->UnlockBitMap(lock);
+
+    return true;
 }
 
 static bool
@@ -147,35 +150,28 @@ OS4_NeedRemodulation(SDL_Texture *texture)
 {
     OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
-    if (texture->color.r != texturedata->r ||
-        texture->color.g != texturedata->g ||
-        texture->color.b != texturedata->b ||
-        texturedata->finalbitmap == NULL) {
-
-        return true;
-    }
-
-    return false;
+    return (texture->color.r != texturedata->r ||
+            texture->color.g != texturedata->g ||
+            texture->color.b != texturedata->b ||
+            texturedata->finalbitmap == NULL);
 }
 
 bool OS4_SetTextureColorMod(SDL_Renderer *renderer, SDL_Texture *texture)
 {
-    /* Modulate only when needed, it's CPU heavy */
+    // Modulate only when needed, it's CPU heavy
     if (OS4_IsColorModEnabled(texture) && OS4_NeedRemodulation(texture)) {
         OS4_RenderData *data = (OS4_RenderData *)renderer->internal;
         OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
         if (!texturedata->rambuf) {
-            struct BitMap *oldRastPortBM;
-
-            if (!(texturedata->rambuf = SDL_malloc(texture->w * texture->h * sizeof(Uint32)))) {
-                dprintf("Failed to allocate ram buffer\n");
-                return SDL_OutOfMemory();
+            texturedata->rambuf = SDL_malloc(texture->w * texture->h * sizeof(Uint32));
+            if (!texturedata->rambuf) {
+                return false;
             }
 
-            /* Copy texture from VRAM to RAM buffer for faster color modulation. We also
-            temporarily borrow rastport from renderer */
-            oldRastPortBM = data->rastport.BitMap;
+            // Copy texture from VRAM to RAM buffer for faster color modulation.
+            // We also temporarily borrow rastport from renderer
+            struct BitMap *oldRastPortBM = data->rastport.BitMap;
 
             data->rastport.BitMap = texturedata->bitmap;
 
@@ -195,7 +191,8 @@ bool OS4_SetTextureColorMod(SDL_Renderer *renderer, SDL_Texture *texture)
         }
 
         if (!texturedata->finalbitmap) {
-            if (!(texturedata->finalbitmap = OS4_AllocBitMap(renderer, texture->w, texture->h, 32, PIXF_A8R8G8B8, "color modulation"))) {
+            texturedata->finalbitmap = OS4_AllocBitMap(renderer, texture->w, texture->h, 32, PIXF_A8R8G8B8, "color modulation");
+            if (!texturedata->finalbitmap) {
                 return SDL_OutOfMemory();
             }
         }
@@ -204,16 +201,27 @@ bool OS4_SetTextureColorMod(SDL_Renderer *renderer, SDL_Texture *texture)
             return SDL_SetError("RGB modulation failed");
         }
 
-        /* Remember last values so that we can avoid re-modulation with same parameters */
+        // Remember last values so that we can avoid re-modulation with same parameters
         texturedata->r = texture->color.r;
         texturedata->g = texture->color.g;
         texturedata->b = texture->color.b;
 
-        /* Workaround: color modulation cannot be batched due to texture manipulation */
+        // Workaround: color modulation cannot be batched due to texture manipulation
         SDL_FlushRenderer(renderer);
     }
 
     return true;
+}
+
+static void OS4_InvalidateColorModState(OS4_TextureData *texturedata)
+{
+    SDL_free(texturedata->rambuf);
+
+    texturedata->rambuf = NULL;
+
+    texturedata->r = -1.0f;
+    texturedata->g = -1.0f;
+    texturedata->b = -1.0f;
 }
 
 bool OS4_UpdateTexture(SDL_Renderer *renderer, SDL_Texture *texture,
@@ -246,7 +254,7 @@ bool OS4_UpdateTexture(SDL_Renderer *renderer, SDL_Texture *texture,
     }
 #endif
 
-    int32 ret = IGraphics->BltBitMapTags(
+    const int32 ret = IGraphics->BltBitMapTags(
         BLITA_Source, pixels,
         BLITA_SrcType, BLITT_ARGB32,
         BLITA_SrcBytesPerRow, pitch,
@@ -258,22 +266,10 @@ bool OS4_UpdateTexture(SDL_Renderer *renderer, SDL_Texture *texture,
         TAG_DONE);
 
     if (ret != -1) {
-        dprintf("BltBitMapTags(): %ld\n", ret);
-        return SDL_SetError("BltBitMapTags failed");
+        return SDL_SetError("BltBitMapTags(): %ld", ret);
     }
 
-    if (OS4_IsColorModEnabled(texture)) {
-        if (!texturedata->finalbitmap) {
-            if (!(texturedata->finalbitmap = OS4_AllocBitMap(renderer, texture->w, texture->h, 32, PIXF_A8R8G8B8, "color modulation"))) {
-                return SDL_OutOfMemory();
-            }
-        }
-
-        // This can be really slow, if done per frame
-        if (!OS4_ModulateRGB(texture, (Uint8 *)pixels, pitch)) {
-            return SDL_SetError("RGB modulation failed");
-        }
-    }
+    OS4_InvalidateColorModState(texturedata);
 
     return true;
 }
@@ -298,8 +294,7 @@ bool OS4_UpdateTextureYUV(SDL_Renderer *renderer, SDL_Texture *texture,
     OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
     if (texture->format != SDL_PIXELFORMAT_IYUV && texture->format != SDL_PIXELFORMAT_YV12) {
-        dprintf("Unsupported pixel format %d\n", texture->format);
-        return SDL_SetError("Unsupported texture format");
+        return SDL_SetError("Unsupported texture format %d", texture->format);
     }
 
     struct PlanarYUVInfo info;
@@ -309,57 +304,58 @@ bool OS4_UpdateTextureYUV(SDL_Renderer *renderer, SDL_Texture *texture,
         LBM_PlanarYUVInfo, &info,
         TAG_DONE);
 
-    if (texturedata->lock) {
-        struct YUVInfo src;
-        struct YUVInfo dst;
-
-        src.yPtr = (Uint8 *)Yplane;
-        src.uPtr = (Uint8 *)Uplane;
-        src.vPtr = (Uint8 *)Vplane;
-        src.yPitch = Ypitch;
-        src.uPitch = Upitch;
-        src.vPitch = Vpitch;
-
-        dst.yPtr = info.YMemory;
-        dst.uPtr = info.UMemory;
-        dst.vPtr = info.VMemory;
-        dst.yPitch = info.YBytesPerRow;
-        dst.uPitch = info.UBytesPerRow;
-        dst.vPitch = info.VBytesPerRow;
-
-        // dprintf("YMemory %p, UMemory %p, VMemory %p, YBytesPerRow %u, UBytesPerRow %u, VBytesPerRow %u\n",
-        //         dst.yPtr, dst.uPtr, dst.vPtr, dst.yPitch, dst.uPitch, dst.vPitch);
-
-        dst.yPtr += rect->x + rect->y * dst.yPitch;
-
-        for (int row = 0; row < rect->h; row++) {
-            IExec->CopyMem(src.yPtr, dst.yPtr, rect->w);
-
-            src.yPtr += src.yPitch;
-            dst.yPtr += dst.yPitch;
-        }
-
-        dst.uPtr += rect->x / 2 + rect->y / 2 * dst.uPitch;
-        dst.vPtr += rect->x / 2 + rect->y / 2 * dst.vPitch;
-
-        const ULONG bytesToCopy = (rect->w + 1) / 2;
-
-        for (int row = 0; row < (rect->h + 1) / 2; row++) {
-            IExec->CopyMem(src.uPtr, dst.uPtr, bytesToCopy);
-            IExec->CopyMem(src.vPtr, dst.vPtr, bytesToCopy);
-
-            src.uPtr += src.uPitch;
-            src.vPtr += src.vPitch;
-
-            dst.uPtr += dst.uPitch;
-            dst.vPtr += dst.vPitch;
-        }
-
-        IGraphics->UnlockBitMap(texturedata->lock);
-    } else {
-        dprintf("Lock failed\n");
+    if (!texturedata->lock) {
         return SDL_SetError("Lock failed");
     }
+
+    struct YUVInfo src;
+    struct YUVInfo dst;
+
+    src.yPtr = (Uint8 *)Yplane;
+    src.uPtr = (Uint8 *)Uplane;
+    src.vPtr = (Uint8 *)Vplane;
+    src.yPitch = Ypitch;
+    src.uPitch = Upitch;
+    src.vPitch = Vpitch;
+
+    dst.yPtr = info.YMemory;
+    dst.uPtr = info.UMemory;
+    dst.vPtr = info.VMemory;
+    dst.yPitch = info.YBytesPerRow;
+    dst.uPitch = info.UBytesPerRow;
+    dst.vPitch = info.VBytesPerRow;
+
+    // dprintf("YMemory %p, UMemory %p, VMemory %p, YBytesPerRow %u, UBytesPerRow %u, VBytesPerRow %u\n",
+    //         dst.yPtr, dst.uPtr, dst.vPtr, dst.yPitch, dst.uPitch, dst.vPitch);
+
+    dst.yPtr += rect->x + rect->y * dst.yPitch;
+
+    for (int row = 0; row < rect->h; row++) {
+        IExec->CopyMem(src.yPtr, dst.yPtr, rect->w);
+
+        src.yPtr += src.yPitch;
+        dst.yPtr += dst.yPitch;
+    }
+
+    dst.uPtr += rect->x / 2 + rect->y / 2 * dst.uPitch;
+    dst.vPtr += rect->x / 2 + rect->y / 2 * dst.vPitch;
+
+    const ULONG bytesToCopy = (rect->w + 1) / 2;
+
+    for (int row = 0; row < (rect->h + 1) / 2; row++) {
+        IExec->CopyMem(src.uPtr, dst.uPtr, bytesToCopy);
+        IExec->CopyMem(src.vPtr, dst.vPtr, bytesToCopy);
+
+        src.uPtr += src.uPitch;
+        src.vPtr += src.vPitch;
+
+        dst.uPtr += dst.uPitch;
+        dst.vPtr += dst.vPitch;
+    }
+
+    IGraphics->UnlockBitMap(texturedata->lock);
+
+    OS4_InvalidateColorModState(texturedata);
 
     return true;
 }
@@ -376,7 +372,7 @@ bool OS4_LockTexture(SDL_Renderer *renderer, SDL_Texture *texture,
     // dprintf("Called\n");
 
     if (texture->format != SDL_PIXELFORMAT_ARGB8888) {
-        // TODO: support YUV?
+        // TODO: support YUV
         dprintf("Unsupported pixel format %d\n", texture->format);
         return SDL_SetError("Unsupported pixel format");
     }
@@ -387,18 +383,14 @@ bool OS4_LockTexture(SDL_Renderer *renderer, SDL_Texture *texture,
         LBM_BytesPerRow, &bytesperrow,
         TAG_DONE);
 
-    if (texturedata->lock) {
-        *pixels =
-            (void *)((Uint8 *)baseaddress + rect->y * bytesperrow +
-                     rect->x * 4);
-
-        *pitch = bytesperrow;
-
-        return true;
+    if (!texturedata->lock) {
+        return SDL_SetError("Lock failed");
     }
 
-    dprintf("Lock failed\n");
-    return SDL_SetError("Lock failed");
+    *pixels = (void *)((Uint8 *)baseaddress + rect->y * bytesperrow + rect->x * 4);
+    *pitch = bytesperrow;
+
+    return true;
 }
 
 void OS4_UnlockTexture(SDL_Renderer *renderer, SDL_Texture *texture)
@@ -411,6 +403,8 @@ void OS4_UnlockTexture(SDL_Renderer *renderer, SDL_Texture *texture)
         IGraphics->UnlockBitMap(texturedata->lock);
         texturedata->lock = NULL;
     }
+
+    OS4_InvalidateColorModState(texturedata);
 }
 
 bool OS4_SetRenderTarget(SDL_Renderer *renderer, SDL_Texture *texture)
@@ -433,26 +427,27 @@ void OS4_DestroyTexture(SDL_Renderer *renderer, SDL_Texture *texture)
 {
     OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
-    if (texturedata) {
-        if (texturedata->bitmap) {
-            // dprintf("Freeing texture bitmap %p\n", texturedata->bitmap);
-
-            IGraphics->FreeBitMap(texturedata->bitmap);
-            texturedata->bitmap = NULL;
-        }
-
-        if (texturedata->finalbitmap) {
-            IGraphics->FreeBitMap(texturedata->finalbitmap);
-            texturedata->finalbitmap = NULL;
-        }
-
-        if (texturedata->rambuf) {
-            SDL_free(texturedata->rambuf);
-            texturedata->rambuf = NULL;
-        }
-
-        SDL_free(texturedata);
+    if (!texturedata) {
+        return;
     }
+
+    if (texturedata->bitmap) {
+        // dprintf("Freeing texture bitmap %p\n", texturedata->bitmap);
+        IGraphics->FreeBitMap(texturedata->bitmap);
+        texturedata->bitmap = NULL;
+    }
+
+    if (texturedata->finalbitmap) {
+        IGraphics->FreeBitMap(texturedata->finalbitmap);
+        texturedata->finalbitmap = NULL;
+    }
+
+    if (texturedata->rambuf) {
+        SDL_free(texturedata->rambuf);
+        texturedata->rambuf = NULL;
+    }
+
+    SDL_free(texturedata);
 }
 
-#endif /* !SDL_RENDER_DISABLED */
+#endif // !SDL_RENDER_DISABLED
