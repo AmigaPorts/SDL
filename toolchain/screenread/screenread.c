@@ -19,7 +19,7 @@
 #include <proto/exec.h>
 #include <proto/dos.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 #include <stdio.h>
