@@ -316,12 +316,12 @@ CFLAGS_UPSTREAM = $(CFLAGS) -include examples/upstream/amiga_test_preamble.h
 native-examples: $(TARGET) $(TEST_LIB)
 	$(CC) $(CFLAGS) -o examples/test_bare examples/test_bare.c
 	@echo "Built examples/test_bare (no SDL)"
-	$(CC) $(CFLAGS) -o examples/test_beep examples/test_beep.c -lamiga
+	$(CC) $(CFLAGS) -o examples/test_beep examples/test_beep.c -lamigawos
 	@echo "Built examples/test_beep (no SDL, audio.device test)"
 	@if [ -f lib/SDL2_mixer/libSDL2_mixer.a ]; then \
 		$(CC) $(CFLAGS) -Ilib/SDL2_mixer/include \
 			-o examples/test_mixer examples/test_mixer.c \
-			-Llib/SDL2_mixer -L. -lSDL2_mixer -lSDL2 -ldebug -lamiga -lm -lstubs && \
+			-Llib/SDL2_mixer -L. -lSDL2_mixer -lSDL2 -lamigawos && \
 		echo "Built examples/test_mixer (SDL2_mixer)"; \
 	fi
 	@grep -v '^#' tests.txt | grep -v '^\s*$$' | grep -v test_bare | while read t cat tier deps rest; do \
@@ -332,8 +332,8 @@ native-examples: $(TARGET) $(TEST_LIB)
 			src="examples/$$t.c"; \
 			cf="$(CFLAGS)"; \
 		fi; \
-		libs="-L. -lSDL2 -ldebug -lamiga -lm -lstubs"; \
-		case "$$deps" in *TEST*) libs="-L. -lSDL2_test -lSDL2 -ldebug -lamiga -lm -lstubs" ;; esac; \
+		libs="-L. -lSDL2 -lamigawos"; \
+		case "$$deps" in *TEST*) libs="-L. -lSDL2_test -lSDL2 -lamigawos" ;; esac; \
 		utils=""; \
 		case "$$deps" in \
 			*UTILS*) \
