@@ -335,13 +335,13 @@ OS4_FillVertexData(OS4_Vertex vertices[4], const SDL_FRect *srcrect, const SDL_F
     float top = srcrect->y;
     float bottom = top + srcrect->h;
 
-    if (flip == SDL_FLIP_HORIZONTAL) {
+    if (flip & SDL_FLIP_HORIZONTAL) {
         const float tmp = left;
         left = right;
         right = tmp;
     }
 
-    if (flip == SDL_FLIP_VERTICAL) {
+    if (flip & SDL_FLIP_VERTICAL) {
         const float tmp = bottom;
         bottom = top;
         top = tmp;
