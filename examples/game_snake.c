@@ -19,7 +19,7 @@
 #include "SDL.h"
 
 /* amiport: AmigaOS version string and stack */
-static const char *verstag = "$VER: game_snake 1.0 (28.03.2026)";
+static const char verstag[] __attribute__((used)) = "$VER: game_snake 1.0 (28.03.2026)";
 long __stack = 32768;
 
 #define WINDOW_WIDTH 320
