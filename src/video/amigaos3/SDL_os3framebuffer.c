@@ -224,8 +224,8 @@ int OS3_CreateWindowFramebuffer(_THIS, SDL_Window *window,
     /* Pre-allocate scaling resources if window > surface */
     {
         OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
-        int win_w = data->window->Width;
-        int win_h = data->window->Height;
+        int win_w = (data && data->window) ? data->window->Width : 0;
+        int win_h = (data && data->window) ? data->window->Height : 0;
         if (win_w > w || win_h > h) {
             struct BitMap *friend_bm = data->window->RPort->BitMap;
             struct BitMap *scale_bm = AllocBitMap(w, h,

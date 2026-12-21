@@ -412,7 +412,7 @@ int OS3_CreateWindow(_THIS, SDL_Window *window)
 #endif
 
     if (fullscreen) {
-        rc = OS3_OpenFullscreen(data, window->w, window->h);
+        rc = 0;
     } else {
         rc = OS3_OpenWindowed(data, window);
     }
