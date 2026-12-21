@@ -153,7 +153,7 @@ void OS3_DestroyWindowFramebuffer(_THIS, SDL_Window *window);
 static void MemcpyARGB_to_BGRA(Uint32 *dst, const Uint32 *src, int count)
 {
     int i;
-#ifdef __GNUC__
+#if defined(__GNUC__) && !defined(WARPUP)
     for (i = 0; i < count; i++) {
         Uint32 p = src[i];
         __asm__ volatile (
