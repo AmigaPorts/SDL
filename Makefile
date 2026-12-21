@@ -122,6 +122,16 @@ SRCS_VIDEO_OS3 = \
 	src/video/amigaos3/SDL_os3mouse.c \
 	src/video/amigaos3/SDL_os3aga.c
 
+MINIGL ?= 0
+MINIGL_SDK ?=
+ifeq ($(MINIGL),1)
+CFLAGS += -DSDL_AMIGAOS3_MINIGL
+SRCS_VIDEO_OS3 += src/video/amigaos3/SDL_os3opengl.c
+ifneq ($(MINIGL_SDK),)
+CFLAGS += -I$(MINIGL_SDK)
+endif
+endif
+
 # Kalms c2p assembly (assembled with vasm, not gcc)
 # BPLSIZE = offset between bitplanes = screen_width * screen_height / 8
 # Default: 320x256 PAL = 10240 bytes
@@ -394,6 +404,18 @@ release:
 
 release-dry-run:
 	scripts/release.sh --dry-run
+
+ifeq ($(MINIGL),1)
+.PHONY: gl-example gl-existing-example
+
+gl-example: $(TARGET)
+	$(CC) $(CFLAGS) -o examples/test_gl_minigl examples/test_gl_minigl.c \
+		-L. -lSDL2 -lminigl -ldebug -lamiga -lm -lstubs
+
+gl-existing-example: $(TARGET)
+	$(CC) $(CFLAGS) -o examples/test_gl_existing_window examples/test_gl_existing_window.c \
+		-L. -lSDL2 -lminigl -ldebug -lamiga -lm -lstubs
+endif
 
 # --- Dependencies ---
 # TODO: Auto-generate with -MMD -MP

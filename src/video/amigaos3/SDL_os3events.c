@@ -19,6 +19,9 @@
 
 #include "SDL_os3video.h"
 #include "SDL_os3events.h"
+#if defined(SDL_AMIGAOS3_MINIGL)
+#include "SDL_os3opengl.h"
+#endif
 #include "../../events/SDL_events_c.h"
 #include "../../events/SDL_keyboard_c.h"
 #include "../../events/SDL_mouse_c.h"
@@ -232,7 +235,11 @@ void OS3_PumpEvents(_THIS)
     /* Walk all open SDL windows and drain their IDCMP queues */
     for (sdlwin = _this->windows; sdlwin; sdlwin = sdlwin->next) {
         data = (OS3_WindowData *)sdlwin->driverdata;
+#if defined(SDL_AMIGAOS3_MINIGL)
+        if (!data || !data->window || !data->window->UserPort || data->external_window) {
+#else
         if (!data || !data->window) {
+#endif
             continue;
         }
 
@@ -268,10 +275,26 @@ void OS3_PumpEvents(_THIS)
                 break;
 
             case IDCMP_NEWSIZE:
+#if defined(SDL_AMIGAOS3_MINIGL)
+            {
+                int neww = (int)intuiwin->Width - (int)intuiwin->BorderLeft - (int)intuiwin->BorderRight;
+                int newh = (int)intuiwin->Height - (int)intuiwin->BorderTop - (int)intuiwin->BorderBottom;
+                if (neww <= 0) neww = (int)intuiwin->GZZWidth;
+                if (newh <= 0) newh = (int)intuiwin->GZZHeight;
+#if defined(SDL_VIDEO_OPENGL)
+                if (data->is_opengl) {
+                    OS3_GL_ResizeWindow(_this, sdlwin, neww, newh);
+                }
+#endif
+                SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_RESIZED, neww, newh);
+                break;
+            }
+#else
                 SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_RESIZED,
                                     (int)intuiwin->GZZWidth,
                                     (int)intuiwin->GZZHeight);
                 break;
+#endif
 
             case IDCMP_ACTIVEWINDOW:
                 SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_FOCUS_GAINED, 0, 0);

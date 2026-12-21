@@ -158,6 +158,9 @@
 /* --- VIDEO DRIVERS --- */
 #define SDL_VIDEO_DRIVER_AMIGAOS3   1
 #define SDL_VIDEO_DRIVER_DUMMY      1   /* fallback */
+#if defined(SDL_AMIGAOS3_MINIGL) && !defined(WARPUP)
+#define SDL_VIDEO_OPENGL            1   /* minigl.library backend (68k) */
+#endif
 
 /* --- AUDIO DRIVERS --- */
 #define SDL_AUDIO_DRIVER_AHI        1

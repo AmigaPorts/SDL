@@ -25,6 +25,9 @@
 #include "SDL_os3framebuffer.h"
 #include "SDL_os3events.h"
 #include "SDL_os3mouse.h"
+#if defined(SDL_AMIGAOS3_MINIGL) && defined(SDL_VIDEO_OPENGL)
+#include "SDL_os3opengl.h"
+#endif
 #include "../SDL_sysvideo.h"
 #include "../../events/SDL_events_c.h"
 
@@ -83,12 +86,30 @@ static SDL_VideoDevice *OS3_CreateDevice(void)
 
     /* Window */
     device->CreateSDLWindow  = OS3_CreateWindow;
+#if defined(SDL_AMIGAOS3_MINIGL)
+    device->CreateSDLWindowFrom = OS3_CreateWindowFrom;
+#endif
     device->DestroyWindow    = OS3_DestroyWindow;
     device->SetWindowTitle   = OS3_SetWindowTitle;
     device->SetWindowFullscreen = OS3_SetWindowFullscreen;
     device->ShowWindow       = OS3_ShowWindow;
     device->HideWindow       = OS3_HideWindow;
     device->RaiseWindow      = OS3_RaiseWindow;
+
+#if defined(SDL_AMIGAOS3_MINIGL) && defined(SDL_VIDEO_OPENGL)
+    /* OpenGL via shared minigl.library */
+    device->GL_LoadLibrary      = OS3_GL_LoadLibrary;
+    device->GL_UnloadLibrary    = OS3_GL_UnloadLibrary;
+    device->GL_GetProcAddress   = OS3_GL_GetProcAddress;
+    device->GL_CreateContext    = OS3_GL_CreateContext;
+    device->GL_DeleteContext    = OS3_GL_DeleteContext;
+    device->GL_MakeCurrent      = OS3_GL_MakeCurrent;
+    device->GL_GetDrawableSize  = OS3_GL_GetDrawableSize;
+    device->GL_SetSwapInterval  = OS3_GL_SetSwapInterval;
+    device->GL_GetSwapInterval  = OS3_GL_GetSwapInterval;
+    device->GL_SwapWindow       = OS3_GL_SwapWindow;
+    device->GL_DefaultProfileConfig = OS3_GL_DefaultProfileConfig;
+#endif
 
     /* Framebuffer (software renderer path) */
     device->CreateWindowFramebuffer  = OS3_CreateWindowFramebuffer;

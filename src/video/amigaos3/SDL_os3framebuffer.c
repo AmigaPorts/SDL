@@ -179,6 +179,12 @@ int OS3_CreateWindowFramebuffer(_THIS, SDL_Window *window,
                                 Uint32 *format, void **pixels,
                                 int *pitch)
 {
+#if defined(SDL_AMIGAOS3_MINIGL)
+    if (window->flags & SDL_WINDOW_OPENGL) {
+        return SDL_SetError("OS3: OpenGL windows do not use the SDL software framebuffer");
+    }
+
+#endif
     SDL_Surface *surface;
     int w, h;
 

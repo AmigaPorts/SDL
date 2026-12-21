@@ -2708,6 +2708,16 @@ int SDL_SetWindowFullscreen(SDL_Window *window, Uint32 flags)
         return 0;
     }
 
+#if SDL_VIDEO_DRIVER_AMIGAOS3 && defined(SDL_AMIGAOS3_MINIGL)
+    /* FromWindow contexts cannot migrate to a replacement native window.
+     * Reject before SDL changes display modes or fullscreen bookkeeping. */
+    {
+        extern SDL_bool OS3_HasFixedNativeWindow(SDL_Window *window);
+        if (SDL_strcmp(_this->name, "amigaos3") == 0 && OS3_HasFixedNativeWindow(window)) {
+            return SDL_SetError("OS3: cannot change fullscreen on a foreign window or with a live GL context");
+        }
+    }
+#endif
     /* clear the previous flags and OR in the new ones */
     oldflags = window->flags & FULLSCREEN_MASK;
     window->flags &= ~FULLSCREEN_MASK;
@@ -3904,6 +3914,53 @@ int SDL_GL_SetAttribute(SDL_GLattr attr, int value)
 
 int SDL_GL_GetAttribute(SDL_GLattr attr, int *value)
 {
+#if defined(__AMIGAOS3__) && defined(SDL_VIDEO_OPENGL) && defined(SDL_AMIGAOS3_MINIGL)
+    /*
+     * minigl.library exposes an OpenGL 1.x style API and does not provide
+     * the desktop OpenGL 3 framebuffer attachment enums used by SDL2's
+     * generic attribute-query path.  The AmigaOS3 backend negotiates the
+     * context from gl_config, so report those negotiated/requested values
+     * directly instead of pulling in GL3/FBO-only queries.
+     */
+    if (!value) {
+        return SDL_InvalidParamError("value");
+    }
+    if (!_this) {
+        return SDL_UninitializedVideo();
+    }
+
+    switch (attr) {
+    case SDL_GL_RED_SIZE:                    *value = _this->gl_config.red_size; return 0;
+    case SDL_GL_GREEN_SIZE:                  *value = _this->gl_config.green_size; return 0;
+    case SDL_GL_BLUE_SIZE:                   *value = _this->gl_config.blue_size; return 0;
+    case SDL_GL_ALPHA_SIZE:                  *value = _this->gl_config.alpha_size; return 0;
+    case SDL_GL_DOUBLEBUFFER:                *value = _this->gl_config.double_buffer; return 0;
+    case SDL_GL_BUFFER_SIZE:                 *value = _this->gl_config.buffer_size; return 0;
+    case SDL_GL_DEPTH_SIZE:                  *value = _this->gl_config.depth_size; return 0;
+    case SDL_GL_STENCIL_SIZE:                *value = _this->gl_config.stencil_size; return 0;
+    case SDL_GL_ACCUM_RED_SIZE:              *value = _this->gl_config.accum_red_size; return 0;
+    case SDL_GL_ACCUM_GREEN_SIZE:            *value = _this->gl_config.accum_green_size; return 0;
+    case SDL_GL_ACCUM_BLUE_SIZE:             *value = _this->gl_config.accum_blue_size; return 0;
+    case SDL_GL_ACCUM_ALPHA_SIZE:            *value = _this->gl_config.accum_alpha_size; return 0;
+    case SDL_GL_STEREO:                      *value = _this->gl_config.stereo; return 0;
+    case SDL_GL_MULTISAMPLEBUFFERS:          *value = _this->gl_config.multisamplebuffers; return 0;
+    case SDL_GL_MULTISAMPLESAMPLES:          *value = _this->gl_config.multisamplesamples; return 0;
+    case SDL_GL_ACCELERATED_VISUAL:          *value = (_this->gl_config.accelerated != 0); return 0;
+    case SDL_GL_RETAINED_BACKING:            *value = _this->gl_config.retained_backing; return 0;
+    case SDL_GL_CONTEXT_MAJOR_VERSION:       *value = _this->gl_config.major_version; return 0;
+    case SDL_GL_CONTEXT_MINOR_VERSION:       *value = _this->gl_config.minor_version; return 0;
+    case SDL_GL_CONTEXT_FLAGS:               *value = _this->gl_config.flags; return 0;
+    case SDL_GL_CONTEXT_PROFILE_MASK:        *value = _this->gl_config.profile_mask; return 0;
+    case SDL_GL_SHARE_WITH_CURRENT_CONTEXT:  *value = _this->gl_config.share_with_current_context; return 0;
+    case SDL_GL_FRAMEBUFFER_SRGB_CAPABLE:    *value = _this->gl_config.framebuffer_srgb_capable; return 0;
+    case SDL_GL_CONTEXT_NO_ERROR:            *value = _this->gl_config.no_error; return 0;
+    case SDL_GL_FLOATBUFFERS:                *value = _this->gl_config.floatbuffers; return 0;
+    case SDL_GL_CONTEXT_EGL:                 *value = 0; return 0;
+    case SDL_GL_CONTEXT_RELEASE_BEHAVIOR:    *value = 0; return 0;
+    default:
+        return SDL_SetError("Unknown OpenGL attribute");
+    }
+#else
 #if defined(SDL_VIDEO_OPENGL) || defined(SDL_VIDEO_OPENGL_ES) || defined(SDL_VIDEO_OPENGL_ES2)
     GLenum(APIENTRY * glGetErrorFunc)(void);
     GLenum attrib = 0;
@@ -4169,6 +4226,7 @@ int SDL_GL_GetAttribute(SDL_GLattr attr, int *value)
 #else
     return SDL_Unsupported();
 #endif /* SDL_VIDEO_OPENGL */
+#endif /* __AMIGAOS3__ && SDL_VIDEO_OPENGL */
 }
 
 #define NOT_AN_OPENGL_WINDOW "The specified window isn't an OpenGL window"

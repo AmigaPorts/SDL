@@ -37,6 +37,9 @@
 #include "SDL_os3video.h"
 #include "SDL_os3window.h"
 #include "SDL_os3framebuffer.h"
+#if defined(SDL_AMIGAOS3_MINIGL)
+#include "SDL_os3opengl.h"
+#endif
 #include "../../events/SDL_windowevents_c.h"
 #include "SDL_hints.h"
 
@@ -129,6 +132,9 @@ ULONG OS3_FindRTGMode(int want_w, int want_h, int want_depth)
 /* --- Internal: close window and screen, leaving driverdata allocated --- */
 static void OS3_CloseWindowAndScreen(OS3_WindowData *data)
 {
+#if defined(SDL_AMIGAOS3_MINIGL)
+    if (data->external_window) return;
+#endif
     if (data->window) {
         ClearPointer(data->window);
         CloseWindow(data->window);
@@ -396,6 +402,15 @@ int OS3_CreateWindow(_THIS, SDL_Window *window)
 
     fullscreen = (window->flags & SDL_WINDOW_FULLSCREEN) ? 1 : 0;
 
+#if defined(SDL_AMIGAOS3_MINIGL)
+    /* MiniGL borrows the same native window as the SDL window backend. */
+    data->is_opengl = (window->flags & SDL_WINDOW_OPENGL) != 0;
+    if (data->is_opengl && !CyberGfxBase) {
+        SDL_free(data);
+        return SDL_SetError("OS3: MiniGL requires an RTG display");
+    }
+#endif
+
     if (fullscreen) {
         rc = OS3_OpenFullscreen(data, window->w, window->h);
     } else {
@@ -411,6 +426,51 @@ int OS3_CreateWindow(_THIS, SDL_Window *window)
     return 0;
 }
 
+#if defined(SDL_AMIGAOS3_MINIGL)
+int OS3_CreateWindowFrom(_THIS, SDL_Window *window, const void *native)
+{
+    struct Window *iwin = (struct Window *)native;
+    OS3_WindowData *data;
+    SDL_Window *other;
+    int w, h;
+
+    if (!iwin || !iwin->WScreen || !iwin->RPort || !iwin->RPort->BitMap)
+        return SDL_SetError("OS3: SDL_CreateWindowFrom requires a live Intuition Window");
+    if (!(window->flags & SDL_WINDOW_OPENGL))
+        return SDL_SetError("OS3: set SDL_HINT_VIDEO_FOREIGN_WINDOW_OPENGL before wrapping a window");
+    if (!CyberGfxBase || GetBitMapAttr(iwin->RPort->BitMap, BMA_DEPTH) <= 8)
+        return SDL_SetError("OS3: foreign OpenGL windows require a true-color RTG display");
+    for (other = _this->windows; other; other = other->next) {
+        data = (OS3_WindowData *)other->driverdata;
+        if (data && data->window == iwin)
+            return SDL_SetError("OS3: native window already has an SDL wrapper");
+    }
+    w = iwin->Width - iwin->BorderLeft - iwin->BorderRight;
+    h = iwin->Height - iwin->BorderTop - iwin->BorderBottom;
+    if (w <= 0 || h <= 0)
+        return SDL_SetError("OS3: native window has no drawable client area");
+    data = (OS3_WindowData *)SDL_calloc(1, sizeof(*data));
+    if (!data) return SDL_OutOfMemory();
+    data->window = iwin;
+    /* screen is reserved for screens owned by SDL, never the host screen. */
+    data->external_window = 1;
+    data->is_opengl = 1;
+    window->driverdata = data;
+    window->x = iwin->LeftEdge;
+    window->y = iwin->TopEdge;
+    window->w = w;
+    window->h = h;
+    window->flags |= SDL_WINDOW_SHOWN;
+    return 0;
+}
+
+SDL_bool OS3_HasFixedNativeWindow(SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+    return data && (data->external_window || data->gl_context) ? SDL_TRUE : SDL_FALSE;
+}
+#endif
+
 void OS3_SetWindowFullscreen(_THIS, SDL_Window *window,
                              SDL_VideoDisplay *display, SDL_bool fullscreen)
 {
@@ -418,9 +478,30 @@ void OS3_SetWindowFullscreen(_THIS, SDL_Window *window,
     OS3_DisplayData *disp_data = display ? (OS3_DisplayData *)display->driverdata : NULL;
     struct Window *iwin;
 
+#if defined(SDL_AMIGAOS3_MINIGL)
+    if (!data || data->external_window || window->is_destroying) {
+        return;
+    }
+
+    /* Never replace a native window while a context is borrowing it. */
+    if (data->gl_context) {
+        /* Keep the ownership state established when the window was opened. */
+#if defined(SDL_VIDEO_OPENGL)
+        if (data->gl_context && data->window) {
+            int iw = data->window->Width - data->window->BorderLeft - data->window->BorderRight;
+            int ih = data->window->Height - data->window->BorderTop - data->window->BorderBottom;
+            if (iw > 0 && ih > 0) {
+                OS3_GL_ResizeWindow(_this, window, iw, ih);
+            }
+        }
+#endif
+        return;
+    }
+#else
     if (!data || window->is_destroying) {
         return;
     }
+#endif
 
     /* Destroy framebuffer -- it will be recreated on next
      * UpdateWindowFramebuffer with the new window's RastPort */
@@ -501,6 +582,12 @@ void OS3_DestroyWindow(_THIS, SDL_Window *window)
     /* Destroy framebuffer surface first */
     OS3_DestroyWindowFramebuffer(_this, window);
 
+#if defined(SDL_AMIGAOS3_MINIGL) && defined(SDL_VIDEO_OPENGL)
+    if (data->gl_context) {
+        /* Context must be deleted while its borrowed native window is live. */
+        OS3_GL_DeleteContext(_this, (SDL_GLContext)data->gl_context);
+    }
+#endif
     /* Close window before screen -- mandatory order per ADCD */
     OS3_CloseWindowAndScreen(data);
 
@@ -512,7 +599,11 @@ void OS3_SetWindowTitle(_THIS, SDL_Window *window)
 {
     OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
 
+#if defined(SDL_AMIGAOS3_MINIGL)
+    if (!data || !data->window || data->external_window) {
+#else
     if (!data || !data->window) {
+#endif
         return;
     }
 
@@ -540,7 +631,11 @@ void OS3_RaiseWindow(_THIS, SDL_Window *window)
 {
     OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
 
+#if defined(SDL_AMIGAOS3_MINIGL)
+    if (!data || !data->window || data->external_window) {
+#else
     if (!data || !data->window) {
+#endif
         return;
     }
 
