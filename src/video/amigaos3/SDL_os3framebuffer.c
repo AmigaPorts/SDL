@@ -319,9 +319,9 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
 
     /* --- RTG path --- */
     {
-        int win_w = data->window->Width;
-        int win_h = data->window->Height;
-        int need_scale = (win_w > surface->w || win_h > surface->h);
+        int win_w = data->is_fullscreen ? data->window->Width : data->window->GZZWidth;
+        int win_h = data->is_fullscreen ? data->window->Height : data->window->GZZHeight;
+        int need_scale = data->is_fullscreen && (win_w > surface->w || win_h > surface->h);
 
 #ifdef SDL_OS3_PROFILE
         /* PRE-SPLIT: increment call_count AND dump regardless of which branch
@@ -407,7 +407,7 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
             ULONG _t0, _t1;
 #endif
 
-            if (GetCyberMapAttr(win_bm, CYBRMATTR_ISCYBERGFX)) {
+            if (data->is_fullscreen && GetCyberMapAttr(win_bm, CYBRMATTR_ISCYBERGFX)) {
                 ULONG bm_base = 0, bm_pitch = 0;
                 ULONG bm_pixfmt = 0, bm_bppix = 0;
                 APTR lock;
