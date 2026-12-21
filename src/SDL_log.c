@@ -40,7 +40,7 @@
 #include <android/log.h>
 #endif
 
-#if defined(__AMIGAOS3__) && defined(SDL_OS3_DEBUG)
+#if defined(__AMIGAOS3__) && (defined(SDL_OS3_DEBUG) || defined(SDL_WOS_DEBUG))
 #ifdef WARPUP
 #pragma pack(push,2)
 #endif
@@ -594,15 +594,21 @@ static void SDLCALL SDL_LogOutput(void *userdata, int category, SDL_LogPriority 
         }
     }
 #endif
-#if defined(__AMIGAOS3__) && defined(SDL_OS3_DEBUG)
+#if defined(__AMIGAOS3__) && (defined(SDL_OS3_DEBUG) || defined(SDL_WOS_DEBUG))
     /* Write SDL_Log output to WORK:sdl_log.txt so it survives crashes.
      * Uses Forbid/Permit for safety from any task context. */
     {
         BPTR fh;
         Forbid();
+#if defined(WARPUP) && defined(SDL_WOS_DEBUG)
+        fh = Open((CONST_STRPTR)"PROGDIR:sdl_log.txt", MODE_OLDFILE);
+        if (fh) Seek(fh, 0, OFFSET_END);
+        else fh = Open((CONST_STRPTR)"PROGDIR:sdl_log.txt", MODE_NEWFILE);
+#else
         fh = Open((CONST_STRPTR)"WORK:sdl_log.txt", MODE_OLDFILE);
         if (fh) Seek(fh, 0, OFFSET_END);
         else fh = Open((CONST_STRPTR)"WORK:sdl_log.txt", MODE_NEWFILE);
+#endif
         if (fh) {
             FPuts(fh, SDL_priority_prefixes[priority]);
             FPuts(fh, ": ");

@@ -4358,18 +4358,18 @@ static void SDL_RenderSimulateVSync(SDL_Renderer *renderer)
 void SDL_RenderPresent(SDL_Renderer *renderer)
 {
     SDL_bool presented = SDL_TRUE;
-#ifdef SDL_OS3_DEBUG
+#if defined(SDL_OS3_DEBUG) || defined(SDL_WOS_DEBUG)
     static int rp_frame = 0;
     Uint32 rp_t0, rp_t1, rp_t2;
 #endif
 
     CHECK_RENDERER_MAGIC(renderer, );
 
-#ifdef SDL_OS3_DEBUG
+#if defined(SDL_OS3_DEBUG) || defined(SDL_WOS_DEBUG)
     rp_t0 = SDL_GetTicks();
 #endif
     FlushRenderCommands(renderer); /* time to send everything to the GPU! */
-#ifdef SDL_OS3_DEBUG
+#if defined(SDL_OS3_DEBUG) || defined(SDL_WOS_DEBUG)
     rp_t1 = SDL_GetTicks();
 #endif
 
@@ -4382,7 +4382,7 @@ void SDL_RenderPresent(SDL_Renderer *renderer)
         if (renderer->RenderPresent(renderer) < 0) {
         presented = SDL_FALSE;
     }
-#ifdef SDL_OS3_DEBUG
+#if defined(SDL_OS3_DEBUG) || defined(SDL_WOS_DEBUG)
     rp_t2 = SDL_GetTicks();
     if (rp_frame < 10) {
         SDL_Log("RP%d: flush=%lu present=%lu total=%lu",
