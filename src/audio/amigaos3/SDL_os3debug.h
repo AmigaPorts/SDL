@@ -22,7 +22,7 @@
 #include <string.h>
 #include <stdio.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 /* Write debug line to WORK:sdl_debug.log.

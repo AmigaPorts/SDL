@@ -25,7 +25,7 @@
 #include <proto/cybergraphics.h>
 #include <cybergraphx/cybergraphics.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 #ifdef SDL_OS3_PROFILE

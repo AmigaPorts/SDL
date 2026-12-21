@@ -16,7 +16,7 @@
 #endif
 #include <proto/graphics.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 #if defined(SDL_AMIGAOS3_AGA) && !defined(WARPUP)

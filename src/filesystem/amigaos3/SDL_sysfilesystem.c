@@ -43,7 +43,7 @@
 #include <proto/exec.h>
 #include <proto/dos.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 /* Create a directory, ignoring ERROR_OBJECT_EXISTS (already exists). */

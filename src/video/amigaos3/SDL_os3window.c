@@ -32,7 +32,7 @@
 #include <graphics/modeid.h>   /* BIDTAG_* for BestModeID (AGA mode selection) */
 #include <graphics/displayinfo.h>  /* DisplayInfo, DimensionInfo for P96 fallback */
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 #include "SDL_os3video.h"
 #include "SDL_os3window.h"

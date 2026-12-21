@@ -19,7 +19,7 @@
 #include <proto/exec.h>
 #include <exec/tasks.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 /* TLS entry: one per task that has TLS data */

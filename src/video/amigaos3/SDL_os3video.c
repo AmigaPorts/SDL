@@ -18,7 +18,7 @@
 #include <proto/dos.h>
 #include <graphics/gfxbase.h>  /* ChipRevBits0, GFXF_AA_ALICE/LISA for AGA detection */
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 #include "SDL_os3video.h"
 #include "SDL_os3window.h"

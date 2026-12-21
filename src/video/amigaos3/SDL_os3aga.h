@@ -14,7 +14,7 @@
 #include <intuition/screens.h>
 #include <graphics/gfx.h>      /* struct BitMap */
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 /* Convert SDL_Palette to LoadRGB32 format and apply to AGA screen. */
