@@ -181,7 +181,11 @@
 #endif
 
 /* --- TIMER --- */
+#if defined(WARPUP)
+#define SDL_TIMER_WARPOS            1
+#else
 #define SDL_TIMER_AMIGAOS3          1
+#endif
 
 /* --- JOYSTICK --- */
 #define SDL_JOYSTICK_AMIGAOS3       1

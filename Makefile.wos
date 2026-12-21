@@ -170,7 +170,7 @@ SRCS_TIMER_CORE = \
 	src/timer/SDL_timer.c
 
 SRCS_TIMER_OS3 = \
-	src/timer/amigaos3/SDL_systimer.c
+	src/timer/warpos/SDL_systimer.c
 
 SRCS_TIMER = $(SRCS_TIMER_CORE) $(SRCS_TIMER_OS3)
 
