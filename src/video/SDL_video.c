@@ -1612,7 +1612,7 @@ static int SDL_UpdateFullscreenMode(SDL_Window *window, SDL_bool fullscreen)
     return 0;
 }
 
-#ifdef __AMIGAOS4__
+#if defined(__AMIGAOS4__) || defined(SDL_VIDEO_DRIVER_AMIGAOS3)
     /* Without this hack, SDL would trigger us to open a window before screen which causes unnecessary
     work, because then we would have to close the window first and re-open it on the custom screen */
     #define CREATE_FLAGS \
