@@ -110,7 +110,7 @@ OS4_AllocBitMap(SDL_Renderer *renderer, int width, int height, int depth, PIX_FM
         TAG_DONE);
 
     if (bitmap) {
-        /* Fill with zeroes, similar to SW renderer surface creation */
+        // Fill with zeroes, similar to SW renderer surface creation
         struct RastPort rp;
         IGraphics->InitRastPort(&rp);
         rp.BitMap = bitmap;
@@ -171,7 +171,7 @@ OS4_WindowEvent(SDL_Renderer *renderer, const SDL_WindowEvent *event)
 
     if (event->type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
 
-        /* Next time ActivateRenderer() is called, new bitmap will be created */
+        // Next time ActivateRenderer() is called, new bitmap will be created
         if (data->bitmap) {
 
             dprintf("Freeing renderer bitmap %p\n", data->bitmap);
@@ -186,20 +186,20 @@ OS4_WindowEvent(SDL_Renderer *renderer, const SDL_WindowEvent *event)
 static bool
 OS4_GetBitMapSize(SDL_Renderer *renderer, struct BitMap *bitmap, int *w, int *h)
 {
-    if (bitmap) {
-        if (w) {
-            *w = IGraphics->GetBitMapAttr(bitmap, BMA_ACTUALWIDTH);
-            // dprintf("w=%d\n", *w);
-        }
-        if (h) {
-            *h = IGraphics->GetBitMapAttr(bitmap, BMA_HEIGHT);
-            // dprintf("h=%d\n", *h);
-        }
-
-        return true;
-    } else {
+    if (!bitmap) {
         return SDL_SetError("NULL bitmap");
     }
+
+    if (w) {
+        *w = IGraphics->GetBitMapAttr(bitmap, BMA_ACTUALWIDTH);
+        // dprintf("w=%d\n", *w);
+    }
+    if (h) {
+        *h = IGraphics->GetBitMapAttr(bitmap, BMA_HEIGHT);
+        // dprintf("h=%d\n", *h);
+    }
+
+    return true;
 }
 
 static bool
@@ -214,32 +214,32 @@ OS4_GetOutputSize(SDL_Renderer *renderer, int *w, int *h)
     return OS4_GetBitMapSize(renderer, bitmap, w, h);
 }
 
-/* Special function to set our 1 * 1 * 32 bitmap */
+// Special function to set our 1 * 1 * 32 bitmap
 static bool
 OS4_SetSolidColor(SDL_Renderer *renderer, Uint32 color)
 {
     OS4_RenderData *data = (OS4_RenderData *)renderer->internal;
 
-    if (data->solidcolor) {
-        APTR baseaddress;
-
-        APTR lock = IGraphics->LockBitMapTags(
-            data->solidcolor,
-            LBM_BaseAddress, &baseaddress,
-            TAG_DONE);
-
-        if (lock) {
-            *(Uint32 *)baseaddress = color;
-
-            IGraphics->UnlockBitMap(lock);
-
-            return true;
-        } else {
-            dprintf("Lock failed\n");
-        }
+    if (!data->solidcolor) {
+        return SDL_SetError("Solid color bitmap NULL");
     }
 
-    return false;
+    APTR baseaddress;
+
+    APTR lock = IGraphics->LockBitMapTags(
+        data->solidcolor,
+        LBM_BaseAddress, &baseaddress,
+        TAG_DONE);
+
+    if (!lock) {
+        return SDL_SetError("Lock failed");
+    }
+
+    *(Uint32 *)baseaddress = color;
+
+    IGraphics->UnlockBitMap(lock);
+
+    return true;
 }
 
 static uint32
@@ -402,7 +402,7 @@ OS4_RenderFillRects(SDL_Renderer *renderer, const SDL_FRect *rects, int count, S
     // Sint32 s = SDL_GetTicks();
 
     if (!bitmap) {
-        return false;
+        return SDL_SetError("Bitmap NULL");
     }
 
     if (mode == SDL_BLENDMODE_NONE) {
@@ -434,7 +434,7 @@ OS4_RenderFillRects(SDL_Renderer *renderer, const SDL_FRect *rects, int count, S
         Uint32 colormod;
 
         if (!data->solidcolor) {
-            return false;
+            return SDL_SetError("Solid color missing");
         }
 
         colormod = a << 24 | r << 16 | g << 8 | b;
@@ -444,7 +444,7 @@ OS4_RenderFillRects(SDL_Renderer *renderer, const SDL_FRect *rects, int count, S
             return false;
         }
 
-        /* TODO: batch */
+        // TODO: batch
         for (int i = 0; i < count; ++i) {
             const SDL_FRect srcrect = { 0.0f, 0.0f, 1.0f, 1.0f };
 
@@ -518,7 +518,7 @@ OS4_RenderCopyEx(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const OS4_Verte
     uint32 ret_code;
 
     if (!dst) {
-        return false;
+        return SDL_SetError("Destination bitmap NULL");
     }
 
     OS4_SetupCompositing(renderer->target, &params, texture->scaleMode, mode, cmd->data.draw.color.a);
@@ -575,7 +575,7 @@ OS4_RenderGeometry(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const OS4_Ver
     uint32 ret_code;
 
     if (!dst) {
-        return false;
+        return SDL_SetError("Destination bitmap NULL");
     }
 
     OS4_SetupCompositing(renderer->target, &params, texture->scaleMode, mode, 1.0f);
@@ -695,8 +695,7 @@ OS4_RenderPresent(SDL_Renderer *renderer)
             ILayers->UnlockLayer(syswin->WLayer);
 
             if (ret != -1) {
-                dprintf("BltBitMapTags(): %ld\n", ret);
-                return false;
+                return SDL_SetError("BltBitMapTags(): %ld", ret);
             }
         }
     }
@@ -784,7 +783,7 @@ OS4_QueueFillRects(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const SDL_FRe
     SDL_FRect *verts = (SDL_FRect *)SDL_AllocateRenderVertices(renderer, count * sizeof(SDL_FRect), 0, &cmd->data.draw.first);
 
     if (!verts) {
-        return false;
+        return SDL_OutOfMemory();
     }
 
     cmd->data.draw.count = count;
@@ -918,8 +917,7 @@ OS4_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd, void *vertic
     struct BitMap *bitmap = OS4_ActivateRenderer(renderer);
 
     if (!bitmap) {
-        dprintf("NULL bitmap\n");
-        return false;
+        return SDL_SetError("NULL bitmap");
     }
 
     while (cmd) {
@@ -1214,8 +1212,7 @@ OS4_CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, SDL_PropertiesID 
 
     data = (OS4_RenderData *)SDL_calloc(1, sizeof(*data));
     if (!data) {
-        OS4_DestroyRenderer(renderer);
-        return SDL_OutOfMemory();
+        return false;
     }
 
     renderer->WindowEvent = OS4_WindowEvent;
@@ -1267,4 +1264,4 @@ SDL_RenderDriver AMIGAOS4_RenderDriver = {
     OS4_CreateRenderer, "compositing"
 };
 
-#endif /* !SDL_RENDER_DISABLED */
+#endif // !SDL_RENDER_DISABLED
