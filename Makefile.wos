@@ -3,8 +3,8 @@
 # Phase 0: Bootstrap + First Pixels
 # Target: 68030 minimum (RTG cards require 68020+, all RTG setups have 68030+)
 
-CC_PREFIX = ppc-morphos
-CC = $(CC_PREFIX)-gcc-9.2.0 -DWARPUP --specs=warpup
+CC_PREFIX = ppc-warpos
+CC = $(CC_PREFIX)-gcc
 AR = $(CC_PREFIX)-ar
 RANLIB = $(CC_PREFIX)-ranlib
 
