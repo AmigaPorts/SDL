@@ -20,7 +20,7 @@
 #include <exec/memory.h>
 #include <graphics/gfxbase.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 static const char *verstag = "$VER: test_beep 0.1 (28.03.2026)";
