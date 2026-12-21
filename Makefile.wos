@@ -144,8 +144,7 @@ SRCS_AUDIO_CORE = \
 	src/audio/SDL_wave.c
 
 SRCS_AUDIO_OS3 = \
-	src/audio/amigaos3/SDL_os3audio.c \
-	src/audio/amigaos3/SDL_os3paula.c
+	src/audio/amigaos3/SDL_os3audio.c
 
 SRCS_AUDIO_DUMMY = \
 	src/audio/dummy/SDL_dummyaudio.c

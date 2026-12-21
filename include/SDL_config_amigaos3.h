@@ -168,7 +168,9 @@
 
 /* --- AUDIO DRIVERS --- */
 #define SDL_AUDIO_DRIVER_AHI        1
+#if !defined(WARPUP)
 #define SDL_AUDIO_DRIVER_PAULA      1
+#endif
 #define SDL_AUDIO_DRIVER_DUMMY      1   /* fallback */
 
 /* --- RENDER DRIVERS --- */
