@@ -152,6 +152,9 @@
    don't exist in any library. Must NOT be defined at all. */
 /* HAVE_GCC_ATOMICS -- intentionally NOT defined */
 /* HAVE_GCC_SYNC_LOCK_TEST_AND_SET -- intentionally NOT defined */
+#if defined(WARPUP)
+#define HAVE_GCC_ATOMICS 1
+#endif
 
 /* Dynamic API -- disabled in src/dynapi/SDL_dynapi.h via __AMIGAOS3__ check */
 
@@ -171,7 +174,11 @@
 #define SDL_VIDEO_RENDER_SW         1   /* software renderer */
 
 /* --- THREADING --- */
+#if defined(WARPUP)
+#define SDL_THREAD_WARPOS           1
+#else
 #define SDL_THREAD_AMIGAOS3         1
+#endif
 
 /* --- TIMER --- */
 #define SDL_TIMER_AMIGAOS3          1
