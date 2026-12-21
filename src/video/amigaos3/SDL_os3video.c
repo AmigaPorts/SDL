@@ -136,6 +136,32 @@ VideoBootStrap OS3_bootstrap = {
     OS3_CreateDevice, NULL /* ShowMessageBox */
 };
 
+static int OS3_AddDisplay(const SDL_DisplayMode *desktop_mode)
+{
+    SDL_VideoDisplay display;
+    OS3_DisplayData *ddata;
+    int index;
+
+    ddata = (OS3_DisplayData *)SDL_calloc(1, sizeof(OS3_DisplayData));
+    if (!ddata) {
+        return SDL_OutOfMemory();
+    }
+    ddata->width  = desktop_mode->w;
+    ddata->height = desktop_mode->h;
+    ddata->depth  = SDL_BITSPERPIXEL(desktop_mode->format);
+
+    SDL_zero(display);
+    display.desktop_mode = *desktop_mode;
+    display.current_mode = display.desktop_mode;
+    display.driverdata   = ddata;
+
+    index = SDL_AddVideoDisplay(&display, SDL_FALSE);
+    if (index < 0) {
+        SDL_free(ddata);
+    }
+    return index;
+}
+
 static int OS3_VideoInit(_THIS)
 {
     ULONG nextid;
@@ -279,7 +305,7 @@ static int OS3_VideoInit(_THIS)
         best_mode.h = 256;
     }
 
-    if (SDL_AddBasicVideoDisplay(&best_mode) < 0) {
+    if (OS3_AddDisplay(&best_mode) < 0) {
         if (CyberGfxBase) {
             CloseLibrary(CyberGfxBase);
             CyberGfxBase = NULL;
@@ -298,7 +324,17 @@ static int OS3_VideoInit(_THIS)
 
 static void OS3_VideoQuit(_THIS)
 {
+    int i;
+
     OS3_QuitMouse();
+
+    for (i = 0; i < _this->num_displays; i++) {
+        OS3_DisplayData *ddata = (OS3_DisplayData *)_this->displays[i].driverdata;
+        if (ddata && ddata->fullscreen_screen) {
+            CloseScreen(ddata->fullscreen_screen);
+            ddata->fullscreen_screen = NULL;
+        }
+    }
 
     /* Libraries -- close in reverse order. Windows and screens must be
        closed already (DestroyWindow is called before VideoQuit). */
@@ -371,7 +407,9 @@ static int OS3_SetDisplayMode(_THIS, SDL_VideoDisplay *display,
     struct Screen *screen;
     int depth;
 
-    if (!mode) {
+    if (!mode || (mode->w == display->desktop_mode.w &&
+                  mode->h == display->desktop_mode.h &&
+                  mode->format == display->desktop_mode.format)) {
         /* NULL mode = restore desktop mode. Close fullscreen screen if any. */
         if (data && data->fullscreen_screen) {
             CloseScreen(data->fullscreen_screen);
