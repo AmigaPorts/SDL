@@ -70,8 +70,7 @@ OS4_GL_SetSwapInterval(SDL_VideoDevice *_this, int interval)
         dprintf("VSYNC %d\n", interval);
         return true;
     default:
-        dprintf("Unsupported interval %d\n", interval);
-        return false;
+        return SDL_SetError("Unsupported interval %d", interval);
     }
 }
 
@@ -101,12 +100,11 @@ OS4_SuspendScreenSaver(SDL_VideoDevice *_this)
             dprintf("Blanker %s\n", state ? "enabled" : "disabled");
             return true;
         } else {
-            dprintf("Failed to configure blanker\n");
-            return false;
+            return SDL_SetError("Failed to configure blanker");
         }
     }
 
-    return false;
+    return SDL_SetError("appId missing");
 }
 
 static void
@@ -169,42 +167,37 @@ OS4_AllocSystemResources(SDL_VideoDevice *_this)
     OS4_InitLocale();
     OS4_RegisterApplication(_this);
 
-    if (!(data->userPort = IExec->AllocSysObjectTags(ASOT_PORT, TAG_DONE))) {
-        SDL_SetError("Couldn't allocate message port");
-        return false;
+    data->userPort = IExec->AllocSysObjectTags(ASOT_PORT, TAG_DONE);
+    if (!data->userPort) {
+        return SDL_SetError("Couldn't allocate message port");
     }
 
-    if (!(data->appMsgPort = IExec->AllocSysObjectTags(ASOT_PORT, TAG_DONE))) {
-        SDL_SetError("Couldn't allocate AppMsg port");
-        return false;
+    data->appMsgPort = IExec->AllocSysObjectTags(ASOT_PORT, TAG_DONE);
+    if (!data->appMsgPort) {
+        return SDL_SetError("Couldn't allocate AppMsg port");
     }
 
-    /* inputPort, inputReq and and input.device are created for WarpMouse functionality. (In SDL1
-    they were created in library constructor for an unknown reason) */
-    if (!(data->inputPort = IExec->AllocSysObjectTags(ASOT_PORT, TAG_DONE))) {
-
-        SDL_SetError("Couldn't allocate input port");
-        return false;
+    // inputPort, inputReq and input.device are created for WarpMouse functionality.
+    data->inputPort = IExec->AllocSysObjectTags(ASOT_PORT, TAG_DONE);
+    if (!data->inputPort) {
+        return SDL_SetError("Couldn't allocate input port");
     }
 
-    if (!(data->inputReq = IExec->AllocSysObjectTags(ASOT_IOREQUEST,
-                                                     ASOIOR_Size, sizeof(struct IOStdReq),
-                                                     ASOIOR_ReplyPort, data->inputPort,
-                                                     TAG_DONE))) {
-
-        SDL_SetError("Couldn't allocate input request");
-        return false;
+    data->inputReq = IExec->AllocSysObjectTags(ASOT_IOREQUEST,
+                                               ASOIOR_Size, sizeof(struct IOStdReq),
+                                               ASOIOR_ReplyPort, data->inputPort,
+                                               TAG_DONE);
+    if (!data->inputReq) {
+        return SDL_SetError("Couldn't allocate input request");
     }
 
     if (IExec->OpenDevice("input.device", 0, (struct IORequest *)data->inputReq, 0)) {
-        SDL_SetError("Couldn't open input.device");
-        return false;
+        return SDL_SetError("Couldn't open input.device");
     }
 
     IInput = (struct InputIFace *)OS4_GetInterface((struct Library *)data->inputReq->io_Device);
     if (!IInput) {
-        SDL_SetError("Failed to get IInput interface");
-        return false;
+        return SDL_SetError("Failed to get IInput interface");
     }
 
     return true;
@@ -406,7 +399,6 @@ OS4_LoadGlLibrary(SDL_VideoDevice *_this, const char *path)
     }
 #endif
 
-    dprintf("Invalid OpenGL version\n");
     return SDL_SetError("Invalid OpenGL version");
 }
 
@@ -498,25 +490,23 @@ OS4_CreateDevice(void)
     SDL_VideoDevice *device;
     SDL_VideoData *data;
 
-    /* Initialize all variables that we clean on shutdown */
+    // Initialize all variables that we clean on shutdown
     device = (SDL_VideoDevice *)SDL_calloc(1, sizeof(SDL_VideoDevice));
 
-    if (device) {
-        data = (SDL_VideoData *)SDL_calloc(1, sizeof(SDL_VideoData));
-    } else {
-        data = NULL;
+    if (!device) {
+        return NULL;
     }
+
+    data = (SDL_VideoData *)SDL_calloc(1, sizeof(SDL_VideoData));
 
     if (!data) {
         SDL_free(device);
-        SDL_OutOfMemory();
         return NULL;
     }
 
     device->internal = data;
 
     if (!OS4_AllocSystemResources(device)) {
-        /* If we return with NULL, SDL_VideoQuit() can't clean up OS4 stuff. So let's do it now. */
         OS4_FreeSystemResources(device);
 
         SDL_free(device);
@@ -575,19 +565,23 @@ void OS4_VideoQuit(SDL_VideoDevice *_this)
 }
 
 // Native window apps may be interested in calling this
-struct MsgPort *
-OS4_GetSharedMessagePort()
+struct MsgPort *OS4_GetSharedMessagePort()
 {
     SDL_VideoDevice *vd = SDL_GetVideoDevice();
 
-    if (vd) {
-        SDL_VideoData *data = (SDL_VideoData *)vd->internal;
-        if (data) {
-            return data->userPort;
-        }
+    if (!vd) {
+        dprintf("Failed to get video device\n");
+        return NULL;
     }
 
-    return NULL;
+    SDL_VideoData *data = (SDL_VideoData *)vd->internal;
+
+    if (!data) {
+        dprintf("Failed to get video data\n");
+        return NULL;
+    }
+
+    return data->userPort;
 }
 
 #endif // SDL_VIDEO_DRIVER_AMIGAOS4
