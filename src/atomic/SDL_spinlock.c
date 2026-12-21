@@ -34,7 +34,7 @@
 #endif
 #include <proto/exec.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 #endif
 

@@ -25,7 +25,7 @@
 #include <exec/types.h>
 #include <exec/memory.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 #include "SDL_os3video.h"

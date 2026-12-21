@@ -15,7 +15,7 @@
 #include <proto/exec.h>
 #include <exec/semaphores.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 struct SDL_mutex {

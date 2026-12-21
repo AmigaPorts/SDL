@@ -29,7 +29,7 @@
 #include <dos/dostags.h>
 #include <dos/dosextens.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 #include "../../audio/amigaos3/SDL_os3debug.h"
