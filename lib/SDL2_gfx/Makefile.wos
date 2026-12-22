@@ -1,0 +1,9 @@
+CC = ppc-warpos-gcc
+AR = ppc-warpos-ar
+
+CFLAGS = -std=gnu99 -O2 -mcpu=603e -noixemul -mhard-float -ffast-math \
+         -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
+         -D__AMIGAOS3__
+LIBS = -lamigawos
+
+include rules.mk

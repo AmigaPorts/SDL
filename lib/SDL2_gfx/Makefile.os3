@@ -1,0 +1,9 @@
+CC = m68k-amigaos-gcc
+AR = m68k-amigaos-ar
+
+CFLAGS = -std=gnu99 -O0 -m68030 -noixemul \
+         -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
+         -D__AMIGAOS3__
+LIBS = -ldebug -lamiga -lm -lstubs
+
+include rules.mk
