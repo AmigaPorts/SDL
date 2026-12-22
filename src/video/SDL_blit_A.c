@@ -597,6 +597,65 @@ static void BlitRGBtoRGBSurfaceAlpha(SDL_BlitInfo *info)
     }
 }
 
+#ifdef WARPUP
+static SDL_INLINE void WOS_BlendPixel(Uint32 *dstp, const Uint32 *srcp)
+{
+    Uint32 s = *srcp;
+    const Uint32 alpha = s >> 24;
+
+    if (alpha == SDL_ALPHA_OPAQUE) {
+        *dstp = s;
+    } else if (alpha) {
+        const Uint32 s1 = s & 0xff00ff;
+        Uint32 d = *dstp;
+        Uint32 dalpha = d >> 24;
+        Uint32 d1 = d & 0xff00ff;
+
+        d1 = (d1 + ((s1 - d1) * alpha >> 8)) & 0xff00ff;
+        s &= 0xff00;
+        d &= 0xff00;
+        d = (d + ((s - d) * alpha >> 8)) & 0xff00;
+        dalpha = alpha + (dalpha * (alpha ^ 0xFF) >> 8);
+        *dstp = d1 | d | (dalpha << 24);
+    }
+}
+
+static void BlitRGBtoRGBPixelAlpha(SDL_BlitInfo *info)
+{
+    int height = info->dst_h;
+    const Uint32 *srcp = (const Uint32 *)info->src;
+    int srcskip = info->src_skip >> 2;
+    Uint32 *dstp = (Uint32 *)info->dst;
+    int dstskip = info->dst_skip >> 2;
+
+    while (height--) {
+        int n = info->dst_w;
+
+        while (n >= 8) {
+            __builtin_prefetch(srcp + 16);
+            __builtin_prefetch(dstp + 16);
+            WOS_BlendPixel(dstp, srcp);
+            WOS_BlendPixel(dstp + 1, srcp + 1);
+            WOS_BlendPixel(dstp + 2, srcp + 2);
+            WOS_BlendPixel(dstp + 3, srcp + 3);
+            WOS_BlendPixel(dstp + 4, srcp + 4);
+            WOS_BlendPixel(dstp + 5, srcp + 5);
+            WOS_BlendPixel(dstp + 6, srcp + 6);
+            WOS_BlendPixel(dstp + 7, srcp + 7);
+            srcp += 8;
+            dstp += 8;
+            n -= 8;
+        }
+        while (n-- > 0) {
+            WOS_BlendPixel(dstp, srcp);
+            ++srcp;
+            ++dstp;
+        }
+        srcp += srcskip;
+        dstp += dstskip;
+    }
+}
+#else
 /* fast ARGB888->(A)RGB888 blending with pixel alpha */
 static void BlitRGBtoRGBPixelAlpha(SDL_BlitInfo *info)
 {
@@ -648,6 +707,7 @@ static void BlitRGBtoRGBPixelAlpha(SDL_BlitInfo *info)
         dstp += dstskip;
     }
 }
+#endif
 
 /* fast ARGB888->(A)BGR888 blending with pixel alpha */
 static void BlitRGBtoBGRPixelAlpha(SDL_BlitInfo *info)

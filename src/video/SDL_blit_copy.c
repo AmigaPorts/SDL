@@ -88,6 +88,50 @@ static SDL_INLINE void SDL_memcpyMMX(Uint8 *dst, const Uint8 *src, int len)
 }
 #endif /* __MMX__ */
 
+#ifdef WARPUP
+typedef Uint32 WOS_CopyWord __attribute__((may_alias));
+typedef double WOS_CopyPair __attribute__((may_alias));
+
+static SDL_INLINE void WOS_CopyRow(Uint8 *dst, const Uint8 *src, int len)
+{
+    WOS_CopyWord *d = (WOS_CopyWord *)dst;
+    const WOS_CopyWord *s = (const WOS_CopyWord *)src;
+    int n = len >> 2;
+
+    if (len < 64 || (((uintptr_t)dst | (uintptr_t)src) & 3)) {
+        SDL_memcpy(dst, src, len);
+        return;
+    }
+    while ((uintptr_t)d & 31) {
+        *d++ = *s++;
+        --n;
+    }
+    while (n >= 8) {
+        const WOS_CopyPair *from = (const WOS_CopyPair *)s;
+        WOS_CopyPair *to = (WOS_CopyPair *)d;
+        double a = from[0];
+        double b = from[1];
+        double c = from[2];
+        double e = from[3];
+
+        __asm__ __volatile__("dcbz 0,%4" : "+f" (a), "+f" (b), "+f" (c), "+f" (e) : "r" (d) : "memory");
+        to[0] = a;
+        to[1] = b;
+        to[2] = c;
+        to[3] = e;
+        s += 8;
+        d += 8;
+        n -= 8;
+    }
+    while (n--) {
+        *d++ = *s++;
+    }
+    if (len & 3) {
+        SDL_memcpy(d, s, len & 3);
+    }
+}
+#endif
+
 void SDL_BlitCopy(SDL_BlitInfo *info)
 {
     SDL_bool overlap;
@@ -153,7 +197,11 @@ void SDL_BlitCopy(SDL_BlitInfo *info)
 #endif
 
     while (h--) {
+#ifdef WARPUP
+        WOS_CopyRow(dst, src, w);
+#else
         SDL_memcpy(dst, src, w);
+#endif
         src += srcskip;
         dst += dstskip;
     }
