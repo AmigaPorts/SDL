@@ -13,6 +13,10 @@ CFLAGS = -std=gnu99 -O2 -mcpu=603e -noixemul -mhard-float -ffast-math \
          -I./include -I./src \
          -D__AMIGAOS3__ -DSDL_WOS_DEBUG
 
+M68K_CC = m68k-amigaos-gcc
+M68K_CFLAGS = -std=gnu99 -O2 -m68020 -noixemul -fno-leading-underscore \
+              -Wall -Wextra -DWARPUP
+
 # --- SDL2 Core Source Files (platform-independent) ---
 # Enumerated from SDL2 CMakeLists.txt (SDL2 branch, commit f9e8203)
 
@@ -119,7 +123,9 @@ SRCS_VIDEO_OS3 = \
 	src/video/amigaos3/SDL_os3framebuffer.c \
 	src/video/amigaos3/SDL_os3events.c \
 	src/video/amigaos3/SDL_os3mouse.c \
-	src/video/amigaos3/SDL_os3aga.c
+	src/video/amigaos3/SDL_os3aga.c \
+	src/video/warpos/SDL_wosevents.c \
+	src/video/warpos/SDL_wosevents_68k.c
 
 # Kalms c2p assembly (assembled with vasm, not gcc)
 # BPLSIZE = offset between bitplanes = screen_width * screen_height / 8
@@ -297,6 +303,9 @@ $(C2P_OBJ): src/video/amigaos3/c2p1x1_8_c5_gen.s
 $(TEST_LIB): $(OBJS_TEST_LIB)
 	$(AR) rcs $@ $^
 	$(RANLIB) $@
+
+%_68k.o: %_68k.c
+	$(M68K_CC) $(M68K_CFLAGS) -c $< -o $@
 
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@

@@ -22,6 +22,9 @@
 #if defined(SDL_AMIGAOS3_MINIGL)
 #include "SDL_os3opengl.h"
 #endif
+#if defined(WARPUP)
+#include "../warpos/SDL_wosevents.h"
+#endif
 #include "../../events/SDL_events_c.h"
 #include "../../events/SDL_keyboard_c.h"
 #include "../../events/SDL_mouse_c.h"
@@ -250,7 +253,12 @@ void OS3_PumpEvents(_THIS)
 {
     SDL_Window      *sdlwin;
     OS3_WindowData  *data;
+#if defined(WARPUP)
+    WOS_InputBatch batch;
+    const WOS_InputMsg *input;
+#else
     struct IntuiMessage *imsg;
+#endif
     ULONG  class;
     UWORD  code;
     WORD   mousex, mousey;
@@ -269,6 +277,16 @@ void OS3_PumpEvents(_THIS)
 
         intuiwin = data->window;
 
+#if defined(WARPUP)
+        batch.count = 0;
+        batch.next  = 0;
+
+        while ((input = WOS_NextInput(&batch, intuiwin->UserPort)) != NULL) {
+            class  = input->Class;
+            code   = input->Code;
+            mousex = input->MouseX;
+            mousey = input->MouseY;
+#else
         while ((imsg = (struct IntuiMessage *)GetMsg(intuiwin->UserPort)) != NULL) {
             /* Copy fields BEFORE ReplyMsg -- message memory is Intuition's */
             class  = imsg->Class;
@@ -278,11 +296,15 @@ void OS3_PumpEvents(_THIS)
 
             /* CRITICAL: reply immediately so Intuition can reuse the message */
             ReplyMsg((struct Message *)imsg);
+#endif
 
             /* Now process the copied data */
             switch (class) {
             case IDCMP_RAWKEY:
                 OS3_HandleRawKey(sdlwin, code);
+#if defined(WARPUP)
+                WOS_SendText(input);
+#endif
                 break;
 
             case IDCMP_MOUSEBUTTONS:
