@@ -600,15 +600,9 @@ static void SDLCALL SDL_LogOutput(void *userdata, int category, SDL_LogPriority 
     {
         BPTR fh;
         Forbid();
-#if defined(WARPUP) && defined(SDL_WOS_DEBUG)
         fh = Open((CONST_STRPTR)"PROGDIR:sdl_log.txt", MODE_OLDFILE);
         if (fh) Seek(fh, 0, OFFSET_END);
         else fh = Open((CONST_STRPTR)"PROGDIR:sdl_log.txt", MODE_NEWFILE);
-#else
-        fh = Open((CONST_STRPTR)"WORK:sdl_log.txt", MODE_OLDFILE);
-        if (fh) Seek(fh, 0, OFFSET_END);
-        else fh = Open((CONST_STRPTR)"WORK:sdl_log.txt", MODE_NEWFILE);
-#endif
         if (fh) {
             FPuts(fh, SDL_priority_prefixes[priority]);
             FPuts(fh, ": ");

@@ -31,21 +31,12 @@ static inline void os3_dlog(const char *msg)
 {
     BPTR fh;
     Forbid();
-#if defined(WARPUP) && defined(SDL_WOS_DEBUG)
     fh = Open((CONST_STRPTR)"PROGDIR:sdl_debug.log", MODE_OLDFILE);
     if (fh) {
         Seek(fh, 0, OFFSET_END);
     } else {
         fh = Open((CONST_STRPTR)"PROGDIR:sdl_debug.log", MODE_NEWFILE);
     }
-#else
-    fh = Open((CONST_STRPTR)"WORK:sdl_debug.log", MODE_OLDFILE);
-    if (fh) {
-        Seek(fh, 0, OFFSET_END);
-    } else {
-        fh = Open((CONST_STRPTR)"WORK:sdl_debug.log", MODE_NEWFILE);
-    }
-#endif
     if (fh) {
         Write(fh, (APTR)msg, strlen(msg));
         Write(fh, (APTR)"\n", 1);
