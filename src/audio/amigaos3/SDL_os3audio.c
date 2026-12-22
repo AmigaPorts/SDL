@@ -166,6 +166,9 @@ static int OS3AHI_OpenDevice(_THIS, const char *devname)
         default:
             break;
         }
+        if (found) {
+            break;
+        }
     }
     if (!found) {
         test_format = AUDIO_S16MSB;
