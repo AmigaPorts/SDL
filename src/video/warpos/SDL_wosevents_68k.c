@@ -7,8 +7,10 @@
 #include <intuition/intuition.h>
 #include <proto/exec.h>
 #include <proto/keymap.h>
+#include <proto/lowlevel.h>
 
 #include "SDL_wosevents.h"
+#include "../../joystick/amigaos3/SDL_os3stickmouse.h"
 
 #define WOS_NO_TEXT_QUALIFIERS (IEQUALIFIER_CONTROL | IEQUALIFIER_LCOMMAND | IEQUALIFIER_RCOMMAND)
 
@@ -16,6 +18,7 @@ __attribute__((section("startup")))
 int WOS_GetInput68k(struct MsgPort *port __asm__("a0"),
                     WOS_InputMsg *msg __asm__("a1"),
                     struct Library *keymap __asm__("a2"),
+                    WOS_JoyRead *joy __asm__("a3"),
                     int max __asm__("d0"))
 {
     struct ExecBase *SysBase = *(struct ExecBase **)4L;
@@ -52,6 +55,20 @@ int WOS_GetInput68k(struct MsgPort *port __asm__("a0"),
         ReplyMsg((struct Message *)imsg);
         msg++;
         n++;
+    }
+
+    if (joy) {
+        struct Library *LowLevelBase = joy->LowLevelBase;
+        ULONG i;
+
+        for (i = 0; i < WOS_JOY_PORTS; i++) {
+            if (joy->PortMask & (1UL << i)) {
+                joy->State[i] = ReadJoyPort(i);
+            }
+        }
+        if (joy->StickMouse && (joy->PortMask & 1UL)) {
+            OS3_UpdateStickMouse(joy->StickMouse, joy->FocusWindow, joy->State[0]);
+        }
     }
 
     return n;

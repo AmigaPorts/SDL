@@ -3,6 +3,7 @@
 
 #define WOS_INPUT_MAX   22
 #define WOS_INPUT_CHARS 9
+#define WOS_JOY_PORTS   2
 
 typedef struct WOS_InputMsg {
     ULONG Class;
@@ -22,10 +23,28 @@ typedef struct WOS_InputBatch {
 } WOS_InputBatch;
 
 struct MsgPort;
+struct Library;
+struct Window;
+struct OS3_StickMouse;
+
+typedef struct WOS_JoyRead {
+    struct Library *LowLevelBase;
+    ULONG PortMask;
+    ULONG State[WOS_JOY_PORTS];
+    struct OS3_StickMouse *StickMouse;
+    struct Window *FocusWindow;
+} WOS_JoyRead;
+
+_Static_assert(sizeof(WOS_JoyRead) == 24, "WOS_JoyRead is shared between the 68k and the PPC");
 
 extern void WOS_InitInput(void);
 extern void WOS_QuitInput(void);
 extern const WOS_InputMsg *WOS_NextInput(WOS_InputBatch *batch, struct MsgPort *port);
 extern void WOS_SendText(const WOS_InputMsg *msg);
+extern void WOS_SetJoyPorts(struct Library *lowlevel, ULONG mask);
+extern ULONG WOS_GetJoyState(int port);
+extern void WOS_NewJoyRound(void);
+extern void WOS_StartStickMouse(void);
+extern void WOS_StopStickMouse(void);
 
 #endif /* SDL_wosevents_h_ */
