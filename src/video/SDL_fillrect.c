@@ -190,6 +190,62 @@ DEFINE_LSX_FILLRECT(4, Uint32)
 
 #endif
 
+#ifdef WARPUP
+typedef double WOS_FillPair __attribute__((may_alias));
+
+static SDL_INLINE double WOS_FillColor(Uint32 color)
+{
+    union
+    {
+        Uint32 words[2];
+        double pair;
+    } value;
+    double pair;
+
+    value.words[0] = color;
+    value.words[1] = color;
+    pair = value.pair;
+    __asm__ __volatile__("" : "+f" (pair));
+    return pair;
+}
+
+static SDL_INLINE void WOS_FillRow(Uint32 *p, Uint32 color, double pair, int n)
+{
+    if (n < 16 || ((uintptr_t)p & 3)) {
+        SDL_memset4(p, color, n);
+        return;
+    }
+    if ((uintptr_t)p & 7) {
+        *p++ = color;
+        --n;
+    }
+    while ((uintptr_t)p & 31) {
+        *(WOS_FillPair *)p = pair;
+        p += 2;
+        n -= 2;
+    }
+    while (n >= 8) {
+        WOS_FillPair *line = (WOS_FillPair *)p;
+
+        __asm__ __volatile__("dcbz 0,%0" : : "r" (p) : "memory");
+        line[0] = pair;
+        line[1] = pair;
+        line[2] = pair;
+        line[3] = pair;
+        p += 8;
+        n -= 8;
+    }
+    while (n >= 2) {
+        *(WOS_FillPair *)p = pair;
+        p += 2;
+        n -= 2;
+    }
+    if (n) {
+        *p = color;
+    }
+}
+#endif
+
 static void SDL_FillRect1(Uint8 *pixels, int pitch, Uint32 color, int w, int h)
 {
     int n;
@@ -236,6 +292,9 @@ static void SDL_FillRect2(Uint8 *pixels, int pitch, Uint32 color, int w, int h)
 {
     int n;
     Uint16 *p = NULL;
+#ifdef WARPUP
+    const double pair = WOS_FillColor(color);
+#endif
 
     while (h--) {
         n = w;
@@ -246,7 +305,11 @@ static void SDL_FillRect2(Uint8 *pixels, int pitch, Uint32 color, int w, int h)
                 *p++ = (Uint16)color;
                 --n;
             }
+#ifdef WARPUP
+            WOS_FillRow((Uint32 *)p, color, pair, n >> 1);
+#else
             SDL_memset4(p, color, (n >> 1));
+#endif
         }
         if (n & 1) {
             p[n - 1] = (Uint16)color;
@@ -284,8 +347,16 @@ static void SDL_FillRect3(Uint8 *pixels, int pitch, Uint32 color, int w, int h)
 
 static void SDL_FillRect4(Uint8 *pixels, int pitch, Uint32 color, int w, int h)
 {
+#ifdef WARPUP
+    const double pair = WOS_FillColor(color);
+#endif
+
     while (h--) {
+#ifdef WARPUP
+        WOS_FillRow((Uint32 *)pixels, color, pair, w);
+#else
         SDL_memset4(pixels, color, w);
+#endif
         pixels += pitch;
     }
 }
