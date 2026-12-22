@@ -10,4 +10,7 @@
 
 extern void OS3_PumpEvents(_THIS);
 
+struct Window;
+extern struct Window *OS3_GetFocusWindow(void);
+
 #endif /* SDL_os3events_h_ */

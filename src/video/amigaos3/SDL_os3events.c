@@ -249,6 +249,14 @@ static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code)
     SDL_SendMouseButton(sdlwin, 0, state, button);
 }
 
+struct Window *OS3_GetFocusWindow(void)
+{
+    const SDL_Window *focus = IntuitionBase ? SDL_GetKeyboardFocus() : NULL;
+    const OS3_WindowData *data = focus ? (const OS3_WindowData *)focus->driverdata : NULL;
+
+    return data ? data->window : NULL;
+}
+
 void OS3_PumpEvents(_THIS)
 {
     SDL_Window      *sdlwin;
@@ -263,6 +271,10 @@ void OS3_PumpEvents(_THIS)
     UWORD  code;
     WORD   mousex, mousey;
     struct Window *intuiwin;
+
+#if defined(WARPUP)
+    WOS_NewJoyRound();
+#endif
 
     /* Walk all open SDL windows and drain their IDCMP queues */
     for (sdlwin = _this->windows; sdlwin; sdlwin = sdlwin->next) {

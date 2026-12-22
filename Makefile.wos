@@ -187,7 +187,8 @@ SRCS_JOYSTICK_CORE = \
 	src/joystick/controller_type.c
 
 SRCS_JOYSTICK_OS3 = \
-	src/joystick/amigaos3/SDL_sysjoystick.c
+	src/joystick/amigaos3/SDL_sysjoystick.c \
+	src/joystick/amigaos3/SDL_os3stickmouse_68k.c
 
 SRCS_JOYSTICK = $(SRCS_JOYSTICK_CORE) $(SRCS_JOYSTICK_OS3)
 
