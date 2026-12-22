@@ -226,7 +226,7 @@ int OS3_CreateWindowFramebuffer(_THIS, SDL_Window *window,
         OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
         int win_w = (data && data->window) ? data->window->Width : 0;
         int win_h = (data && data->window) ? data->window->Height : 0;
-        if (win_w > w || win_h > h) {
+        if (data && data->is_fullscreen && (win_w > w || win_h > h)) {
             struct BitMap *friend_bm = data->window->RPort->BitMap;
             struct BitMap *scale_bm = AllocBitMap(w, h,
                 GetCyberMapAttr(friend_bm, CYBRMATTR_DEPTH),
@@ -317,6 +317,12 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
         return 0;
     }
 
+#if defined(WARPUP)
+    if (WOS_DrawWindow(data, surface, rects, numrects)) {
+        return 0;
+    }
+#endif
+
     /* --- RTG path --- */
     {
         int win_w = data->is_fullscreen ? data->window->Width : data->window->GZZWidth;
@@ -356,6 +362,9 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
             if (scale_rp && scale_bm) {
                 struct BitScaleArgs bsa;
 
+#if defined(WARPUP)
+                if (!WOS_DrawBitMap(data, scale_bm, surface))
+#endif
                 /* WritePixelArray handles ARGB->native conversion internally */
                 WritePixelArray(
                     (APTR)surface->pixels,
@@ -555,6 +564,10 @@ void OS3_DestroyWindowFramebuffer(_THIS, SDL_Window *window)
     SDL_Surface *surface;
     struct RastPort *scale_rp;
     struct BitMap *scale_bm;
+
+#if defined(WARPUP)
+    WOS_QuitDraw((OS3_WindowData *)window->driverdata);
+#endif
 
     surface = (SDL_Surface *)SDL_SetWindowData(window, OS3_SURFACE_KEY, NULL);
     if (surface) {
