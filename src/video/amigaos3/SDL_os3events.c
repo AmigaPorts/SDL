@@ -344,11 +344,13 @@ void OS3_PumpEvents(_THIS)
 #endif
 
             case IDCMP_ACTIVEWINDOW:
-                SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_FOCUS_GAINED, 0, 0);
+                SDL_SetKeyboardFocus(sdlwin);
                 break;
 
             case IDCMP_INACTIVEWINDOW:
-                SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_FOCUS_LOST, 0, 0);
+                if (SDL_GetKeyboardFocus() == sdlwin) {
+                    SDL_SetKeyboardFocus(NULL);
+                }
                 break;
 
             default:
