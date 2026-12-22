@@ -11,7 +11,11 @@ RANLIB = $(CC_PREFIX)-ranlib
 CFLAGS = -std=gnu99 -O2 -mcpu=603e -noixemul -mhard-float -ffast-math \
          -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
          -I./include -I./src \
-         -D__AMIGAOS3__ -DSDL_WOS_DEBUG
+         -D__AMIGAOS3__
+
+ifeq ($(DEBUG),1)
+CFLAGS += -DSDL_WOS_DEBUG
+endif
 
 M68K_CC = m68k-amigaos-gcc
 M68K_CFLAGS = -std=gnu99 -O2 -m68020 -noixemul -fno-leading-underscore \

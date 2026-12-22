@@ -28,6 +28,12 @@
 #include "SDL_mutex.h"
 #include "SDL_yuv_sw_c.h"
 
+#if defined(WARPUP) && !defined(SDL_WOS_DEBUG)
+#define DBG_Log(...) do {} while (0)
+#else
+#define DBG_Log SDL_Log
+#endif
+
 /* Set up for C function definitions, even when using C++ */
 #ifdef __cplusplus
 extern "C" {
