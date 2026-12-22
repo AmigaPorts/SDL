@@ -225,7 +225,7 @@ static void OS3_HandleRawKey(SDL_Window *sdlwin, UWORD code)
 }
 
 /* Translate IDCMP_MOUSEBUTTONS code to SDL mouse button event. */
-static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code)
+static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code, int x, int y)
 {
     Uint8  state;
     Uint8  button;
@@ -246,6 +246,10 @@ static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code)
     default:             return;
     }
 
+    SDL_SendMouseMotion(sdlwin, 0, 0, x, y);
+    if (state == SDL_PRESSED && SDL_GetMouseFocus() != sdlwin) {
+        return;
+    }
     SDL_SendMouseButton(sdlwin, 0, state, button);
 }
 
@@ -320,7 +324,9 @@ void OS3_PumpEvents(_THIS)
                 break;
 
             case IDCMP_MOUSEBUTTONS:
-                OS3_HandleMouseButton(sdlwin, code);
+                OS3_HandleMouseButton(sdlwin, code,
+                                      (int)mousex - (int)intuiwin->BorderLeft,
+                                      (int)mousey - (int)intuiwin->BorderTop);
                 break;
 
             case IDCMP_MOUSEMOVE:
