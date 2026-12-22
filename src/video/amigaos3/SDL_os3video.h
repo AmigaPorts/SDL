@@ -51,7 +51,17 @@ typedef struct OS3_WindowData {
     /* AGA palette shadow for dirty detection (used when CyberGfxBase == NULL) */
     SDL_Color      aga_palette[256];
     int            aga_palette_set; /* 0 = never synced */
+#if defined(WARPUP)
+    struct BitMap *picture;
+    SDL_bool       no_direct;
+#endif
 } OS3_WindowData;
+
+#if defined(WARPUP)
+extern int WOS_DrawWindow(OS3_WindowData *data, const SDL_Surface *surface, const SDL_Rect *rects, int numrects);
+extern int WOS_DrawBitMap(OS3_WindowData *data, struct BitMap *bm, const SDL_Surface *surface);
+extern void WOS_QuitDraw(OS3_WindowData *data);
+#endif
 
 /* Bootstrap entry -- wired into SDL_VideoBootStrap array */
 extern VideoBootStrap OS3_bootstrap;
