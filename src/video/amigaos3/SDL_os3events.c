@@ -32,6 +32,11 @@
 /* Amiga raw key release flag */
 #define AMIGA_KEY_UP  0x80
 
+#define AMIGA_WHEEL_UP    0x7A
+#define AMIGA_WHEEL_DOWN  0x7B
+#define AMIGA_WHEEL_LEFT  0x7C
+#define AMIGA_WHEEL_RIGHT 0x7D
+
 /*
  * Amiga rawkey -> SDL scancode table.
  * Index = rawkey code (0x00 .. 0x77), value = SDL_Scancode.
@@ -185,6 +190,25 @@ static void OS3_HandleRawKey(SDL_Window *sdlwin, UWORD code)
         rawcode = code;
     }
 
+    if (state == SDL_PRESSED) {
+        switch (rawcode) {
+        case AMIGA_WHEEL_UP:
+            SDL_SendMouseWheel(sdlwin, 0, 0.0f, 1.0f, SDL_MOUSEWHEEL_NORMAL);
+            return;
+        case AMIGA_WHEEL_DOWN:
+            SDL_SendMouseWheel(sdlwin, 0, 0.0f, -1.0f, SDL_MOUSEWHEEL_NORMAL);
+            return;
+        case AMIGA_WHEEL_LEFT:
+            SDL_SendMouseWheel(sdlwin, 0, -1.0f, 0.0f, SDL_MOUSEWHEEL_NORMAL);
+            return;
+        case AMIGA_WHEEL_RIGHT:
+            SDL_SendMouseWheel(sdlwin, 0, 1.0f, 0.0f, SDL_MOUSEWHEEL_NORMAL);
+            return;
+        default:
+            break;
+        }
+    }
+
     if (rawcode >= 0x78) {
         return; /* out of table */
     }
@@ -266,8 +290,9 @@ void OS3_PumpEvents(_THIS)
                 break;
 
             case IDCMP_MOUSEMOVE:
-                /* WA_GimmeZeroZero: coordinates are relative to inner area */
-                SDL_SendMouseMotion(sdlwin, 0, 0, (int)mousex, (int)mousey);
+                SDL_SendMouseMotion(sdlwin, 0, 0,
+                                    (int)mousex - (int)intuiwin->BorderLeft,
+                                    (int)mousey - (int)intuiwin->BorderTop);
                 break;
 
             case IDCMP_CLOSEWINDOW:
