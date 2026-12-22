@@ -37,6 +37,7 @@
 #include "SDL_os3video.h"
 #include "SDL_os3window.h"
 #include "SDL_os3framebuffer.h"
+#include "SDL_os3mouse.h"
 #if defined(SDL_AMIGAOS3_MINIGL)
 #include "SDL_os3opengl.h"
 #endif
@@ -136,6 +137,7 @@ static void OS3_CloseWindowAndScreen(OS3_WindowData *data)
     if (data->external_window) return;
 #endif
     if (data->window) {
+        OS3_ForgetPointer(data->window);
         ClearPointer(data->window);
         CloseWindow(data->window);
         data->window = NULL;
@@ -510,6 +512,7 @@ void OS3_SetWindowFullscreen(_THIS, SDL_Window *window,
     /* Close existing window (but NOT the display's fullscreen screen --
      * that's managed by SetDisplayMode) */
     if (data->window) {
+        OS3_ForgetPointer(data->window);
         ClearPointer(data->window);
         CloseWindow(data->window);
         data->window = NULL;

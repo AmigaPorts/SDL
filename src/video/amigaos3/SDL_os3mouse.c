@@ -42,6 +42,8 @@ typedef struct {
     int    hot_x;         /* Hot spot X */
     int    hot_y;         /* Hot spot Y */
     Uint32 colors[3];     /* Chosen palette colors as 0x00RRGGBB */
+    int    num_colors;
+    int    pens[3];
 } OS3_CursorData;
 
 /* Forward declarations */
@@ -282,6 +284,79 @@ static void OS3_SetSpriteColors(struct Screen *screen,
     }
 }
 
+static void OS3_MatchPens(const Uint32 *colors, int num_colors,
+                          const Uint32 have[3], int pens[3])
+{
+    static const Uint8 orders[6][3] = {
+        { 1, 2, 3 }, { 1, 3, 2 }, { 2, 1, 3 }, { 2, 3, 1 }, { 3, 1, 2 }, { 3, 2, 1 }
+    };
+    Uint32 best = 0xFFFFFFFF;
+    int o, i;
+
+    for (o = 0; o < 6; o++) {
+        Uint32 dist = 0;
+
+        for (i = 0; i < num_colors; i++) {
+            dist += OS3_ColorDistSq(colors[i], have[orders[o][i] - 1]);
+        }
+        if (dist < best) {
+            best = dist;
+            for (i = 0; i < 3; i++) {
+                pens[i] = orders[o][i];
+            }
+        }
+    }
+}
+
+static void OS3_UsePens(OS3_CursorData *data, const int pens[3])
+{
+    UWORD *line = data->sprite_data + 2;
+    int row, i;
+
+    if (data->pens[0] == pens[0] && data->pens[1] == pens[1] && data->pens[2] == pens[2]) {
+        return;
+    }
+
+    for (row = 0; row < data->height; row++, line += 2) {
+        const UWORD plane0 = line[0];
+        const UWORD plane1 = line[1];
+        UWORD pixels[3];
+        UWORD new0 = 0;
+        UWORD new1 = 0;
+
+        pixels[0] = (UWORD)(plane0 & ~plane1);
+        pixels[1] = (UWORD)(plane1 & ~plane0);
+        pixels[2] = (UWORD)(plane0 & plane1);
+        for (i = 0; i < 3; i++) {
+            const UWORD bits = pixels[data->pens[i] - 1];
+
+            if (pens[i] & 1) new0 |= bits;
+            if (pens[i] & 2) new1 |= bits;
+        }
+        line[0] = new0;
+        line[1] = new1;
+    }
+
+    for (i = 0; i < 3; i++) {
+        data->pens[i] = pens[i];
+    }
+}
+
+static void OS3_UseScreenPens(struct Screen *screen, OS3_CursorData *data)
+{
+    ULONG rgb[9];
+    Uint32 have[3];
+    int pens[3];
+    int i;
+
+    GetRGB32(screen->ViewPort.ColorMap, 17UL, 3UL, rgb);
+    for (i = 0; i < 3; i++) {
+        have[i] = ((rgb[i * 3] >> 24) << 16) | ((rgb[i * 3 + 1] >> 24) << 8) | (rgb[i * 3 + 2] >> 24);
+    }
+    OS3_MatchPens(data->colors, data->num_colors, have, pens);
+    OS3_UsePens(data, pens);
+}
+
 /* ------------------------------------------------------------------ */
 /* SDL_Mouse callbacks                                                */
 /* ------------------------------------------------------------------ */
@@ -339,6 +414,10 @@ static SDL_Cursor *OS3_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y)
     data->hot_x       = dst_hx;
     data->hot_y       = dst_hy;
     SDL_memcpy(data->colors, colors, sizeof(data->colors));
+    data->num_colors  = num_colors;
+    data->pens[0]     = 1;
+    data->pens[1]     = 2;
+    data->pens[2]     = 3;
 
     cursor->driverdata = data;
     return cursor;
@@ -354,6 +433,23 @@ static SDL_Cursor *OS3_CreateSystemCursor(SDL_SystemCursor id)
                             DEFAULT_CHOTX, DEFAULT_CHOTY);
 }
 
+static struct Window *os3_pointer_window = NULL;
+
+static void OS3_RestorePointer(const struct Window *keep)
+{
+    if (os3_pointer_window && os3_pointer_window != keep) {
+        ClearPointer(os3_pointer_window);
+        os3_pointer_window = NULL;
+    }
+}
+
+void OS3_ForgetPointer(struct Window *iwin)
+{
+    if (os3_pointer_window == iwin) {
+        os3_pointer_window = NULL;
+    }
+}
+
 static int OS3_ShowCursor(SDL_Cursor *cursor)
 {
     SDL_Window *sdl_window;
@@ -363,7 +459,7 @@ static int OS3_ShowCursor(SDL_Cursor *cursor)
 
     sdl_window = SDL_GetMouseFocus();
     if (!sdl_window) {
-        /* No focused window -- nothing to do, will be applied when focus arrives */
+        OS3_RestorePointer(NULL);
         return 0;
     }
     wdata = (OS3_WindowData *)sdl_window->driverdata;
@@ -376,6 +472,8 @@ static int OS3_ShowCursor(SDL_Cursor *cursor)
     }
     iwin = wdata->window;
     screen = iwin->WScreen;
+    OS3_RestorePointer(iwin);
+    os3_pointer_window = wdata->screen ? NULL : iwin;
 
     if (cursor) {
         OS3_CursorData *data = (OS3_CursorData *)cursor->driverdata;
@@ -385,8 +483,14 @@ static int OS3_ShowCursor(SDL_Cursor *cursor)
             return 0;
         }
 
-        /* Set sprite palette colors on the screen */
-        OS3_SetSpriteColors(screen, data->colors, 3);
+        if (wdata->screen) {
+            static const int own_pens[3] = { 1, 2, 3 };
+
+            OS3_UsePens(data, own_pens);
+            OS3_SetSpriteColors(screen, data->colors, 3);
+        } else {
+            OS3_UseScreenPens(screen, data);
+        }
 
         /* ADCD: xOffset/yOffset are from hot spot to top-left of sprite.
            "For compatibility, the application must specify that the
