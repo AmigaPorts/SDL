@@ -25,6 +25,9 @@
 #include "SDL_os3framebuffer.h"
 #include "SDL_os3events.h"
 #include "SDL_os3mouse.h"
+#if defined(WARPUP)
+#include "../warpos/SDL_wosevents.h"
+#endif
 #include "../SDL_sysvideo.h"
 #include "../../events/SDL_events_c.h"
 
@@ -297,6 +300,9 @@ static int OS3_VideoInit(_THIS)
     }
 
     OS3_InitMouse();
+#if defined(WARPUP)
+    WOS_InitInput();
+#endif
 
     return 0;
 }
@@ -305,6 +311,9 @@ static void OS3_VideoQuit(_THIS)
 {
     int i;
 
+#if defined(WARPUP)
+    WOS_QuitInput();
+#endif
     OS3_QuitMouse();
 
     for (i = 0; i < _this->num_displays; i++) {
