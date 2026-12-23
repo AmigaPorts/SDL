@@ -42,7 +42,6 @@ struct MesaIFace *IMesa;
 static bool
 OS4_Mesa_LogLibraryError()
 {
-    dprintf("No Mesa library available\n");
     return SDL_SetError("No Mesa library available");
 }
 
@@ -80,8 +79,7 @@ OS4_Mesa_CreateWindowDrawable(SDL_VideoDevice *_this, const SDL_WindowData *data
 
     const MesaStatus status = IMesa->MesaCreateWindowDrawable(data->syswin, drawableTags, (MesaDrawable *)&data->glDrawable);
     if (status != MESA_STATUS_OK) {
-        dprintf("MesaCreateWindowDrawable() failed %d\n", status);
-        return false;
+        return SDL_SetError("MesaCreateWindowDrawable() failed %d", status);
     }
 
     return true;
@@ -108,8 +106,7 @@ OS4_Mesa_MakeCurrent2(const SDL_WindowData *data)
 {
     const MesaStatus status = IMesa->MesaMakeCurrent(data->glContext, data->glDrawable, data->glDrawable);
     if (status != MESA_STATUS_OK) {
-        dprintf("MesaMakeCurrent() failed %d\n", status);
-        return false;
+        return SDL_SetError("MesaMakeCurrent() failed %d", status);
     }
 
     return true;
@@ -144,7 +141,6 @@ bool OS4_Mesa_LoadLibrary(SDL_VideoDevice *_this, const char *path)
     }
 
     if (!Mesabase) {
-        dprintf("Failed to open mesa.library\n");
         return SDL_SetError("Failed to open mesa.library");
     }
 
@@ -153,7 +149,6 @@ bool OS4_Mesa_LoadLibrary(SDL_VideoDevice *_this, const char *path)
     }
 
     if (!IMesa) {
-        dprintf("Failed to open Mesa interface\n");
         return SDL_SetError("Failed to open Mesa interface");
     }
 
@@ -173,8 +168,7 @@ OS4_Mesa_GetProcAddress(SDL_VideoDevice *_this, const char *proc)
     }
 
     if (func == NULL) {
-        dprintf("Failed to load '%s'\n", proc);
-        SDL_SetError("Failed to load function");
+        SDL_SetError("Failed to load function '%s'", proc);
     }
 
     return func;
@@ -209,7 +203,7 @@ OS4_Mesa_CreateContext(SDL_VideoDevice *_this, SDL_Window *window)
     }
 
     if (!data->syswin) {
-        dprintf("System window missing\n");
+        SDL_SetError("System window missing");
         return NULL;
     }
 
@@ -240,14 +234,13 @@ OS4_Mesa_CreateContext(SDL_VideoDevice *_this, SDL_Window *window)
 
     const MesaStatus status = IMesa->MesaCreateContext(data->glDrawable, contextTags, (MesaContext *)&data->glContext);
     if (status != MESA_STATUS_OK) {
-        dprintf("MesaCreateContext() failed %d\n", status);
+        SDL_SetError("MesaCreateContext() failed %d", status);
         OS4_Mesa_DestroyDrawable((MesaDrawable *)&data->glDrawable);
         return NULL;
     }
 
     if (!data->glContext) {
-        dprintf("Failed to create Mesa context for window '%s'\n", window->title);
-        SDL_SetError("Failed to create Mesa context");
+        SDL_SetError("Failed to create Mesa context for window '%s'", window->title);
         OS4_Mesa_DestroyDrawable((MesaDrawable *)&data->glDrawable);
         return NULL;
     }
@@ -287,14 +280,12 @@ bool OS4_Mesa_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GLCont
     SDL_WindowData *data = window->internal;
 
     if (!data->glDrawable) {
-        dprintf("Drawable NULL\n");
         return SDL_SetError("Drawable NULL");
     }
 
     const MesaStatus status = IMesa->MesaMakeCurrent((MesaContext)context, data->glDrawable, data->glDrawable);
     if (status != MESA_STATUS_OK) {
-        dprintf("MesaMakeCurrent() failed %d\n", status);
-        return SDL_SetError("MesaMakeCurrent failed");
+        return SDL_SetError("MesaMakeCurrent failed %d", status);
     }
 
     return true;
@@ -311,7 +302,6 @@ bool OS4_Mesa_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
     SDL_WindowData *data = window->internal;
 
     if (!data->glContext) {
-        dprintf("No Mesa context\n");
         return SDL_SetError("No Mesa context");
     }
 
@@ -323,8 +313,7 @@ bool OS4_Mesa_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
 
     const MesaStatus status = IMesa->MesaSwapBuffers(data->glDrawable);
     if (status != MESA_STATUS_OK) {
-        dprintf("MesaSwapBuffers() failed %d\n", status);
-        return SDL_SetError("MesaSwapBuffers failed");
+        return SDL_SetError("MesaSwapBuffers failed %d", status);
     }
 
     return true;
@@ -339,16 +328,14 @@ bool OS4_Mesa_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
     }
 
     if (!context) {
-        dprintf("No context to destroy\n");
         return SDL_SetError("No context to destroy");
     }
 
-    SDL_Window *sdlwin;
     Uint32 deletions = 0;
 
     OS4_Mesa_UnbindCurrent();
 
-    for (sdlwin = _this->windows; sdlwin; sdlwin = sdlwin->next) {
+    for (SDL_Window *sdlwin = _this->windows; sdlwin; sdlwin = sdlwin->next) {
         SDL_WindowData *data = sdlwin->internal;
 
         if ((SDL_GLContext)data->glContext == context) {
@@ -362,7 +349,6 @@ bool OS4_Mesa_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
     }
 
     if (deletions == 0) {
-        dprintf("No window binding\n");
         return SDL_SetError("No window binding");
     }
 
@@ -390,4 +376,4 @@ void OS4_Mesa_UpdateWindowPointer(SDL_VideoDevice *_this, SDL_Window *window)
     OS4_Mesa_MakeCurrent2(data);
 }
 
-#endif /* SDL_VIDEO_DRIVER_AMIGAOS4 && SDL_VIDEO_OPENGL_MESA */
+#endif // SDL_VIDEO_DRIVER_AMIGAOS4 && SDL_VIDEO_OPENGL_MESA

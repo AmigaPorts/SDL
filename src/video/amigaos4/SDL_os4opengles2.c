@@ -39,7 +39,6 @@ struct OGLES2IFace *IOGLES2;
 static bool
 OS4_OGLES2_LogLibraryError()
 {
-    dprintf("No OpenGL ES 2 library available\n");
     return SDL_SetError("No OpenGL ES 2 library available");
 }
 
@@ -52,7 +51,6 @@ bool OS4_OGLES2_LoadLibrary(SDL_VideoDevice *_this, const char *path)
     }
 
     if (!OGLES2base) {
-        dprintf("Failed to open ogles2.library\n");
         return SDL_SetError("Failed to open ogles2.library");
     }
 
@@ -61,7 +59,6 @@ bool OS4_OGLES2_LoadLibrary(SDL_VideoDevice *_this, const char *path)
     }
 
     if (!IOGLES2) {
-        dprintf("Failed to open OpenGL ES 2 interface\n");
         return SDL_SetError("Failed to open OpenGL ES 2 interface");
     }
 
@@ -81,8 +78,7 @@ OS4_OGLES2_GetProcAddress(SDL_VideoDevice *_this, const char *proc)
     }
 
     if (func == NULL) {
-        dprintf("Failed to load '%s'\n", proc);
-        SDL_SetError("Failed to load function");
+        SDL_SetError("Failed to load function '%s'", proc);
     }
 
     return func;
@@ -119,7 +115,7 @@ OS4_OGLES2_CreateContext(SDL_VideoDevice *_this, SDL_Window *window)
     }
 
     if (!data->syswin) {
-        dprintf("System window missing\n");
+        SDL_SetError("System window missing");
         return NULL;
     }
 
@@ -135,10 +131,7 @@ OS4_OGLES2_CreateContext(SDL_VideoDevice *_this, SDL_Window *window)
         TAG_DONE);
 
     if (!data->glContext) {
-        dprintf("Failed to create OpenGL ES 2 context for window '%s' (error code %lu)\n",
-                window->title, errCode);
-
-        SDL_SetError("Failed to create OpenGL ES 2 context");
+        SDL_SetError("Failed to create OpenGL ES 2 context for window '%s' (error code %lu)", window->title, errCode);
         return NULL;
     }
 
@@ -175,7 +168,6 @@ bool OS4_OGLES2_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
     SDL_WindowData *data = window->internal;
 
     if (!data->glContext) {
-        dprintf("No OpenGL ES 2 context\n");
         return SDL_SetError("No OpenGL ES 2 context");
     }
 
@@ -198,14 +190,12 @@ bool OS4_OGLES2_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
     }
 
     if (!context) {
-        dprintf("No context to destroy\n");
         return SDL_SetError("No context to destroy");
     }
 
-    SDL_Window *sdlwin;
     Uint32 deletions = 0;
 
-    for (sdlwin = _this->windows; sdlwin; sdlwin = sdlwin->next) {
+    for (SDL_Window *sdlwin = _this->windows; sdlwin; sdlwin = sdlwin->next) {
         SDL_WindowData *data = sdlwin->internal;
 
         if ((SDL_GLContext)data->glContext == context) {
@@ -219,7 +209,6 @@ bool OS4_OGLES2_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
     }
 
     if (deletions == 0) {
-        dprintf("No window binding\n");
         return SDL_SetError("No window binding");
     }
 
@@ -239,4 +228,4 @@ void OS4_OGLES2_UpdateWindowPointer(SDL_VideoDevice *_this, SDL_Window *window)
     aglSetParamsTags2(OGLES2_CCT_WINDOW, (ULONG)data->syswin, TAG_DONE);
 }
 
-#endif /* SDL_VIDEO_DRIVER_AMIGAOS4 && SDL_VIDEO_OPENGL_ES2 */
+#endif // SDL_VIDEO_DRIVER_AMIGAOS4 && SDL_VIDEO_OPENGL_ES2

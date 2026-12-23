@@ -36,18 +36,16 @@
 struct Library *MiniGLBase;
 struct MiniGLIFace *IMiniGL;
 
-/* The client program needs access to this context pointer
- * to be able to make GL calls. This presents no problems when
- * it is statically linked against libSDL, but when linked
- * against a shared library version this will require some
- * trickery.
- */
+// The client program needs access to this context pointer
+// to be able to make GL calls. This presents no problems when
+// it is statically linked against libSDL, but when linked
+// against a shared library version this will require some
+// trickery.
 SDL_DECLSPEC struct GLContextIFace *mini_CurrentContext = 0;
 
 static bool
 OS4_MiniGL_LogLibraryError()
 {
-    dprintf("No MiniGL library available\n");
     return SDL_SetError("No MiniGL library available");
 }
 
@@ -60,7 +58,6 @@ bool OS4_MiniGL_LoadLibrary(SDL_VideoDevice *_this, const char *path)
     }
 
     if (!MiniGLBase) {
-        dprintf("Failed to open minigl.library\n");
         return SDL_SetError("Failed to open minigl.library");
     }
 
@@ -69,7 +66,6 @@ bool OS4_MiniGL_LoadLibrary(SDL_VideoDevice *_this, const char *path)
     }
 
     if (!IMiniGL) {
-        dprintf("Failed to open MiniGL interace\n");
         return SDL_SetError("Failed to open MiniGL interface");
     }
 
@@ -89,7 +85,7 @@ OS4_MiniGL_GetProcAddress(SDL_VideoDevice *_this, const char *proc)
     }
 
     if (func == NULL) {
-        dprintf("Failed to load '%s'\n", proc);
+        SDL_SetError("Failed to load function '%s'", proc);
     }
 
     return func;
@@ -186,14 +182,13 @@ OS4_MiniGL_CreateContext(SDL_VideoDevice *_this, SDL_Window *window)
     }
 
     if (!data->syswin) {
-        dprintf("System window missing\n");
+        SDL_SetError("System window missing");
         return NULL;
     }
 
     const uint32 depth = IGraphics->GetBitMapAttr(data->syswin->RPort->BitMap, BMA_BITSPERPIXEL);
 
     if (!OS4_MiniGL_AllocateBuffers(_this, window->w, window->h, depth, data)) {
-        SDL_SetError("Failed to allocate MiniGL buffers");
         return NULL;
     }
 
@@ -208,12 +203,8 @@ OS4_MiniGL_CreateContext(SDL_VideoDevice *_this, SDL_Window *window)
         TAG_DONE);
 
     if (!data->glContext) {
-        dprintf("Failed to create MiniGL context for window '%s'\n", window->title);
-
-        SDL_SetError("Failed to create MiniGL context");
-
+        SDL_SetError("Failed to create MiniGL context for window '%s'", window->title);
         OS4_MiniGL_FreeBuffers(_this, data);
-
         return NULL;
     }
 
@@ -252,7 +243,6 @@ bool OS4_MiniGL_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
     SDL_WindowData *data = window->internal;
 
     if (!data->glContext) {
-        dprintf("No MiniGL context\n");
         return SDL_SetError("No MiniGL context");
     }
 
@@ -299,8 +289,7 @@ bool OS4_MiniGL_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
                                              TAG_DONE);
 
     if (blitRet != -1) {
-        dprintf("BltBitMapTags() returned %ld\n", blitRet);
-        return SDL_SetError("BltBitMapTags failed");
+        return SDL_SetError("BltBitMapTags() returned %ld", blitRet);
     }
 
     struct BitMap *temp = data->glFrontBuffer;
@@ -320,14 +309,12 @@ bool OS4_MiniGL_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
     }
 
     if (!context) {
-        dprintf("No context to destroy\n");
         return SDL_SetError("No context to destroy");
     }
 
-    SDL_Window *sdlwin;
     Uint32 deletions = 0;
 
-    for (sdlwin = _this->windows; sdlwin; sdlwin = sdlwin->next) {
+    for (SDL_Window *sdlwin = _this->windows; sdlwin; sdlwin = sdlwin->next) {
         SDL_WindowData *data = sdlwin->internal;
 
         if ((SDL_GLContext)data->glContext == context) {
@@ -343,7 +330,6 @@ bool OS4_MiniGL_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
     }
 
     if (deletions == 0) {
-        dprintf("No window binding\n");
         return SDL_SetError("No window binding");
     }
 
@@ -374,4 +360,4 @@ bool OS4_MiniGL_ResizeContext(SDL_VideoDevice *_this, SDL_Window *window)
     return true;
 }
 
-#endif /* SDL_VIDEO_DRIVER_AMIGAOS4 && SDL_VIDEO_OPENGL */
+#endif // SDL_VIDEO_DRIVER_AMIGAOS4 && SDL_VIDEO_OPENGL
