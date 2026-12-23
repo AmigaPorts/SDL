@@ -38,43 +38,50 @@ static struct LocaleInfo localeInfo;
 
 BOOL OS4_InitLocale(void)
 {
-    if (ILocale) {
-        localeInfo.li_ILocale = ILocale;
+    if (!ILocale) {
+        dprintf("ILocale NULL\n");
+        return FALSE;
+    }
 
-        locale = ILocale->OpenLocale(NULL);
-        if (locale) {
-            // dprintf("%s\n", locale->loc_LanguageName);
-            catalog = ILocale->OpenCatalog(NULL, "sdl3.catalog",
-                                           TAG_DONE);
-            if (!catalog) {
-                const LONG err = IDOS->IoErr();
-                if (err != 0) {
-                    dprintf("Failed to open catalog (%ld)\n", err);
-                }
-            }
-            localeInfo.li_Catalog = catalog;
-            return TRUE;
-        } else {
-            dprintf("Failed to open locale\n");
+    localeInfo.li_ILocale = ILocale;
+
+    locale = ILocale->OpenLocale(NULL);
+
+    if (!locale) {
+        dprintf("Failed to open locale\n");
+        return FALSE;
+    }
+
+    // dprintf("%s\n", locale->loc_LanguageName);
+    catalog = ILocale->OpenCatalog(NULL, "sdl3.catalog",
+                                   TAG_DONE);
+    if (!catalog) {
+        const LONG err = IDOS->IoErr();
+        if (err != 0) {
+            dprintf("Failed to open catalog (%ld)\n", err);
         }
     }
 
-    return FALSE;
+    localeInfo.li_Catalog = catalog;
+    return TRUE;
 }
 
 void OS4_QuitLocale(void)
 {
-    if (ILocale) {
-        if (catalog) {
-            ILocale->CloseCatalog(catalog);
-            catalog = NULL;
-            localeInfo.li_Catalog = NULL;
-        }
+    if (!ILocale) {
+        dprintf("ILocale NULL\n");
+        return;
+    }
 
-        if (locale) {
-            ILocale->CloseLocale(locale);
-            locale = NULL;
-        }
+    if (catalog) {
+        ILocale->CloseCatalog(catalog);
+        catalog = NULL;
+        localeInfo.li_Catalog = NULL;
+    }
+
+    if (locale) {
+        ILocale->CloseLocale(locale);
+        locale = NULL;
     }
 }
 
@@ -89,4 +96,4 @@ CONST_STRPTR OS4_GetString(LONG stringNum)
     return str;
 }
 
-#endif /* SDL_VIDEO_DRIVER_AMIGAOS4 */
+#endif // SDL_VIDEO_DRIVER_AMIGAOS4
