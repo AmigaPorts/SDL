@@ -677,10 +677,6 @@ void OS4_SetWindowBox(SDL_VideoDevice *_this, SDL_Window *window, SDL_Rect *rect
     if (ret) {
         dprintf("SetWindowAttrs() returned %ld\n", ret);
     }
-
-    if (data->glContext && OS4_ResizeGlContext) {
-        OS4_ResizeGlContext(_this, window);
-    }
 }
 
 bool OS4_SetWindowPosition(SDL_VideoDevice *_this, SDL_Window *window)
@@ -721,6 +717,7 @@ void OS4_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window)
 
         OS4_SetWindowBox(_this, window, &window->pending);
 
+        // TODO: make resizing asynchronous and implement SyncWindow
         SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED,
                             window->pending.w,
                             window->pending.h);

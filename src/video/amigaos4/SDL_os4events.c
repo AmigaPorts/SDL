@@ -570,18 +570,19 @@ OS4_HandleResize(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
         // That is why we ignore these for now.
         dprintf("Resize notification ignored because resize is still in progress\n");
     } else {
+        SDL_WindowData *data = sdlwin->internal;
+
         dprintf("Window resized to %d*%d\n", imsg->InnerWidth, imsg->InnerHeight);
 
         if (imsg->InnerWidth != sdlwin->w || imsg->InnerHeight != sdlwin->h) {
-            SDL_WindowData *data = (SDL_WindowData *)sdlwin->internal;
-
             SDL_SendWindowEvent(sdlwin, SDL_EVENT_WINDOW_RESIZED,
                                 imsg->InnerWidth,
                                 imsg->InnerHeight);
+        }
 
-            if (data->glContext && OS4_ResizeGlContext /*sdlwin->flags & SDL_WINDOW_OPENGL*/) {
-                OS4_ResizeGlContext(_this, sdlwin);
-            }
+        if (data->glContext && OS4_ResizeGlContext) {
+            // Keep the MiniGL bitmaps in sync with the window dimensions
+            OS4_ResizeGlContext(_this, sdlwin);
         }
     }
 }

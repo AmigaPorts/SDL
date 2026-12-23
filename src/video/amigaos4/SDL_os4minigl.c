@@ -99,41 +99,39 @@ void OS4_MiniGL_UnloadLibrary(SDL_VideoDevice *_this)
     OS4_CloseLibrary(&MiniGLBase);
 }
 
+static struct BitMap *OS4_AllocBitMap(int width, int height, int depth, struct BitMap *fbitmap)
+{
+    return IGraphics->AllocBitMapTags(width, height, depth,
+                                      BMATags_Displayable, TRUE,
+                                      BMATags_Friend, fbitmap,
+                                      TAG_DONE);
+}
+
 static bool
 OS4_MiniGL_AllocateBuffers(SDL_VideoDevice *_this, int width, int height, int depth, SDL_WindowData *data)
 {
     dprintf("Allocate double buffer bitmaps %d*%d*%d\n", width, height, depth);
 
-    if (data->glFrontBuffer || data->glBackBuffer) {
-        dprintf("Old front buffer pointer %p, back buffer pointer %p\n",
-                data->glFrontBuffer, data->glBackBuffer);
+    struct BitMap *front = OS4_AllocBitMap(width, height, depth, data->syswin->RPort->BitMap);
 
-        OS4_MiniGL_FreeBuffers(_this, data);
+    if (!front) {
+        return SDL_SetError("Failed to allocate front buffer");
     }
 
-    data->glFrontBuffer = IGraphics->AllocBitMapTags(width, height, depth,
-                                                     BMATags_Displayable, TRUE,
-                                                     BMATags_Friend, data->syswin->RPort->BitMap,
-                                                     TAG_DONE);
+    struct BitMap *back = OS4_AllocBitMap(width, height, depth, data->syswin->RPort->BitMap);
 
-    if (!data->glFrontBuffer) {
-        dprintf("Failed to allocate front buffer\n");
-        return false;
+    if (!back) {
+        IGraphics->FreeBitMap(front);
+        return SDL_SetError("Failed to allocate back buffer");
     }
 
-    data->glBackBuffer = IGraphics->AllocBitMapTags(width, height, depth,
-                                                    BMATags_Displayable, TRUE,
-                                                    BMATags_Friend, data->syswin->RPort->BitMap,
-                                                    TAG_DONE);
+    // Free old buffers before taking new ones into use
+    OS4_MiniGL_FreeBuffers(_this, data);
 
-    if (!data->glBackBuffer) {
-        dprintf("Failed to allocate back buffer\n");
-
-        IGraphics->FreeBitMap(data->glFrontBuffer);
-        data->glFrontBuffer = NULL;
-
-        return false;
-    }
+    data->glFrontBuffer = front;
+    data->glBackBuffer = back;
+    data->glWidth = width;
+    data->glHeight = height;
 
 #ifdef DEBUG
     const uint32 srcFmt = IGraphics->GetBitMapAttr(data->glBackBuffer, BMA_PIXELFORMAT);
@@ -158,6 +156,9 @@ void OS4_MiniGL_FreeBuffers(SDL_VideoDevice *_this, SDL_WindowData *data)
         IGraphics->FreeBitMap(data->glBackBuffer);
         data->glBackBuffer = NULL;
     }
+
+    data->glWidth = 0;
+    data->glHeight = 0;
 }
 
 SDL_GLContext
@@ -258,6 +259,9 @@ bool OS4_MiniGL_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
 
     OS4_GetWindowSize(data->syswin, &w, &h);
 
+    w = SDL_min(w, data->glWidth);
+    h = SDL_min(h, data->glHeight);
+
     if (videodata->vsyncEnabled) {
         IGraphics->WaitTOF();
     }
@@ -344,18 +348,29 @@ bool OS4_MiniGL_ResizeContext(SDL_VideoDevice *_this, SDL_Window *window)
 
     SDL_WindowData *data = window->internal;
 
+    int w = 0;
+    int h = 0;
+
+    OS4_GetWindowSize(data->syswin, &w, &h);
+
+    if (w <= 0 || h <= 0) {
+        return SDL_SetError("Invalid window size %d * %d", w, h);
+    }
+
+    if (w == data->glWidth && h == data->glHeight) {
+        return true;
+    }
+
     const uint32 depth = IGraphics->GetBitMapAttr(data->syswin->RPort->BitMap, BMA_BITSPERPIXEL);
 
-    if (!OS4_MiniGL_AllocateBuffers(_this, window->floating.w, window->floating.h, depth, data)) {
-        dprintf("Failed to re-allocate MiniGL buffers\n");
+    if (!OS4_MiniGL_AllocateBuffers(_this, w, h, depth, data)) {
         return false;
     }
 
-    dprintf("Resizing MiniGL context to %d*%d\n", window->floating.w, window->floating.h);
+    dprintf("Resizing MiniGL context to %d*%d\n", w, h);
 
     ((struct GLContextIFace *)data->glContext)->MGLUpdateContextTags(MGLCC_FrontBuffer, data->glFrontBuffer, MGLCC_BackBuffer, data->glBackBuffer, TAG_DONE);
-
-    ((struct GLContextIFace *)data->glContext)->GLViewport(0, 0, window->floating.w, window->floating.h);
+    ((struct GLContextIFace *)data->glContext)->GLViewport(0, 0, w, h);
 
     return true;
 }

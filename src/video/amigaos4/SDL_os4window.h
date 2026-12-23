@@ -61,6 +61,8 @@ struct SDL_WindowData
 #ifdef SDL_VIDEO_OPENGL // MiniGL only
     struct BitMap *glFrontBuffer;
     struct BitMap *glBackBuffer;
+    int glWidth;
+    int glHeight;
 #endif
 
 #ifdef SDL_VIDEO_OPENGL_MESA
