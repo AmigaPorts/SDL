@@ -120,6 +120,7 @@ SRCS_VIDEO_OS3 = \
 	src/video/amigaos3/SDL_os3framebuffer.c \
 	src/video/amigaos3/SDL_os3events.c \
 	src/video/amigaos3/SDL_os3mouse.c \
+	src/video/amigaos3/SDL_os3mouse_68k.c \
 	src/video/amigaos3/SDL_os3aga.c
 
 MINIGL ?= 0

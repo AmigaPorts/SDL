@@ -126,6 +126,22 @@ void WOS_StopStickMouse(void)
     }
 }
 
+ULONG WOS_CallMouse68k(APTR code, struct Window *window, const void *a1, LONG d0, LONG d1)
+{
+    struct PPCArgs args;
+
+    args.PP_Code      = code;
+    args.PP_Offset    = 0;
+    args.PP_Flags     = 0;
+    args.PP_Stack     = NULL;
+    args.PP_StackSize = 0;
+    args.PP_Regs[PPREG_A0] = (ULONG)window;
+    args.PP_Regs[PPREG_A1] = (ULONG)a1;
+    args.PP_Regs[PPREG_D0] = (ULONG)d0;
+    args.PP_Regs[PPREG_D1] = (ULONG)d1;
+    return Run68K(&args) == PPERR_SUCCESS ? args.PP_Regs[PPREG_D0] : 0;
+}
+
 void WOS_NewJoyRound(void)
 {
     joy_fresh = SDL_FALSE;

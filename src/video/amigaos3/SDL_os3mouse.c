@@ -30,6 +30,11 @@
 
 #include "SDL_os3video.h"
 #include "SDL_os3mouse.h"
+#include "SDL_os3mouse_68k.h"
+#include "SDL_os3events.h"
+#if defined(WARPUP)
+#include "../warpos/SDL_wosevents.h"
+#endif
 #include "../../events/SDL_mouse_c.h"
 #include "../../events/default_cursor.h"
 
@@ -52,6 +57,9 @@ static SDL_Cursor *OS3_CreateSystemCursor(SDL_SystemCursor id);
 static int  OS3_ShowCursor(SDL_Cursor *cursor);
 static void OS3_FreeCursor(SDL_Cursor *cursor);
 static void OS3_WarpMouse(SDL_Window *window, int x, int y);
+static int  OS3_SetRelativeMouseMode(SDL_bool enabled);
+
+static SDL_bool relative_mouse = SDL_FALSE;
 
 /* ------------------------------------------------------------------ */
 /* Color reduction: find 3 most frequent non-transparent colors       */
@@ -536,12 +544,39 @@ static void OS3_FreeCursor(SDL_Cursor *cursor)
 
 static void OS3_WarpMouse(SDL_Window *window, int x, int y)
 {
-    /* Not implemented for Phase 2.
-       Would require moving the mouse via input.device which is complex
-       and rarely needed by SDL2 applications. */
-    (void)window;
-    (void)x;
-    (void)y;
+    const OS3_WindowData *data = (const OS3_WindowData *)window->driverdata;
+
+    if (data && data->window) {
+#if defined(WARPUP)
+        WOS_CallMouse68k((APTR)OS3_WarpMouse68k, data->window, "input.device", x, y);
+#else
+        OS3_WarpMouse68k(data->window, (CONST_STRPTR)"input.device", x, y);
+#endif
+    }
+}
+
+void OS3_UpdateRelativeMouse(struct Window *iwin)
+{
+    const SDL_bool deltas = (iwin->IDCMPFlags & IDCMP_DELTAMOVE) ? SDL_TRUE : SDL_FALSE;
+
+    if (deltas != relative_mouse) {
+#if defined(WARPUP)
+        WOS_CallMouse68k((APTR)OS3_SetDeltaMoves68k, iwin, IntuitionBase, relative_mouse, 0);
+#else
+        OS3_SetDeltaMoves68k(iwin, (APTR)IntuitionBase, relative_mouse);
+#endif
+    }
+}
+
+static int OS3_SetRelativeMouseMode(SDL_bool enabled)
+{
+    struct Window *iwin = OS3_GetFocusWindow();
+
+    relative_mouse = enabled;
+    if (iwin) {
+        OS3_UpdateRelativeMouse(iwin);
+    }
+    return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -557,6 +592,7 @@ void OS3_InitMouse(void)
     mouse->ShowCursor         = OS3_ShowCursor;
     mouse->FreeCursor         = OS3_FreeCursor;
     mouse->WarpMouse          = OS3_WarpMouse;
+    mouse->SetRelativeMouseMode = OS3_SetRelativeMouseMode;
 
     SDL_SetDefaultCursor(OS3_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW));
 }
@@ -572,6 +608,8 @@ void OS3_QuitMouse(void)
     mouse->ShowCursor         = NULL;
     mouse->FreeCursor         = NULL;
     mouse->WarpMouse          = NULL;
+    mouse->SetRelativeMouseMode = NULL;
+    relative_mouse = SDL_FALSE;
 
     /* Note: the static empty_sprite in OS3_ShowCursor is intentionally
        NOT freed here. It is a tiny 12-byte CHIP RAM allocation that

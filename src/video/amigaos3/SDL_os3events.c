@@ -19,6 +19,7 @@
 
 #include "SDL_os3video.h"
 #include "SDL_os3events.h"
+#include "SDL_os3mouse.h"
 #if defined(SDL_AMIGAOS3_MINIGL)
 #include "SDL_os3opengl.h"
 #endif
@@ -225,7 +226,7 @@ static void OS3_HandleRawKey(SDL_Window *sdlwin, UWORD code)
 }
 
 /* Translate IDCMP_MOUSEBUTTONS code to SDL mouse button event. */
-static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code, int x, int y)
+static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code, SDL_bool deltas, int x, int y)
 {
     Uint8  state;
     Uint8  button;
@@ -246,7 +247,9 @@ static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code, int x, int y)
     default:             return;
     }
 
-    SDL_SendMouseMotion(sdlwin, 0, 0, x, y);
+    if (!deltas) {
+        SDL_SendMouseMotion(sdlwin, 0, 0, x, y);
+    }
     if (state == SDL_PRESSED && SDL_GetMouseFocus() != sdlwin) {
         return;
     }
@@ -274,6 +277,7 @@ void OS3_PumpEvents(_THIS)
     ULONG  class;
     UWORD  code;
     WORD   mousex, mousey;
+    SDL_bool deltas = SDL_FALSE;
     struct Window *intuiwin;
 
 #if defined(WARPUP)
@@ -302,6 +306,9 @@ void OS3_PumpEvents(_THIS)
             code   = input->Code;
             mousex = input->MouseX;
             mousey = input->MouseY;
+            if (batch.next == 1) {
+                deltas = (intuiwin->IDCMPFlags & IDCMP_DELTAMOVE) ? SDL_TRUE : SDL_FALSE;
+            }
 #else
         while ((imsg = (struct IntuiMessage *)GetMsg(intuiwin->UserPort)) != NULL) {
             /* Copy fields BEFORE ReplyMsg -- message memory is Intuition's */
@@ -309,6 +316,7 @@ void OS3_PumpEvents(_THIS)
             code   = imsg->Code;
             mousex = imsg->MouseX;
             mousey = imsg->MouseY;
+            deltas = (intuiwin->IDCMPFlags & IDCMP_DELTAMOVE) ? SDL_TRUE : SDL_FALSE;
 
             /* CRITICAL: reply immediately so Intuition can reuse the message */
             ReplyMsg((struct Message *)imsg);
@@ -324,15 +332,19 @@ void OS3_PumpEvents(_THIS)
                 break;
 
             case IDCMP_MOUSEBUTTONS:
-                OS3_HandleMouseButton(sdlwin, code,
+                OS3_HandleMouseButton(sdlwin, code, deltas,
                                       (int)mousex - (int)intuiwin->BorderLeft,
                                       (int)mousey - (int)intuiwin->BorderTop);
                 break;
 
             case IDCMP_MOUSEMOVE:
-                SDL_SendMouseMotion(sdlwin, 0, 0,
-                                    (int)mousex - (int)intuiwin->BorderLeft,
-                                    (int)mousey - (int)intuiwin->BorderTop);
+                if (deltas) {
+                    SDL_SendMouseMotion(sdlwin, 0, 1, (int)mousex, (int)mousey);
+                } else {
+                    SDL_SendMouseMotion(sdlwin, 0, 0,
+                                        (int)mousex - (int)intuiwin->BorderLeft,
+                                        (int)mousey - (int)intuiwin->BorderTop);
+                }
                 break;
 
             case IDCMP_CLOSEWINDOW:
@@ -363,6 +375,7 @@ void OS3_PumpEvents(_THIS)
 
             case IDCMP_ACTIVEWINDOW:
                 SDL_SetKeyboardFocus(sdlwin);
+                OS3_UpdateRelativeMouse(intuiwin);
                 break;
 
             case IDCMP_INACTIVEWINDOW:
