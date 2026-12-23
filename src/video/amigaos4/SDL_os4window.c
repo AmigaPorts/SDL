@@ -75,42 +75,6 @@ void OS4_GetWindowSize(struct Window *window, int *width, int *height)
     }
 }
 
-// TODO: can this be handled asynchronously now?
-void OS4_WaitForResize(SDL_Window *window, int *width, int *height)
-{
-    SDL_WindowData *data = window->internal;
-
-    int counter = 0;
-    int w = 0;
-    int h = 0;
-
-    if (!data->syswin) {
-        dprintf("NULL syswin\n");
-        return;
-    }
-
-    while (counter++ < 100) {
-        OS4_GetWindowSize(data->syswin, &w, &h);
-
-        if (w == window->w && h == window->h) {
-            break;
-        }
-
-        dprintf("Waiting for Intuition %d\n", counter);
-        dprintf("System window size (%d * %d), SDL window size (%d * %d)\n",
-                w, h, window->w, window->h);
-        usleep(1000);
-    }
-
-    if (width) {
-        *width = w;
-    }
-
-    if (height) {
-        *height = h;
-    }
-}
-
 static bool
 OS4_IsFullscreen(SDL_Window *window)
 {
@@ -661,7 +625,7 @@ bool OS4_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properties
             return true;
         }
 
-        // Create window on Workbench scren
+        // Create window on Workbench screen
         if (!(syswin = OS4_CreateSystemWindow(_this, window, NULL))) {
             return SDL_SetError("Failed to create system window");
         }

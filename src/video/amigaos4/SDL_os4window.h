@@ -76,7 +76,6 @@ struct SDL_WindowData
 };
 
 extern void OS4_GetWindowSize(struct Window *window, int *width, int *height);
-extern void OS4_WaitForResize(SDL_Window *window, int *width, int *height);
 
 extern bool OS4_CreateWindow(SDL_VideoDevice *this, SDL_Window *window, SDL_PropertiesID create_props);
 extern void OS4_SetWindowTitle(SDL_VideoDevice *this, SDL_Window *window);
