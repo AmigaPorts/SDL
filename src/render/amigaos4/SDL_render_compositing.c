@@ -758,7 +758,7 @@ OS4_QueueDrawPoints(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const SDL_FP
     SDL_Point *verts = (SDL_Point *)SDL_AllocateRenderVertices(renderer, count * sizeof(SDL_Point), 0, &cmd->data.draw.first);
 
     if (!verts) {
-        return SDL_OutOfMemory();
+        return false;
     }
 
     cmd->data.draw.count = count;
@@ -783,7 +783,7 @@ OS4_QueueFillRects(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const SDL_FRe
     SDL_FRect *verts = (SDL_FRect *)SDL_AllocateRenderVertices(renderer, count * sizeof(SDL_FRect), 0, &cmd->data.draw.first);
 
     if (!verts) {
-        return SDL_OutOfMemory();
+        return false;
     }
 
     cmd->data.draw.count = count;
@@ -809,7 +809,7 @@ OS4_QueueCopyEx(SDL_Renderer *renderer, SDL_RenderCommand *cmd, SDL_Texture *tex
                                                                  4 * sizeof(OS4_Vertex), 0, &cmd->data.draw.first);
 
     if (!verts) {
-        return SDL_OutOfMemory();
+        return false;
     }
     // dprintf("SRC %d, %d, %d, %d, DST %f, %f, %f, %f\n", srcrect->x, srcrect->y, srcrect->w, srcrect->h, dstrect->x, dstrect->y, dstrect->w, dstrect->h);
     cmd->data.draw.count = 1;
@@ -858,7 +858,7 @@ static bool OS4_QueueGeometry(SDL_Renderer *renderer, SDL_RenderCommand *cmd, SD
 
     verts = (OS4_Vertex *)SDL_AllocateRenderVertices(renderer, count * sizeof(OS4_Vertex), 0, &cmd->data.draw.first);
     if (!verts) {
-        return SDL_OutOfMemory();
+        return false;
     }
 
     cmd->data.draw.count = count;
