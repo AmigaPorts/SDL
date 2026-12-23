@@ -160,6 +160,8 @@ OS4_AllocSystemResources(SDL_VideoDevice *_this)
 
     dprintf("Called\n");
 
+    data->inputDevice = -1;
+
     if (!OS4_CheckInterfaces()) {
         return false;
     }
@@ -169,18 +171,18 @@ OS4_AllocSystemResources(SDL_VideoDevice *_this)
 
     data->userPort = IExec->AllocSysObjectTags(ASOT_PORT, TAG_DONE);
     if (!data->userPort) {
-        return SDL_SetError("Couldn't allocate message port");
+        return SDL_SetError("Failed to allocate message port");
     }
 
     data->appMsgPort = IExec->AllocSysObjectTags(ASOT_PORT, TAG_DONE);
     if (!data->appMsgPort) {
-        return SDL_SetError("Couldn't allocate AppMsg port");
+        return SDL_SetError("Failed to allocate AppMsg port");
     }
 
     // inputPort, inputReq and input.device are created for WarpMouse functionality.
     data->inputPort = IExec->AllocSysObjectTags(ASOT_PORT, TAG_DONE);
     if (!data->inputPort) {
-        return SDL_SetError("Couldn't allocate input port");
+        return SDL_SetError("Failed to allocate input port");
     }
 
     data->inputReq = IExec->AllocSysObjectTags(ASOT_IOREQUEST,
@@ -188,11 +190,12 @@ OS4_AllocSystemResources(SDL_VideoDevice *_this)
                                                ASOIOR_ReplyPort, data->inputPort,
                                                TAG_DONE);
     if (!data->inputReq) {
-        return SDL_SetError("Couldn't allocate input request");
+        return SDL_SetError("Failed to allocate input request");
     }
 
-    if (IExec->OpenDevice("input.device", 0, (struct IORequest *)data->inputReq, 0)) {
-        return SDL_SetError("Couldn't open input.device");
+    data->inputDevice = IExec->OpenDevice("input.device", 0, (struct IORequest *)data->inputReq, 0);
+    if (data->inputDevice) {
+        return SDL_SetError("Failed to open input.device");
     }
 
     IInput = (struct InputIFace *)OS4_GetInterface((struct Library *)data->inputReq->io_Device);
@@ -214,10 +217,12 @@ OS4_FreeSystemResources(SDL_VideoDevice *_this)
 
     if (data->inputReq) {
         dprintf("Closing input.device\n");
+        // NOTE: only DoIO() used at the moment so there shouldn't be any pending requests
         // IExec->AbortIO((struct IORequest *)data->inputReq);
         // IExec->WaitIO((struct IORequest *)data->inputReq);
-        IExec->CloseDevice((struct IORequest *)data->inputReq);
-
+        if (data->inputDevice == 0) {
+            IExec->CloseDevice((struct IORequest *)data->inputReq);
+        }
         dprintf("Freeing IORequest\n");
         IExec->FreeSysObject(ASOT_IOREQUEST, (void *)data->inputReq);
     }
@@ -565,7 +570,7 @@ void OS4_VideoQuit(SDL_VideoDevice *_this)
 }
 
 // Native window apps may be interested in calling this
-struct MsgPort *OS4_GetSharedMessagePort()
+struct MsgPort *OS4_GetSharedMessagePort(void)
 {
     SDL_VideoDevice *vd = SDL_GetVideoDevice();
 

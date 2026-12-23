@@ -42,6 +42,7 @@ struct SDL_VideoData
 
     struct MsgPort *inputPort;
     struct IOStdReq *inputReq;
+    BYTE inputDevice;
 
     struct InputIFace *iInput;
 
@@ -50,7 +51,7 @@ struct SDL_VideoData
 
 #define IInput ((SDL_VideoData *)_this->internal)->iInput
 
-extern SDL_DECLSPEC struct MsgPort *OS4_GetSharedMessagePort();
+extern SDL_DECLSPEC struct MsgPort *OS4_GetSharedMessagePort(void);
 
 extern bool (*OS4_ResizeGlContext)(SDL_VideoDevice *_this, SDL_Window *window);
 extern void (*OS4_UpdateGlWindowPointer)(SDL_VideoDevice *_this, SDL_Window *window);
