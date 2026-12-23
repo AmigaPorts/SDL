@@ -426,18 +426,32 @@ bool OS4_CheckInterfaces(void)
 {
     dprintf("Checking interfaces\n");
 
-    if (IGraphics && ILayers && IIntuition && IIcon &&
-        IWorkbench && IKeymap && ITextClip && IDOS && IApplication &&
-        INewlib && IElf && IDiskfont && ILocale && IAsl) {
-
-        dprintf("All library interfaces OK\n");
-
-        return true;
+    #define CHECK_INTERFACE(x) \
+    if (!x) { \
+        return SDL_SetError(#x " NULL"); \
     }
 
-    dprintf("Library interface check failed\n");
+    CHECK_INTERFACE(IGraphics)
+    CHECK_INTERFACE(ILayers)
+    CHECK_INTERFACE(IIntuition)
+    CHECK_INTERFACE(IIcon)
+    CHECK_INTERFACE(IWorkbench)
+    CHECK_INTERFACE(IKeymap)
+    CHECK_INTERFACE(ITextClip)
+    CHECK_INTERFACE(IDOS)
+    CHECK_INTERFACE(IApplication)
+    CHECK_INTERFACE(INewlib)
+    CHECK_INTERFACE(IElf)
+    CHECK_INTERFACE(IDiskfont)
+    CHECK_INTERFACE(ILocale)
+    CHECK_INTERFACE(IAsl)
 
-    return false;
+    #undef CHECK_INTERFACE
+
+    dprintf("All library interfaces OK\n");
+
+    return true;
 }
 
-#endif
+#endif // SDL_VIDEO_DRIVER_AMIGAOS4
+
