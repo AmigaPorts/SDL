@@ -23,8 +23,8 @@
 
 #include <proto/exec.h>
 
-#include <stdio.h>
 #include <stdarg.h>
+#include <stdio.h>
 
 extern struct Interface *INewlib;
 
@@ -40,13 +40,15 @@ void OS4_DebugPrintF(const char *const fmt, ...)
 
     char buffer[1024];
 
+    // TODO: should use SDL_vsnprintf, but prefs.c used also dprintf() and fails to link
     const int ret = vsnprintf(buffer, sizeof(buffer), fmt, ap);
+
+    va_end(ap);
 
     if (ret < 0) {
         IExec->DebugPrintF("vsnprintf returned %d\n", ret);
-    } else {
-        IExec->DebugPrintF("%s", buffer);
+        return;
     }
 
-    va_end(ap);
+    IExec->DebugPrintF("%s", buffer);
 }
