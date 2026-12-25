@@ -623,21 +623,76 @@ void OS4_SetWindowTitle(_THIS, SDL_Window *window)
     }
 }
 
+// Intuition changes a window's box later, from its input handler. If the window
+// closes first and the next one gets the same address, the change is made to the
+// new window: a full screen window ends up with the size and place of the window
+// it replaced. So a window closes only when its last change has landed. For that
+// to be seen, a change is asked for only if it differs from the box the window
+// has. It takes up to a tenth of a second; the limit is for a box that Intuition
+// did not grant.
+static SDL_bool
+OS4_WindowHasBox(const struct Window *syswin, const SDL_Rect *box)
+{
+    return syswin->LeftEdge == box->x && syswin->TopEdge == box->y &&
+           syswin->Width == box->w && syswin->Height == box->h;
+}
+
+static SDL_bool
+OS4_IsBoxPending(const SDL_WindowData *data)
+{
+    return data->requestedBoxTicks && !OS4_WindowHasBox(data->syswin, &data->requestedBox) &&
+           !SDL_TICKS_PASSED(SDL_GetTicks(), data->requestedBoxTicks + 500);
+}
+
+static void
+OS4_WaitForRequestedBox(SDL_WindowData *data)
+{
+    while (OS4_IsBoxPending(data)) {
+        IDOS->Delay(1);
+    }
+    data->requestedBoxTicks = 0;
+}
+
+static void
+OS4_RequestBox(SDL_WindowData *data, int x, int y, int w, int h)
+{
+    const SDL_Rect box = {
+        x, y,
+        w + data->syswin->BorderLeft + data->syswin->BorderRight,
+        h + data->syswin->BorderTop + data->syswin->BorderBottom
+    };
+
+    if (OS4_WindowHasBox(data->syswin, &box)) {
+        // An earlier change may still be on its way
+        OS4_WaitForRequestedBox(data);
+        if (OS4_WindowHasBox(data->syswin, &box)) {
+            return;
+        }
+    } else if (OS4_IsBoxPending(data) && SDL_RectEquals(&box, &data->requestedBox)) {
+        return;
+    }
+
+    data->requestedBox = box;
+    data->requestedBoxTicks = SDL_max(1, SDL_GetTicks());
+
+    LONG ret = IIntuition->SetWindowAttrs(data->syswin,
+                                          WA_Left, x,
+                                          WA_Top, y,
+                                          WA_InnerWidth, w,
+                                          WA_InnerHeight, h,
+                                          TAG_DONE);
+
+    if (ret) {
+        dprintf("SetWindowAttrs() returned %ld\n", ret);
+    }
+}
+
 void OS4_SetWindowBox(_THIS, SDL_Window *window)
 {
     SDL_WindowData *data = window->driverdata;
 
     if (data->syswin) {
-        LONG ret = IIntuition->SetWindowAttrs(data->syswin,
-                                              WA_Left, window->x,
-                                              WA_Top, window->y,
-                                              WA_InnerWidth, window->w,
-                                              WA_InnerHeight, window->h,
-                                              TAG_DONE);
-
-        if (ret) {
-            dprintf("SetWindowAttrs() returned %ld\n", ret);
-        }
+        OS4_RequestBox(data, window->x, window->y, window->w, window->h);
 
         if (SDL_IsShapedWindow(window)) {
             OS4_ResizeWindowShape(window);
@@ -785,6 +840,7 @@ OS4_CloseWindow(_THIS, SDL_Window *sdlwin)
     OS4_RemoveMenuObject(_this, data);
 
     if (data->syswin) {
+        OS4_WaitForRequestedBox(data);
         OS4_CloseSystemWindow(_this, SDL_GetDisplayForWindow(sdlwin), data->syswin);
         data->syswin = NULL;
 
