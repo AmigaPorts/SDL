@@ -27,6 +27,9 @@
 #include "SDL_cpuinfo.h"
 #include "SDL_blit.h"
 #include "SDL_blit_copy.h"
+#ifdef WARPUP
+#include "warpos/SDL_wosblit.h"
+#endif
 
 /* General optimized routines that write char by char */
 #define HAVE_FAST_WRITE_INT8 1
@@ -2198,6 +2201,11 @@ static void Blit4to4MaskAlpha(SDL_BlitInfo *info)
         /* RGB->RGBA, SET_ALPHA */
         Uint32 mask = ((Uint32)info->a >> dstfmt->Aloss) << dstfmt->Ashift;
 
+#ifdef WARPUP
+        if (WOS_CopySetAlpha(info, mask)) {
+            return;
+        }
+#endif
         while (height--) {
             /* *INDENT-OFF* */ /* clang-format off */
             DUFFS_LOOP_TRIVIAL(
