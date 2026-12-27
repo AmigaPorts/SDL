@@ -214,6 +214,369 @@ static void bounding_rect(const SDL_Point *a, const SDL_Point *b, const SDL_Poin
     }                     \
     }
 
+#ifdef WARPUP
+#define WOS_LIMIT (1 << 29)
+
+typedef struct
+{
+    int area, w, h;
+    int weight[3], bias[3], dx[3], dy[3];
+} WOS_Triangle;
+
+typedef struct
+{
+    int v[3];
+    int value, step, rest, step_rest;
+} WOS_Ramp;
+
+static SDL_bool WOS_SetTriangle(WOS_Triangle *t, const SDL_Rect *rect, Sint64 area,
+                                Sint64 w0, Sint64 w1, Sint64 w2, int bias0, int bias1, int bias2,
+                                int dx0, int dx1, int dx2, int dy0, int dy1, int dy2)
+{
+    Sint64 w[3];
+    int i;
+
+    if (rect->w <= 0 || rect->h <= 0 || area >= WOS_LIMIT) {
+        return SDL_FALSE;
+    }
+    w[0] = w0;
+    w[1] = w1;
+    w[2] = w2;
+    t->bias[0] = bias0;
+    t->bias[1] = bias1;
+    t->bias[2] = bias2;
+    t->dx[0] = dx0;
+    t->dx[1] = dx1;
+    t->dx[2] = dx2;
+    t->dy[0] = dy0;
+    t->dy[1] = dy1;
+    t->dy[2] = dy2;
+    for (i = 0; i < 3; i++) {
+        const Sint64 right = (Sint64)t->dx[i] * rect->w;
+        const Sint64 down = (Sint64)t->dy[i] * rect->h;
+        if (w[i] + SDL_min(right, 0) + SDL_min(down, 0) <= -WOS_LIMIT ||
+            w[i] + SDL_max(right, 0) + SDL_max(down, 0) >= WOS_LIMIT) {
+            return SDL_FALSE;
+        }
+        t->weight[i] = (int)w[i];
+    }
+    t->area = (int)area;
+    t->w = rect->w;
+    t->h = rect->h;
+    return SDL_TRUE;
+}
+
+static int WOS_Span(const WOS_Triangle *t, int *first)
+{
+    int from = 0, to = t->w;
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        const int edge = t->weight[i] + t->bias[i];
+        const int d = t->dx[i];
+        if (edge >= 0) {
+            if (d < 0) {
+                const int n = edge / -d + 1;
+                to = SDL_min(to, n);
+            }
+        } else if (d > 0) {
+            const int n = (d - 1 - edge) / d;
+            from = SDL_max(from, n);
+        } else {
+            return 0;
+        }
+    }
+    *first = from;
+    return to - from;
+}
+
+static void WOS_NextRow(WOS_Triangle *t)
+{
+    t->weight[0] += t->dy[0];
+    t->weight[1] += t->dy[1];
+    t->weight[2] += t->dy[2];
+}
+
+static void WOS_Divide(Sint64 n, int area, int *whole, int *rest)
+{
+    int q, r;
+
+    if (n == (int)n) {
+        q = (int)n / area;
+        r = (int)n - q * area;
+    } else {
+        q = (int)(n / area);
+        r = (int)(n - (Sint64)q * area);
+    }
+    if (r < 0) {
+        r += area;
+        q--;
+    }
+    *whole = q;
+    *rest = r;
+}
+
+static void WOS_SetRamp(WOS_Ramp *r, const WOS_Triangle *t, int v0, int v1, int v2)
+{
+    r->v[0] = v0;
+    r->v[1] = v1;
+    r->v[2] = v2;
+    WOS_Divide((Sint64)v0 * t->dx[0] + (Sint64)v1 * t->dx[1] + (Sint64)v2 * t->dx[2], t->area, &r->step, &r->step_rest);
+}
+
+static void WOS_StartRamp(WOS_Ramp *r, const WOS_Triangle *t, int first)
+{
+    WOS_Divide((Sint64)r->v[0] * (t->weight[0] + first * t->dx[0]) +
+                   (Sint64)r->v[1] * (t->weight[1] + first * t->dx[1]) +
+                   (Sint64)r->v[2] * (t->weight[2] + first * t->dx[2]),
+               t->area, &r->value, &r->rest);
+    r->rest -= t->area;
+}
+
+#define WOS_RAMP(n, ramp)                        \
+    int n = (ramp).value, n##_rest = (ramp).rest; \
+    const int n##_step = (ramp).step, n##_step_rest = (ramp).step_rest;
+
+#define WOS_STEP(n)                              \
+    {                                            \
+        int carry;                               \
+        n##_rest += n##_step_rest;               \
+        carry = ~(n##_rest >> 31);               \
+        n##_rest -= area & carry;                \
+        n += n##_step - carry;                   \
+    }
+
+static SDL_bool WOS_Is8888(const SDL_PixelFormat *f)
+{
+    return f->BytesPerPixel == 4 && f->format != SDL_PIXELFORMAT_ARGB2101010 && !f->palette &&
+           !f->Rloss && !f->Gloss && !f->Bloss && (!f->Amask || !f->Aloss);
+}
+
+static void WOS_FillTriangle(WOS_Triangle *t, Uint8 *dst, int pitch, const SDL_PixelFormat *format,
+                             SDL_Color c0, SDL_Color c1, SDL_Color c2)
+{
+    const int area = t->area;
+    const int rs = format->Rshift, gs = format->Gshift, bs = format->Bshift, as = format->Ashift;
+    const Uint32 amask = format->Amask;
+    int y;
+
+    if (COLOR_EQ(c0, c1) && COLOR_EQ(c1, c2)) {
+        const Uint32 color = SDL_MapRGBA(format, c0.r, c0.g, c0.b, c0.a);
+        for (y = t->h; y > 0; y--) {
+            int first, n = WOS_Span(t, &first);
+            if (n > 0) {
+                Uint32 *d = (Uint32 *)dst + first;
+                for (; n > 0; n--) {
+                    *d++ = color;
+                }
+            }
+            WOS_NextRow(t);
+            dst += pitch;
+        }
+    } else {
+        const SDL_bool same_alpha = (c0.a == c1.a && c1.a == c2.a);
+        WOS_Ramp ramp[4];
+
+        WOS_SetRamp(&ramp[0], t, c0.r, c1.r, c2.r);
+        WOS_SetRamp(&ramp[1], t, c0.g, c1.g, c2.g);
+        WOS_SetRamp(&ramp[2], t, c0.b, c1.b, c2.b);
+        if (!same_alpha) {
+            WOS_SetRamp(&ramp[3], t, c0.a, c1.a, c2.a);
+        }
+        for (y = t->h; y > 0; y--) {
+            int first, n = WOS_Span(t, &first);
+            if (n > 0) {
+                Uint32 *d = (Uint32 *)dst + first;
+                WOS_StartRamp(&ramp[0], t, first);
+                WOS_StartRamp(&ramp[1], t, first);
+                WOS_StartRamp(&ramp[2], t, first);
+                if (same_alpha) {
+                    const Uint32 alpha = ((Uint32)c0.a << as) & amask;
+                    WOS_RAMP(r, ramp[0])
+                    WOS_RAMP(g, ramp[1])
+                    WOS_RAMP(b, ramp[2])
+                    for (; n > 0; n--) {
+                        *d++ = ((Uint32)r << rs) | ((Uint32)g << gs) | ((Uint32)b << bs) | alpha;
+                        WOS_STEP(r)
+                        WOS_STEP(g)
+                        WOS_STEP(b)
+                    }
+                } else {
+                    WOS_StartRamp(&ramp[3], t, first);
+                    {
+                        WOS_RAMP(r, ramp[0])
+                        WOS_RAMP(g, ramp[1])
+                        WOS_RAMP(b, ramp[2])
+                        WOS_RAMP(a, ramp[3])
+                        for (; n > 0; n--) {
+                            *d++ = ((Uint32)r << rs) | ((Uint32)g << gs) | ((Uint32)b << bs) | (((Uint32)a << as) & amask);
+                            WOS_STEP(r)
+                            WOS_STEP(g)
+                            WOS_STEP(b)
+                            WOS_STEP(a)
+                        }
+                    }
+                }
+            }
+            WOS_NextRow(t);
+            dst += pitch;
+        }
+    }
+}
+
+static void WOS_CopyTriangle(WOS_Triangle *t, const Uint8 *src, int src_pitch, Uint8 *dst, int dst_pitch,
+                             const SDL_Point *s0, const SDL_Point *s1, const SDL_Point *s2)
+{
+    const int area = t->area;
+    WOS_Ramp ramp[2];
+    int y;
+
+    WOS_SetRamp(&ramp[0], t, s0->x, s1->x, s2->x);
+    WOS_SetRamp(&ramp[1], t, s0->y, s1->y, s2->y);
+    for (y = t->h; y > 0; y--) {
+        int first, n = WOS_Span(t, &first);
+        if (n > 0) {
+            Uint32 *d = (Uint32 *)dst + first;
+            WOS_StartRamp(&ramp[0], t, first);
+            WOS_StartRamp(&ramp[1], t, first);
+            {
+                WOS_RAMP(srcx, ramp[0])
+                WOS_RAMP(srcy, ramp[1])
+                for (; n > 0; n--) {
+                    *d++ = ((const Uint32 *)(src + srcy * src_pitch))[srcx];
+                    WOS_STEP(srcx)
+                    WOS_STEP(srcy)
+                }
+            }
+        }
+        WOS_NextRow(t);
+        dst += dst_pitch;
+    }
+}
+
+static void WOS_BlitTriangle(WOS_Triangle *t, const Uint8 *src, int src_pitch, const SDL_PixelFormat *src_fmt,
+                             Uint8 *dst, int dst_pitch, const SDL_PixelFormat *dst_fmt,
+                             const SDL_Point *s0, const SDL_Point *s1, const SDL_Point *s2,
+                             SDL_Color c0, SDL_Color c1, SDL_Color c2, int mode)
+{
+    const int area = t->area;
+    const int srs = src_fmt->Rshift, sgs = src_fmt->Gshift, sbs = src_fmt->Bshift, sas = src_fmt->Ashift;
+    const int drs = dst_fmt->Rshift, dgs = dst_fmt->Gshift, dbs = dst_fmt->Bshift, das = dst_fmt->Ashift;
+    const SDL_bool src_alpha = src_fmt->Amask != 0, dst_alpha = dst_fmt->Amask != 0;
+    const SDL_bool is_uniform = COLOR_EQ(c0, c1) && COLOR_EQ(c1, c2);
+    const SDL_bool modulate_color = (c0.r & c0.g & c0.b & c1.r & c1.g & c1.b & c2.r & c2.g & c2.b) != 255;
+    const SDL_bool modulate_alpha = (c0.a & c1.a & c2.a) != 255;
+    const SDL_bool step_alpha = !(c0.a == c1.a && c1.a == c2.a);
+    const int ramps = is_uniform ? 2 : step_alpha ? 6 : 5;
+    WOS_Ramp ramp[6];
+    int y;
+
+    SDL_zeroa(ramp);
+    WOS_SetRamp(&ramp[0], t, s0->x, s1->x, s2->x);
+    WOS_SetRamp(&ramp[1], t, s0->y, s1->y, s2->y);
+    if (is_uniform) {
+        ramp[2].value = c0.r;
+        ramp[3].value = c0.g;
+        ramp[4].value = c0.b;
+    } else {
+        WOS_SetRamp(&ramp[2], t, c0.r, c1.r, c2.r);
+        WOS_SetRamp(&ramp[3], t, c0.g, c1.g, c2.g);
+        WOS_SetRamp(&ramp[4], t, c0.b, c1.b, c2.b);
+    }
+    if (step_alpha) {
+        WOS_SetRamp(&ramp[5], t, c0.a, c1.a, c2.a);
+    } else {
+        ramp[5].value = c0.a;
+    }
+    for (y = t->h; y > 0; y--) {
+        int first, n = WOS_Span(t, &first);
+        if (n > 0) {
+            Uint32 *d = (Uint32 *)dst + first;
+            int i;
+            for (i = 0; i < ramps; i++) {
+                WOS_StartRamp(&ramp[i], t, first);
+            }
+            {
+                WOS_RAMP(srcx, ramp[0])
+                WOS_RAMP(srcy, ramp[1])
+                WOS_RAMP(r, ramp[2])
+                WOS_RAMP(g, ramp[3])
+                WOS_RAMP(b, ramp[4])
+                WOS_RAMP(a, ramp[5])
+                for (; n > 0; n--) {
+                    const Uint32 pixel = ((const Uint32 *)(src + srcy * src_pitch))[srcx];
+                    Uint32 srcR = (pixel >> srs) & 0xFF;
+                    Uint32 srcG = (pixel >> sgs) & 0xFF;
+                    Uint32 srcB = (pixel >> sbs) & 0xFF;
+                    Uint32 srcA = src_alpha ? (pixel >> sas) & 0xFF : 0xFF;
+                    if (modulate_color) {
+                        srcR = (srcR * (Uint32)r) / 255;
+                        srcG = (srcG * (Uint32)g) / 255;
+                        srcB = (srcB * (Uint32)b) / 255;
+                    }
+                    if (modulate_alpha) {
+                        srcA = (srcA * (Uint32)a) / 255;
+                    }
+                    if (mode) {
+                        const Uint32 old = *d;
+                        Uint32 dstR = (old >> drs) & 0xFF;
+                        Uint32 dstG = (old >> dgs) & 0xFF;
+                        Uint32 dstB = (old >> dbs) & 0xFF;
+                        Uint32 dstA = dst_alpha ? (old >> das) & 0xFF : 0xFF;
+                        if ((mode & (SDL_COPY_BLEND | SDL_COPY_ADD)) && srcA < 255) {
+                            srcR = (srcR * srcA) / 255;
+                            srcG = (srcG * srcA) / 255;
+                            srcB = (srcB * srcA) / 255;
+                        }
+                        switch (mode) {
+                        case SDL_COPY_BLEND:
+                            if (srcA < 255) {
+                                srcR += ((255 - srcA) * dstR) / 255;
+                                srcG += ((255 - srcA) * dstG) / 255;
+                                srcB += ((255 - srcA) * dstB) / 255;
+                                srcA += ((255 - srcA) * dstA) / 255;
+                            }
+                            break;
+                        case SDL_COPY_ADD:
+                            srcR = SDL_min(srcR + dstR, 255);
+                            srcG = SDL_min(srcG + dstG, 255);
+                            srcB = SDL_min(srcB + dstB, 255);
+                            srcA = dstA;
+                            break;
+                        case SDL_COPY_MOD:
+                            srcR = (srcR * dstR) / 255;
+                            srcG = (srcG * dstG) / 255;
+                            srcB = (srcB * dstB) / 255;
+                            srcA = dstA;
+                            break;
+                        default:
+                            srcR = SDL_min((srcR * dstR + dstR * (255 - srcA)) / 255, 255);
+                            srcG = SDL_min((srcG * dstG + dstG * (255 - srcA)) / 255, 255);
+                            srcB = SDL_min((srcB * dstB + dstB * (255 - srcA)) / 255, 255);
+                            srcA = dstA;
+                            break;
+                        }
+                    }
+                    *d++ = (srcR << drs) | (srcG << dgs) | (srcB << dbs) | (dst_alpha ? srcA << das : 0);
+                    WOS_STEP(srcx)
+                    WOS_STEP(srcy)
+                    if (!is_uniform) {
+                        WOS_STEP(r)
+                        WOS_STEP(g)
+                        WOS_STEP(b)
+                        if (step_alpha) {
+                            WOS_STEP(a)
+                        }
+                    }
+                }
+            }
+        }
+        WOS_NextRow(t);
+        dst += dst_pitch;
+    }
+}
+#endif
+
 int SDL_SW_FillTriangle(SDL_Surface *dst, SDL_Point *d0, SDL_Point *d1, SDL_Point *d2, SDL_BlendMode blend, SDL_Color c0, SDL_Color c1, SDL_Color c2)
 {
     int ret = 0;
@@ -357,6 +720,19 @@ int SDL_SW_FillTriangle(SDL_Surface *dst, SDL_Point *d0, SDL_Point *d1, SDL_Poin
     bias_w1 = (is_top_left(d2, d0, is_clockwise) ? 0 : -1);
     bias_w2 = (is_top_left(d0, d1, is_clockwise) ? 0 : -1);
 
+#ifdef WARPUP
+    {
+        const SDL_PixelFormat *format = tmp ? tmp->format : dst->format;
+        WOS_Triangle t;
+        if (WOS_Is8888(format) &&
+            WOS_SetTriangle(&t, &dstrect, area, w0_row, w1_row, w2_row, bias_w0, bias_w1, bias_w2,
+                            d2d1_y, d0d2_y, d1d0_y, d1d2_x, d2d0_x, d0d1_x)) {
+            WOS_FillTriangle(&t, dst_ptr, dst_pitch, format, c0, c1, c2);
+            goto drawn;
+        }
+    }
+#endif
+
     if (is_uniform) {
         Uint32 color;
         if (tmp) {
@@ -432,6 +808,9 @@ int SDL_SW_FillTriangle(SDL_Surface *dst, SDL_Point *d0, SDL_Point *d1, SDL_Poin
         }
     }
 
+#ifdef WARPUP
+drawn:
+#endif
     if (tmp) {
         SDL_BlitSurface(tmp, NULL, dst, &dstrect);
         SDL_FreeSurface(tmp);
@@ -653,6 +1032,26 @@ int SDL_SW_BlitTriangle(
         ret = SDL_SetError("triangle area overflow");
         goto end;
     }
+
+#ifdef WARPUP
+    {
+        const int flags = src->map->info.flags;
+        const int mode = flags & (SDL_COPY_BLEND | SDL_COPY_ADD | SDL_COPY_MOD | SDL_COPY_MUL);
+        const SDL_bool copy = blend == SDL_BLENDMODE_NONE && src->format->format == dst->format->format && !has_modulation && is_uniform;
+        WOS_Triangle t;
+        if (WOS_Is8888(src->format) && WOS_Is8888(dst->format) && (copy || !(flags & SDL_COPY_COLORKEY)) &&
+            WOS_SetTriangle(&t, &dstrect, area, w0_row, w1_row, w2_row, bias_w0, bias_w1, bias_w2,
+                            d2d1_y, d0d2_y, d1d0_y, d1d2_x, d2d0_x, d0d1_x)) {
+            if (copy) {
+                WOS_CopyTriangle(&t, (const Uint8 *)src_ptr, src_pitch, dst_ptr, dst_pitch, s0, s1, s2);
+            } else {
+                WOS_BlitTriangle(&t, (const Uint8 *)src_ptr, src_pitch, src->format, dst_ptr, dst_pitch, dst->format,
+                                 s0, s1, s2, c0, c1, c2, mode);
+            }
+            goto end;
+        }
+    }
+#endif
 
     if (blend != SDL_BLENDMODE_NONE || src->format->format != dst->format->format || has_modulation || !is_uniform) {
         /* Use SDL_BlitTriangle_Slow */
