@@ -3190,7 +3190,9 @@ int texturedPolygonMT(SDL_Renderer *renderer, const Sint16 * vx, const Sint16 * 
 		}
 	}
 
+#ifndef WARPUP
 	SDL_RenderPresent(renderer);
+#endif
 	SDL_DestroyTexture(textureAsTexture);
 
 	return (result);
