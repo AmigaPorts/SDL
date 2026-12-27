@@ -1325,6 +1325,10 @@ int SDL_SetWindowDisplayMode(SDL_Window *window, const SDL_DisplayMode *mode)
     if (FULLSCREEN_VISIBLE(window) && (window->flags & SDL_WINDOW_FULLSCREEN_DESKTOP) != SDL_WINDOW_FULLSCREEN_DESKTOP) {
         SDL_DisplayMode fullscreen_mode;
         if (SDL_GetWindowDisplayMode(window, &fullscreen_mode) == 0) {
+#if SDL_VIDEO_DRIVER_AMIGAOS3
+            SDL_VideoDisplay *display = SDL_GetDisplayForWindow(window);
+            const SDL_DisplayMode previous_mode = display->current_mode;
+#endif
             if (SDL_SetDisplayModeForDisplay(SDL_GetDisplayForWindow(window), &fullscreen_mode) == 0) {
 #ifndef __ANDROID__
                 /* Android may not resize the window to exactly what our fullscreen mode is, especially on
@@ -1333,6 +1337,13 @@ int SDL_SetWindowDisplayMode(SDL_Window *window, const SDL_DisplayMode *mode)
                  * Android's SetWindowFullscreen will generate the window event for us with the proper final size.
                  */
                 SDL_SendWindowEvent(window, SDL_WINDOWEVENT_RESIZED, fullscreen_mode.w, fullscreen_mode.h);
+#endif
+#if SDL_VIDEO_DRIVER_AMIGAOS3
+                if (_this->SetWindowFullscreen &&
+                    SDL_memcmp(&previous_mode, &display->current_mode, sizeof(previous_mode)) != 0) {
+                    _this->SetWindowFullscreen(_this, window, display, SDL_TRUE);
+                    SDL_OnWindowResized(window);
+                }
 #endif
             }
         }
