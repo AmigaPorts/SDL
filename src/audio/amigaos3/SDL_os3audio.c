@@ -126,6 +126,19 @@ static int OS3AHI_OpenAhiDevice(struct SDL_PrivateAudioData *hidden)
     return 0;
 }
 
+#ifdef WARPUP
+static Uint16 WOS_SmallestBlock(int freq)
+{
+    Uint16 samples = 1024;
+
+    while (freq > 28800 && samples < 32768) {
+        freq >>= 1;
+        samples <<= 1;
+    }
+    return samples;
+}
+#endif
+
 static int OS3AHI_OpenDevice(_THIS, const char *devname)
 {
     struct SDL_PrivateAudioData *hidden;
@@ -176,6 +189,11 @@ static int OS3AHI_OpenDevice(_THIS, const char *devname)
     }
 
     _this->spec.format = test_format;
+#ifdef WARPUP
+    if (!_this->iscapture && _this->spec.samples < WOS_SmallestBlock(_this->spec.freq)) {
+        _this->spec.samples = WOS_SmallestBlock(_this->spec.freq);
+    }
+#endif
     SDL_CalculateAudioSpec(&_this->spec);
 
     hidden->ahi_type = ahi_type;
