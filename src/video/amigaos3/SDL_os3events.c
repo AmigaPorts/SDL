@@ -222,6 +222,14 @@ static void OS3_HandleRawKey(SDL_Window *sdlwin, UWORD code)
     SDL_SendKeyboardKey(state, scancode);
 }
 
+static SDL_bool OS3_IsStrayRepeat(UWORD code)
+{
+    const UWORD rawcode = code & ~AMIGA_KEY_UP;
+    const SDL_Scancode scancode = rawcode < 0x78 ? os3_scancode_table[rawcode] : SDL_SCANCODE_UNKNOWN;
+
+    return (scancode != SDL_SCANCODE_UNKNOWN && !SDL_GetKeyboardState(NULL)[scancode]) ? SDL_TRUE : SDL_FALSE;
+}
+
 /* Translate IDCMP_MOUSEBUTTONS code to SDL mouse button event. */
 static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code, SDL_bool deltas, int x, int y)
 {
@@ -275,6 +283,7 @@ void OS3_PumpEvents(_THIS)
     UWORD  code;
     WORD   mousex, mousey;
     SDL_bool deltas = SDL_FALSE;
+    SDL_bool repeat;
     struct Window *intuiwin;
 
 #if defined(WARPUP)
@@ -299,6 +308,7 @@ void OS3_PumpEvents(_THIS)
             code   = input->Code;
             mousex = input->MouseX;
             mousey = input->MouseY;
+            repeat = input->Repeat ? SDL_TRUE : SDL_FALSE;
             if (batch.next == 1) {
                 deltas = (intuiwin->IDCMPFlags & IDCMP_DELTAMOVE) ? SDL_TRUE : SDL_FALSE;
             }
@@ -309,6 +319,7 @@ void OS3_PumpEvents(_THIS)
             code   = imsg->Code;
             mousex = imsg->MouseX;
             mousey = imsg->MouseY;
+            repeat = (imsg->Qualifier & IEQUALIFIER_REPEAT) ? SDL_TRUE : SDL_FALSE;
             deltas = (intuiwin->IDCMPFlags & IDCMP_DELTAMOVE) ? SDL_TRUE : SDL_FALSE;
 
             /* CRITICAL: reply immediately so Intuition can reuse the message */
@@ -318,6 +329,9 @@ void OS3_PumpEvents(_THIS)
             /* Now process the copied data */
             switch (class) {
             case IDCMP_RAWKEY:
+                if (repeat && OS3_IsStrayRepeat(code)) {
+                    break;
+                }
                 OS3_HandleRawKey(sdlwin, code);
 #if defined(WARPUP)
                 WOS_SendText(input);
