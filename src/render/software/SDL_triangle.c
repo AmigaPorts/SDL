@@ -454,6 +454,63 @@ static void WOS_CopyTriangle(WOS_Triangle *t, const Uint8 *src, int src_pitch, U
     }
 }
 
+static SDL_INLINE Uint32 WOS_Div255(Uint32 x)
+{
+    return ((x + 0x00010001 + ((x >> 8) & 0x00FF00FF)) >> 8) & 0x00FF00FF;
+}
+
+static void WOS_BlendTriangle(WOS_Triangle *t, const Uint8 *src, int src_pitch, Uint8 *dst, int dst_pitch,
+                              const SDL_Point *s0, const SDL_Point *s1, const SDL_Point *s2)
+{
+    const int area = t->area;
+    WOS_Ramp ramp[2];
+    int y;
+
+    WOS_SetRamp(&ramp[0], t, s0->x, s1->x, s2->x);
+    WOS_SetRamp(&ramp[1], t, s0->y, s1->y, s2->y);
+    for (y = t->h; y > 0; y--) {
+        int first, n = WOS_Span(t, &first);
+        if (n > 0) {
+            Uint32 *d = (Uint32 *)dst + first;
+            WOS_StartRamp(&ramp[0], t, first);
+            WOS_StartRamp(&ramp[1], t, first);
+            {
+                WOS_RAMP(srcx, ramp[0])
+                WOS_RAMP(srcy, ramp[1])
+                for (; n > 0; n--) {
+                    const Uint32 pixel = ((const Uint32 *)(src + srcy * src_pitch))[srcx];
+                    const Uint32 alpha = pixel >> 24;
+                    if (alpha == 255) {
+                        *d = pixel;
+                    } else if (alpha) {
+                        const Uint32 old = *d, rest = 255 - alpha;
+                        const Uint32 low = WOS_Div255((pixel & 0x00FF00FF) * alpha) + WOS_Div255((old & 0x00FF00FF) * rest);
+                        const Uint32 high = WOS_Div255((((pixel >> 8) & 0xFF) | 0x00FF0000) * alpha) + WOS_Div255(((old >> 8) & 0x00FF00FF) * rest);
+                        *d = low | (high << 8);
+                    }
+                    d++;
+                    WOS_STEP(srcx)
+                    WOS_STEP(srcy)
+                }
+            }
+        }
+        WOS_NextRow(t);
+        dst += dst_pitch;
+    }
+}
+
+#define WOS_STEP_PICTURE                         \
+    WOS_STEP(srcx)                               \
+    WOS_STEP(srcy)                               \
+    if (!is_uniform) {                           \
+        WOS_STEP(r)                              \
+        WOS_STEP(g)                              \
+        WOS_STEP(b)                              \
+        if (step_alpha) {                        \
+            WOS_STEP(a)                          \
+        }                                        \
+    }
+
 static void WOS_BlitTriangle(WOS_Triangle *t, const Uint8 *src, int src_pitch, const SDL_PixelFormat *src_fmt,
                              Uint8 *dst, int dst_pitch, const SDL_PixelFormat *dst_fmt,
                              const SDL_Point *s0, const SDL_Point *s1, const SDL_Point *s2,
@@ -467,6 +524,7 @@ static void WOS_BlitTriangle(WOS_Triangle *t, const Uint8 *src, int src_pitch, c
     const SDL_bool modulate_color = (c0.r & c0.g & c0.b & c1.r & c1.g & c1.b & c2.r & c2.g & c2.b) != 255;
     const SDL_bool modulate_alpha = (c0.a & c1.a & c2.a) != 255;
     const SDL_bool step_alpha = !(c0.a == c1.a && c1.a == c2.a);
+    const int clear = dst_alpha && (mode == SDL_COPY_BLEND || mode == SDL_COPY_ADD) ? 0 : -1;
     const int ramps = is_uniform ? 2 : step_alpha ? 6 : 5;
     WOS_Ramp ramp[6];
     int y;
@@ -503,70 +561,83 @@ static void WOS_BlitTriangle(WOS_Triangle *t, const Uint8 *src, int src_pitch, c
                 WOS_RAMP(g, ramp[3])
                 WOS_RAMP(b, ramp[4])
                 WOS_RAMP(a, ramp[5])
-                for (; n > 0; n--) {
-                    const Uint32 pixel = ((const Uint32 *)(src + srcy * src_pitch))[srcx];
-                    Uint32 srcR = (pixel >> srs) & 0xFF;
-                    Uint32 srcG = (pixel >> sgs) & 0xFF;
-                    Uint32 srcB = (pixel >> sbs) & 0xFF;
-                    Uint32 srcA = src_alpha ? (pixel >> sas) & 0xFF : 0xFF;
-                    if (modulate_color) {
-                        srcR = (srcR * (Uint32)r) / 255;
-                        srcG = (srcG * (Uint32)g) / 255;
-                        srcB = (srcB * (Uint32)b) / 255;
-                    }
-                    if (modulate_alpha) {
-                        srcA = (srcA * (Uint32)a) / 255;
-                    }
-                    if (mode) {
-                        const Uint32 old = *d;
-                        Uint32 dstR = (old >> drs) & 0xFF;
-                        Uint32 dstG = (old >> dgs) & 0xFF;
-                        Uint32 dstB = (old >> dbs) & 0xFF;
-                        Uint32 dstA = dst_alpha ? (old >> das) & 0xFF : 0xFF;
-                        if ((mode & (SDL_COPY_BLEND | SDL_COPY_ADD)) && srcA < 255) {
-                            srcR = (srcR * srcA) / 255;
-                            srcG = (srcG * srcA) / 255;
-                            srcB = (srcB * srcA) / 255;
+                if (!mode) {
+                    for (; n > 0; n--) {
+                        const Uint32 pixel = ((const Uint32 *)(src + srcy * src_pitch))[srcx];
+                        Uint32 srcR = (pixel >> srs) & 0xFF;
+                        Uint32 srcG = (pixel >> sgs) & 0xFF;
+                        Uint32 srcB = (pixel >> sbs) & 0xFF;
+                        Uint32 srcA = src_alpha ? (pixel >> sas) & 0xFF : 0xFF;
+                        if (modulate_color) {
+                            srcR = (srcR * (Uint32)r) / 255;
+                            srcG = (srcG * (Uint32)g) / 255;
+                            srcB = (srcB * (Uint32)b) / 255;
                         }
-                        switch (mode) {
-                        case SDL_COPY_BLEND:
-                            if (srcA < 255) {
-                                srcR += ((255 - srcA) * dstR) / 255;
-                                srcG += ((255 - srcA) * dstG) / 255;
-                                srcB += ((255 - srcA) * dstB) / 255;
-                                srcA += ((255 - srcA) * dstA) / 255;
+                        if (modulate_alpha) {
+                            srcA = (srcA * (Uint32)a) / 255;
+                        }
+                        *d++ = (srcR << drs) | (srcG << dgs) | (srcB << dbs) | (dst_alpha ? srcA << das : 0);
+                        WOS_STEP_PICTURE
+                    }
+                } else {
+                    for (; n > 0; n--) {
+                        const Uint32 pixel = ((const Uint32 *)(src + srcy * src_pitch))[srcx];
+                        Uint32 srcA = src_alpha ? (pixel >> sas) & 0xFF : 0xFF;
+                        if (modulate_alpha) {
+                            srcA = (srcA * (Uint32)a) / 255;
+                        }
+                        if ((int)srcA == clear) {
+                            d++;
+                        } else {
+                            Uint32 srcR = (pixel >> srs) & 0xFF;
+                            Uint32 srcG = (pixel >> sgs) & 0xFF;
+                            Uint32 srcB = (pixel >> sbs) & 0xFF;
+                            if (modulate_color) {
+                                srcR = (srcR * (Uint32)r) / 255;
+                                srcG = (srcG * (Uint32)g) / 255;
+                                srcB = (srcB * (Uint32)b) / 255;
                             }
-                            break;
-                        case SDL_COPY_ADD:
-                            srcR = SDL_min(srcR + dstR, 255);
-                            srcG = SDL_min(srcG + dstG, 255);
-                            srcB = SDL_min(srcB + dstB, 255);
-                            srcA = dstA;
-                            break;
-                        case SDL_COPY_MOD:
-                            srcR = (srcR * dstR) / 255;
-                            srcG = (srcG * dstG) / 255;
-                            srcB = (srcB * dstB) / 255;
-                            srcA = dstA;
-                            break;
-                        default:
-                            srcR = SDL_min((srcR * dstR + dstR * (255 - srcA)) / 255, 255);
-                            srcG = SDL_min((srcG * dstG + dstG * (255 - srcA)) / 255, 255);
-                            srcB = SDL_min((srcB * dstB + dstB * (255 - srcA)) / 255, 255);
-                            srcA = dstA;
-                            break;
+                            const Uint32 old = *d;
+                            Uint32 dstR = (old >> drs) & 0xFF;
+                            Uint32 dstG = (old >> dgs) & 0xFF;
+                            Uint32 dstB = (old >> dbs) & 0xFF;
+                            Uint32 dstA = dst_alpha ? (old >> das) & 0xFF : 0xFF;
+                            if ((mode & (SDL_COPY_BLEND | SDL_COPY_ADD)) && srcA < 255) {
+                                srcR = (srcR * srcA) / 255;
+                                srcG = (srcG * srcA) / 255;
+                                srcB = (srcB * srcA) / 255;
+                            }
+                            switch (mode) {
+                            case SDL_COPY_BLEND:
+                                if (srcA < 255) {
+                                    srcR += ((255 - srcA) * dstR) / 255;
+                                    srcG += ((255 - srcA) * dstG) / 255;
+                                    srcB += ((255 - srcA) * dstB) / 255;
+                                    srcA += ((255 - srcA) * dstA) / 255;
+                                }
+                                break;
+                            case SDL_COPY_ADD:
+                                srcR = SDL_min(srcR + dstR, 255);
+                                srcG = SDL_min(srcG + dstG, 255);
+                                srcB = SDL_min(srcB + dstB, 255);
+                                srcA = dstA;
+                                break;
+                            case SDL_COPY_MOD:
+                                srcR = (srcR * dstR) / 255;
+                                srcG = (srcG * dstG) / 255;
+                                srcB = (srcB * dstB) / 255;
+                                srcA = dstA;
+                                break;
+                            default:
+                                srcR = SDL_min((srcR * dstR + dstR * (255 - srcA)) / 255, 255);
+                                srcG = SDL_min((srcG * dstG + dstG * (255 - srcA)) / 255, 255);
+                                srcB = SDL_min((srcB * dstB + dstB * (255 - srcA)) / 255, 255);
+                                srcA = dstA;
+                                break;
+                            }
+                            *d++ = (srcR << drs) | (srcG << dgs) | (srcB << dbs) | (dst_alpha ? srcA << das : 0);
                         }
-                    }
-                    *d++ = (srcR << drs) | (srcG << dgs) | (srcB << dbs) | (dst_alpha ? srcA << das : 0);
-                    WOS_STEP(srcx)
-                    WOS_STEP(srcy)
-                    if (!is_uniform) {
-                        WOS_STEP(r)
-                        WOS_STEP(g)
-                        WOS_STEP(b)
-                        if (step_alpha) {
-                            WOS_STEP(a)
-                        }
+                        WOS_STEP_PICTURE
                     }
                 }
             }
@@ -1044,6 +1115,8 @@ int SDL_SW_BlitTriangle(
                             d2d1_y, d0d2_y, d1d0_y, d1d2_x, d2d0_x, d0d1_x)) {
             if (copy) {
                 WOS_CopyTriangle(&t, (const Uint8 *)src_ptr, src_pitch, dst_ptr, dst_pitch, s0, s1, s2);
+            } else if (mode == SDL_COPY_BLEND && !has_modulation && src->format->format == dst->format->format && dst->format->Amask == 0xFF000000) {
+                WOS_BlendTriangle(&t, (const Uint8 *)src_ptr, src_pitch, dst_ptr, dst_pitch, s0, s1, s2);
             } else {
                 WOS_BlitTriangle(&t, (const Uint8 *)src_ptr, src_pitch, src->format, dst_ptr, dst_pitch, dst->format,
                                  s0, s1, s2, c0, c1, c2, mode);
