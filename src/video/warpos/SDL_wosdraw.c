@@ -255,6 +255,31 @@ static SDL_bool WOS_Is16Bit(struct BitMap *bm)
     return (job.Base && WOS_BytesPerPixel(job.PixFmt) == 2) ? SDL_TRUE : SDL_FALSE;
 }
 
+SDL_bool WOS_Is16BitWorkbench(void)
+{
+    struct Screen *wb = LockPubScreen(NULL);
+    SDL_bool is16 = SDL_FALSE;
+
+    if (wb) {
+        struct BitMap *bm = wb->RastPort.BitMap;
+
+        is16 = (GetCyberMapAttr(bm, CYBRMATTR_ISCYBERGFX) && WOS_BytesPerPixel(GetCyberMapAttr(bm, CYBRMATTR_PIXFMT)) == 2) ? SDL_TRUE : SDL_FALSE;
+        UnlockPubScreen(NULL, wb);
+    }
+    return is16;
+}
+
+static SDL_bool WOS_Wants16Bit(const SDL_Window *window)
+{
+    Uint32 format = window->fullscreen_mode.format;
+    SDL_DisplayMode desktop;
+
+    if (!format && SDL_GetDesktopDisplayMode(0, &desktop) == 0) {
+        format = desktop.format;
+    }
+    return (format == SDL_PIXELFORMAT_RGB565 || format == SDL_PIXELFORMAT_RGB555) ? SDL_TRUE : SDL_FALSE;
+}
+
 SDL_bool WOS_Use16Bit(SDL_Window *window, int w, int h)
 {
     OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
@@ -268,8 +293,7 @@ SDL_bool WOS_Use16Bit(SDL_Window *window, int w, int h)
         return data->picture ? WOS_Is16Bit(data->picture) : SDL_FALSE;
     }
     if (!data || !data->window || !data->is_fullscreen || data->window->Width > w || data->window->Height > h ||
-        (window->fullscreen_mode.format != SDL_PIXELFORMAT_RGB565 &&
-         window->fullscreen_mode.format != SDL_PIXELFORMAT_RGB555)) {
+        !WOS_Wants16Bit(window)) {
         return SDL_FALSE;
     }
     return WOS_Is16Bit(data->window->RPort->BitMap);

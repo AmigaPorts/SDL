@@ -62,6 +62,7 @@ extern int WOS_DrawWindow(OS3_WindowData *data, const SDL_Surface *surface, cons
 extern int WOS_DrawBitMap(OS3_WindowData *data, struct BitMap *bm, const SDL_Surface *surface);
 extern void WOS_QuitDraw(OS3_WindowData *data);
 extern SDL_bool WOS_Use16Bit(SDL_Window *window, int w, int h);
+extern SDL_bool WOS_Is16BitWorkbench(void);
 #endif
 
 /* Bootstrap entry -- wired into SDL_VideoBootStrap array */

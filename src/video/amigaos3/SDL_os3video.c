@@ -305,6 +305,12 @@ static int OS3_VideoInit(_THIS)
         best_mode.h = 256;
     }
 
+#if defined(WARPUP)
+    if (CyberGfxBase && WOS_Is16BitWorkbench()) {
+        best_mode.format = SDL_PIXELFORMAT_RGB565;
+    }
+#endif
+
     if (OS3_AddDisplay(&best_mode) < 0) {
         if (CyberGfxBase) {
             CloseLibrary(CyberGfxBase);
