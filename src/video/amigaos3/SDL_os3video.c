@@ -59,6 +59,11 @@ static int  OS3_SetDisplayMode(_THIS, SDL_VideoDisplay *display,
    Returns SDL_PIXELFORMAT_UNKNOWN for unsupported depths. */
 static Uint32 OS3_DepthToFormat(ULONG depth)
 {
+#if defined(WARPUP)
+    if (depth == 15) {
+        return SDL_PIXELFORMAT_RGB565;
+    }
+#endif
     switch (depth) {
     case 15: return SDL_PIXELFORMAT_RGB555;
     case 16: return SDL_PIXELFORMAT_RGB565;
