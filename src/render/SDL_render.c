@@ -249,6 +249,10 @@ static SDL_INLINE void DebugLogRenderCommands(const SDL_RenderCommand *cmd)
 #endif
 }
 
+#ifdef WARPUP
+#define WOS_MAX_RENDER_COMMANDS 128
+#endif
+
 static int FlushRenderCommands(SDL_Renderer *renderer)
 {
     int retval;
@@ -272,6 +276,9 @@ static int FlushRenderCommands(SDL_Renderer *renderer)
         renderer->render_commands = NULL;
     }
     renderer->vertex_data_used = 0;
+#ifdef WARPUP
+    renderer->render_command_count = 0;
+#endif
     renderer->render_command_generation++;
     renderer->color_queued = SDL_FALSE;
     renderer->viewport_queued = SDL_FALSE;
@@ -291,6 +298,11 @@ static int FlushRenderCommandsIfTextureNeeded(SDL_Texture *texture)
 
 static SDL_INLINE int FlushRenderCommandsIfNotBatching(SDL_Renderer *renderer)
 {
+#ifdef WARPUP
+    if (renderer->render_command_count >= WOS_MAX_RENDER_COMMANDS) {
+        return FlushRenderCommands(renderer);
+    }
+#endif
     return renderer->batching ? 0 : FlushRenderCommands(renderer);
 }
 
@@ -358,6 +370,9 @@ static SDL_RenderCommand *AllocateRenderCommand(SDL_Renderer *renderer)
         renderer->render_commands = retval;
     }
     renderer->render_commands_tail = retval;
+#ifdef WARPUP
+    renderer->render_command_count++;
+#endif
 
     return retval;
 }
@@ -4167,6 +4182,11 @@ static int SDLCALL SDL_SW_RenderGeometryRaw(SDL_Renderer *renderer,
     }
 
 end:
+#ifdef WARPUP
+    if (texture) {
+        texture->last_command_generation = renderer->render_command_generation;
+    }
+#endif
     /* Restore */
     SDL_SetRenderDrawBlendMode(renderer, blendMode);
     SDL_SetRenderDrawColor(renderer, r, g, b, a);
