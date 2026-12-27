@@ -10,6 +10,7 @@
 #pragma pack(pop)
 
 #include "SDL_wosdraw.h"
+#include "SDL_wosshow.h"
 
 extern void WOS_LockDraw68k(void);
 extern void WOS_UnlockDraw68k(void);
@@ -212,6 +213,7 @@ static int WOS_DrawRects(OS3_WindowData *data, struct BitMap *bm, struct RastPor
         if (from == 2 && bpp != 2) {
             bpp = 0;
         }
+        data->card_bytes = bpp;
         if (bpp == 0) {
             job.NumRects = 0;
             data->no_direct = SDL_TRUE;
@@ -327,6 +329,49 @@ int WOS_DrawWindow(OS3_WindowData *data, const SDL_Surface *surface, const SDL_R
     return WOS_DrawRects(data, data->picture, win->RPort, surface, w, h, rects, numrects);
 }
 
+SDL_bool WOS_ShowPicture(SDL_Window *window, const SDL_Surface *picture)
+{
+    const SDL_Rect all = { 0, 0, picture->w, picture->h };
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (!window->surface_valid || !CyberGfxBase || !data || !data->window ||
+        data->card_bytes != picture->format->BytesPerPixel ||
+        (data->is_fullscreen && (data->window->Width != picture->w || data->window->Height != picture->h))) {
+        return SDL_FALSE;
+    }
+    return WOS_DrawWindow(data, picture, &all, 1) ? SDL_TRUE : SDL_FALSE;
+}
+
+SDL_bool WOS_ReadPicture(SDL_Window *window, SDL_Surface *picture)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+    const int bpp = picture->format->BytesPerPixel;
+    WOS_DrawJob job;
+    SDL_bool ok;
+
+    if (!CyberGfxBase || !data || !data->window || !(data->is_fullscreen || data->picture)) {
+        return SDL_FALSE;
+    }
+    job.CyberGfxBase = CyberGfxBase;
+    job.GfxBase      = GfxBase;
+    job.BitMap       = data->is_fullscreen ? data->window->RPort->BitMap : data->picture;
+    job.RastPort     = NULL;
+    job.Base         = 0;
+    job.Pitch        = 0;
+    job.NumRects     = 0;
+    if (!WOS_CallDraw((APTR)WOS_LockDraw68k, &job)) {
+        return SDL_FALSE;
+    }
+    ok = (job.Base && WOS_BytesPerPixel(job.PixFmt) == bpp) ? SDL_TRUE : SDL_FALSE;
+    if (ok && bpp == 2) {
+        WOS_CopyRect565((Uint8 *)picture->pixels, picture->pitch, (const Uint8 *)job.Base, (int)job.Pitch, picture->w, picture->h, job.PixFmt);
+    } else if (ok) {
+        WOS_CopyRect((Uint8 *)picture->pixels, picture->pitch, (const Uint8 *)job.Base, (int)job.Pitch, picture->w, picture->h, job.PixFmt);
+    }
+    WOS_CallDraw((APTR)WOS_UnlockDraw68k, &job);
+    return ok;
+}
+
 int WOS_DrawBitMap(OS3_WindowData *data, struct BitMap *bm, const SDL_Surface *surface)
 {
     const SDL_Rect all = { 0, 0, surface->w, surface->h };
@@ -346,6 +391,7 @@ void WOS_QuitDraw(OS3_WindowData *data)
             data->picture = NULL;
         }
         data->no_direct = SDL_FALSE;
+        data->card_bytes = 0;
     }
 }
 
