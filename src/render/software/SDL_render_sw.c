@@ -36,6 +36,7 @@
 #include "SDL_triangle.h"
 
 #if defined(WARPUP)
+#include "../../video/warpos/SDL_wosblit.h"
 #include "../../video/warpos/SDL_wosshow.h"
 #endif
 
@@ -232,7 +233,11 @@ static int SW_UpdateTexture(SDL_Renderer *renderer, SDL_Texture *texture,
           rect->x * surface->format->BytesPerPixel;
     length = (size_t)rect->w * surface->format->BytesPerPixel;
     for (row = 0; row < rect->h; ++row) {
+#if defined(WARPUP)
+        WOS_CopyRow(dst, src, (int)length);
+#else
         SDL_memcpy(dst, src, length);
+#endif
         src += pitch;
         dst += surface->pitch;
     }
