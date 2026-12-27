@@ -824,6 +824,9 @@ int SDL_BlendLines(SDL_Surface *dst, const SDL_Point *points, int count,
     int x1, y1;
     int x2, y2;
     SDL_bool draw_end;
+#ifdef WARPUP
+    SDL_bool drew_line = SDL_FALSE;
+#endif
     BlendLineFunc func;
 
     if (!dst) {
@@ -841,6 +844,12 @@ int SDL_BlendLines(SDL_Surface *dst, const SDL_Point *points, int count,
         x2 = points[i].x;
         y2 = points[i].y;
 
+#ifdef WARPUP
+        if (x1 != x2 || y1 != y2) {
+            drew_line = SDL_TRUE;
+        }
+#endif
+
         /* Perform clipping */
         /* FIXME: We don't actually want to clip, as it may change line slope */
         if (!SDL_IntersectRectAndLine(&dst->clip_rect, &x1, &y1, &x2, &y2)) {
@@ -852,6 +861,11 @@ int SDL_BlendLines(SDL_Surface *dst, const SDL_Point *points, int count,
 
         func(dst, x1, y1, x2, y2, blendMode, r, g, b, a, draw_end);
     }
+#ifdef WARPUP
+    if (!drew_line) {
+        return SDL_BlendPoint(dst, points[0].x, points[0].y, blendMode, r, g, b, a);
+    }
+#endif
     if (points[0].x != points[count - 1].x || points[0].y != points[count - 1].y) {
         SDL_BlendPoint(dst, points[count - 1].x, points[count - 1].y,
                        blendMode, r, g, b, a);
