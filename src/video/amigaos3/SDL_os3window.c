@@ -43,6 +43,7 @@
 #endif
 #include "../../events/SDL_windowevents_c.h"
 #include "SDL_hints.h"
+#include "SDL_keyboard.h"
 
 /*
  * Find an RTG mode >= requested size and depth by manually walking
@@ -505,6 +506,10 @@ void OS3_SetWindowFullscreen(_THIS, SDL_Window *window,
     }
 #endif
 
+    if (!fullscreen) {
+        SDL_SendWindowEvent(window, SDL_WINDOWEVENT_RESIZED, window->windowed.w, window->windowed.h);
+    }
+
     /* Destroy framebuffer -- it will be recreated on next
      * UpdateWindowFramebuffer with the new window's RastPort */
     OS3_DestroyWindowFramebuffer(_this, window);
@@ -516,6 +521,7 @@ void OS3_SetWindowFullscreen(_THIS, SDL_Window *window,
         ClearPointer(data->window);
         CloseWindow(data->window);
         data->window = NULL;
+        SDL_ResetKeyboard();
     }
     /* Close any screen WE own (from windowed custom screen path) */
     if (data->screen && (!disp_data || data->screen != disp_data->fullscreen_screen)) {
