@@ -206,6 +206,20 @@ int OS3_CreateWindowFramebuffer(_THIS, SDL_Window *window,
         return 0;
     }
 
+#if defined(WARPUP)
+    if (WOS_Use16Bit(window, w, h)) {
+        surface = SDL_CreateRGBSurfaceWithFormat(0, w, h, 16, SDL_PIXELFORMAT_RGB565);
+        if (!surface) {
+            return -1;
+        }
+        SDL_SetWindowData(window, OS3_SURFACE_KEY, surface);
+        *format = SDL_PIXELFORMAT_RGB565;
+        *pixels = surface->pixels;
+        *pitch  = surface->pitch;
+        return 0;
+    }
+#endif
+
     /* RTG path: 32-bit ARGB surface */
     surface = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32,
                                             SDL_PIXELFORMAT_ARGB8888);
@@ -253,6 +267,9 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
     OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
     SDL_Surface    *surface;
     int             i;
+#if defined(WARPUP)
+    SDL_Surface    *converted = NULL;
+#endif
 
 #ifdef SDL_OS3_PROFILE
     /* DEBUG: write a heartbeat file on the very first call so we can confirm
@@ -314,6 +331,13 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
 #if defined(WARPUP)
     if (WOS_DrawWindow(data, surface, rects, numrects)) {
         return 0;
+    }
+    if (surface->format->BytesPerPixel == 2) {
+        converted = SDL_ConvertSurfaceFormat(surface, SDL_PIXELFORMAT_ARGB8888, 0);
+        if (!converted) {
+            return -1;
+        }
+        surface = converted;
     }
 #endif
 
@@ -550,6 +574,9 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
         }
     }
 
+#if defined(WARPUP)
+    SDL_FreeSurface(converted);
+#endif
     return 0;
 }
 

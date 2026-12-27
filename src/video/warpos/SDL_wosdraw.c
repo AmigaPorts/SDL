@@ -64,6 +64,62 @@ SDL_FORCE_INLINE void WOS_CopyRow16(Uint16 *dst, const Uint32 *src, int n, const
     }
 }
 
+SDL_FORCE_INLINE Uint32 WOS_SwapTwo565(Uint32 v)
+{
+    v = __builtin_bswap32(v);
+    return (v << 16) | (v >> 16);
+}
+
+static void WOS_SwapRow565(Uint16 *dst, const Uint16 *src, int n)
+{
+    double *d;
+    const Uint32 *s;
+    WOS_Line line;
+    int i;
+
+    if (n > 0 && ((size_t)dst & 2)) {
+        *dst++ = (Uint16)WOS_SwapTwo565(*src++);
+        n--;
+    }
+    if (n > 1 && ((size_t)dst & 4)) {
+        *(Uint32 *)dst = WOS_SwapTwo565(*(const Uint32 *)src);
+        dst += 2;
+        src += 2;
+        n -= 2;
+    }
+    d = (double *)dst;
+    s = (const Uint32 *)src;
+    for (; n >= 16; n -= 16, s += 8, d += 4) {
+        __builtin_prefetch(s + 16);
+        for (i = 0; i < 8; i++) {
+            line.w[i] = WOS_SwapTwo565(s[i]);
+        }
+        d[0] = line.f[0];
+        d[1] = line.f[1];
+        d[2] = line.f[2];
+        d[3] = line.f[3];
+    }
+    dst = (Uint16 *)d;
+    src = (const Uint16 *)s;
+    for (; n > 1; n -= 2, src += 2, dst += 2) {
+        *(Uint32 *)dst = WOS_SwapTwo565(*(const Uint32 *)src);
+    }
+    if (n > 0) {
+        *dst = (Uint16)WOS_SwapTwo565(*src);
+    }
+}
+
+void WOS_CopyRect565(Uint8 *dst, int dst_pitch, const Uint8 *src, int src_pitch, int w, int h, ULONG pixfmt)
+{
+    for (; h > 0; h--, dst += dst_pitch, src += src_pitch) {
+        if (pixfmt == PIXFMT_RGB16PC) {
+            WOS_SwapRow565((Uint16 *)dst, (const Uint16 *)src, w);
+        } else {
+            SDL_memcpy(dst, src, w * 2);
+        }
+    }
+}
+
 static int WOS_BytesPerPixel(ULONG pixfmt)
 {
     switch (pixfmt) {
@@ -121,6 +177,7 @@ static int WOS_DrawRects(OS3_WindowData *data, struct BitMap *bm, struct RastPor
                          int w, int h, const SDL_Rect *rects, int numrects)
 {
     const SDL_Rect all = { 0, 0, w, h };
+    const int from = surface->format->BytesPerPixel;
     WOS_DrawJob job;
     SDL_Rect r;
     int bpp, i, n = 0;
@@ -152,6 +209,9 @@ static int WOS_DrawRects(OS3_WindowData *data, struct BitMap *bm, struct RastPor
             return SDL_FALSE;
         }
         bpp = job.Base ? WOS_BytesPerPixel(job.PixFmt) : 0;
+        if (from == 2 && bpp != 2) {
+            bpp = 0;
+        }
         if (bpp == 0) {
             job.NumRects = 0;
             data->no_direct = SDL_TRUE;
@@ -159,6 +219,12 @@ static int WOS_DrawRects(OS3_WindowData *data, struct BitMap *bm, struct RastPor
         for (i = 0; i < job.NumRects; i++) {
             const WOS_DrawRect *d = &job.Rects[i];
 
+            if (from == 2) {
+                WOS_CopyRect565((Uint8 *)job.Base + d->Y * job.Pitch + d->X * 2, (int)job.Pitch,
+                                (const Uint8 *)surface->pixels + d->Y * surface->pitch + d->X * 2, surface->pitch,
+                                d->W, d->H, job.PixFmt);
+                continue;
+            }
             WOS_CopyRect((Uint8 *)job.Base + d->Y * job.Pitch + d->X * bpp, (int)job.Pitch,
                          (const Uint8 *)surface->pixels + d->Y * surface->pitch + d->X * 4, surface->pitch,
                          d->W, d->H, job.PixFmt);
@@ -169,6 +235,31 @@ static int WOS_DrawRects(OS3_WindowData *data, struct BitMap *bm, struct RastPor
         }
     }
     return SDL_TRUE;
+}
+
+SDL_bool WOS_Use16Bit(SDL_Window *window, int w, int h)
+{
+    const OS3_WindowData *data = (const OS3_WindowData *)window->driverdata;
+    WOS_DrawJob job;
+
+    if (!data || !data->window || !data->is_fullscreen || data->window->Width > w || data->window->Height > h ||
+        (window->fullscreen_mode.format != SDL_PIXELFORMAT_RGB565 &&
+         window->fullscreen_mode.format != SDL_PIXELFORMAT_RGB555)) {
+        return SDL_FALSE;
+    }
+
+    job.CyberGfxBase = CyberGfxBase;
+    job.GfxBase      = GfxBase;
+    job.BitMap       = data->window->RPort->BitMap;
+    job.RastPort     = NULL;
+    job.Base         = 0;
+    job.Pitch        = 0;
+    job.NumRects     = 0;
+    if (!WOS_CallDraw((APTR)WOS_LockDraw68k, &job)) {
+        return SDL_FALSE;
+    }
+    WOS_CallDraw((APTR)WOS_UnlockDraw68k, &job);
+    return (job.Base && WOS_BytesPerPixel(job.PixFmt) == 2) ? SDL_TRUE : SDL_FALSE;
 }
 
 int WOS_DrawWindow(OS3_WindowData *data, const SDL_Surface *surface, const SDL_Rect *rects, int numrects)
