@@ -246,6 +246,24 @@ static int OS3_OpenFullscreen(OS3_WindowData *data, int w, int h)
     if (w < 640) w = 640;
     if (h < 480) h = 480;
 
+#if defined(WARPUP)
+    {
+        SDL_DisplayMode mode;
+
+        if (SDL_GetCurrentDisplayMode(0, &mode) == 0 && mode.format == SDL_PIXELFORMAT_RGB565) {
+            modeid = BestCModeIDTags(
+                CYBRBIDTG_NominalWidth,  w,
+                CYBRBIDTG_NominalHeight, h,
+                CYBRBIDTG_Depth,         16,
+                TAG_DONE
+            );
+            if (modeid != INVALID_ID) {
+                return OS3_OpenScreen(data, w, h, modeid, 16);
+            }
+        }
+    }
+#endif
+
     modeid = BestCModeIDTags(
         CYBRBIDTG_NominalWidth,  w,
         CYBRBIDTG_NominalHeight, h,
