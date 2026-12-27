@@ -132,6 +132,51 @@ static void WOS_FillTables(WOS_Mix *mix)
     }
 }
 
+SDL_bool WOS_CopySetAlpha(const SDL_BlitInfo *info, Uint32 alpha)
+{
+    const Uint8 *src = info->src;
+    Uint8 *dst = info->dst;
+    const int src_pitch = info->src_pitch, dst_pitch = info->dst_pitch, w = info->dst_w;
+    int h = info->dst_h;
+
+    if (w < 16 || (((uintptr_t)src | (uintptr_t)dst | src_pitch | dst_pitch) & 3) ||
+        (src < dst + h * dst_pitch && dst < src + h * src_pitch)) {
+        return SDL_FALSE;
+    }
+    for (; h > 0; h--) {
+        const Uint32 *s = (const Uint32 *)src;
+        Uint32 *d = (Uint32 *)dst;
+        int n = w;
+
+        while ((uintptr_t)d & 31) {
+            *d++ = *s++ | alpha;
+            n--;
+        }
+        for (; n >= 8; n -= 8) {
+            const Uint32 p0 = s[0] | alpha, p1 = s[1] | alpha, p2 = s[2] | alpha, p3 = s[3] | alpha;
+            const Uint32 p4 = s[4] | alpha, p5 = s[5] | alpha, p6 = s[6] | alpha, p7 = s[7] | alpha;
+
+            __asm__ __volatile__("dcbz 0,%0" : : "r" (d) : "memory");
+            d[0] = p0;
+            d[1] = p1;
+            d[2] = p2;
+            d[3] = p3;
+            d[4] = p4;
+            d[5] = p5;
+            d[6] = p6;
+            d[7] = p7;
+            s += 8;
+            d += 8;
+        }
+        while (n-- > 0) {
+            *d++ = *s++ | alpha;
+        }
+        src += src_pitch;
+        dst += dst_pitch;
+    }
+    return SDL_TRUE;
+}
+
 SDL_bool WOS_IsPlainCopy(const SDL_PixelFormat *src, const SDL_PixelFormat *dst, int flags)
 {
     if ((flags & ~SDL_COPY_RLE_MASK) != SDL_COPY_BLEND || src->Amask || src->palette || dst->palette) {
