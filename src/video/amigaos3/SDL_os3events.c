@@ -20,6 +20,7 @@
 #include "SDL_os3video.h"
 #include "SDL_os3events.h"
 #include "SDL_os3mouse.h"
+#include "SDL_os3window.h"
 #if defined(SDL_AMIGAOS3_MINIGL)
 #include "SDL_os3opengl.h"
 #endif
@@ -366,6 +367,7 @@ void OS3_PumpEvents(_THIS)
                 break;
 
             case IDCMP_NEWSIZE:
+                OS3_FinishWindowSize(sdlwin);
 #if defined(SDL_AMIGAOS3_MINIGL)
             {
                 int neww = (int)intuiwin->Width - (int)intuiwin->BorderLeft - (int)intuiwin->BorderRight;

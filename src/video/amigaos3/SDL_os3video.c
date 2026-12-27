@@ -94,6 +94,7 @@ static SDL_VideoDevice *OS3_CreateDevice(void)
 #endif
     device->DestroyWindow    = OS3_DestroyWindow;
     device->SetWindowTitle   = OS3_SetWindowTitle;
+    device->SetWindowSize    = OS3_SetWindowSize;
     device->SetWindowFullscreen = OS3_SetWindowFullscreen;
     device->ShowWindow       = OS3_ShowWindow;
     device->HideWindow       = OS3_HideWindow;
