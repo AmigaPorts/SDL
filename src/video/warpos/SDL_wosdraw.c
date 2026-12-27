@@ -237,20 +237,13 @@ static int WOS_DrawRects(OS3_WindowData *data, struct BitMap *bm, struct RastPor
     return SDL_TRUE;
 }
 
-SDL_bool WOS_Use16Bit(SDL_Window *window, int w, int h)
+static SDL_bool WOS_Is16Bit(struct BitMap *bm)
 {
-    const OS3_WindowData *data = (const OS3_WindowData *)window->driverdata;
     WOS_DrawJob job;
-
-    if (!data || !data->window || !data->is_fullscreen || data->window->Width > w || data->window->Height > h ||
-        (window->fullscreen_mode.format != SDL_PIXELFORMAT_RGB565 &&
-         window->fullscreen_mode.format != SDL_PIXELFORMAT_RGB555)) {
-        return SDL_FALSE;
-    }
 
     job.CyberGfxBase = CyberGfxBase;
     job.GfxBase      = GfxBase;
-    job.BitMap       = data->window->RPort->BitMap;
+    job.BitMap       = bm;
     job.RastPort     = NULL;
     job.Base         = 0;
     job.Pitch        = 0;
@@ -260,6 +253,26 @@ SDL_bool WOS_Use16Bit(SDL_Window *window, int w, int h)
     }
     WOS_CallDraw((APTR)WOS_UnlockDraw68k, &job);
     return (job.Base && WOS_BytesPerPixel(job.PixFmt) == 2) ? SDL_TRUE : SDL_FALSE;
+}
+
+SDL_bool WOS_Use16Bit(SDL_Window *window, int w, int h)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (data && data->window && !data->is_fullscreen) {
+        struct BitMap *bm = data->window->RPort->BitMap;
+
+        if (!data->picture) {
+            data->picture = AllocBitMap(w, h, GetCyberMapAttr(bm, CYBRMATTR_DEPTH), BMF_MINPLANES | BMF_DISPLAYABLE, bm);
+        }
+        return data->picture ? WOS_Is16Bit(data->picture) : SDL_FALSE;
+    }
+    if (!data || !data->window || !data->is_fullscreen || data->window->Width > w || data->window->Height > h ||
+        (window->fullscreen_mode.format != SDL_PIXELFORMAT_RGB565 &&
+         window->fullscreen_mode.format != SDL_PIXELFORMAT_RGB555)) {
+        return SDL_FALSE;
+    }
+    return WOS_Is16Bit(data->window->RPort->BitMap);
 }
 
 int WOS_DrawWindow(OS3_WindowData *data, const SDL_Surface *surface, const SDL_Rect *rects, int numrects)
