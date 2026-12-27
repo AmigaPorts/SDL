@@ -55,6 +55,7 @@ typedef struct OS3_WindowData {
     struct BitMap *picture;
     SDL_bool       no_direct;
     int            card_bytes;
+    SDL_bool       picture_whole;
 #endif
 } OS3_WindowData;
 
