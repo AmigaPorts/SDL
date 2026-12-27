@@ -50,6 +50,29 @@ typedef struct
     SDL_Surface *window;
 } SW_RenderData;
 
+#if defined(WARPUP)
+static void WOS_OrderFormats(SDL_Renderer *renderer, const SDL_Surface *surface)
+{
+    Uint32 *formats = renderer->info.texture_formats;
+    int i, opaque = -1;
+
+    SDL_memcpy(formats, SW_RenderDriver.info.texture_formats, sizeof(renderer->info.texture_formats));
+    if (!surface || surface->format->format != SDL_PIXELFORMAT_RGB565) {
+        return;
+    }
+    for (i = 0; i < (int)renderer->info.num_texture_formats; i++) {
+        if (opaque < 0 && !SDL_ISPIXELFORMAT_ALPHA(formats[i])) {
+            opaque = i;
+        }
+        if (formats[i] == SDL_PIXELFORMAT_RGB565) {
+            formats[i] = formats[opaque];
+            formats[opaque] = SDL_PIXELFORMAT_RGB565;
+            return;
+        }
+    }
+}
+#endif
+
 static SDL_Surface *SW_ActivateRenderer(SDL_Renderer *renderer)
 {
     SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
@@ -61,6 +84,9 @@ static SDL_Surface *SW_ActivateRenderer(SDL_Renderer *renderer)
         SDL_Surface *surface = SDL_GetWindowSurface(renderer->window);
         if (surface) {
             data->surface = data->window = surface;
+#if defined(WARPUP)
+            WOS_OrderFormats(renderer, surface);
+#endif
         }
     }
     return data->surface;
@@ -73,6 +99,9 @@ static void SW_WindowEvent(SDL_Renderer *renderer, const SDL_WindowEvent *event)
     if (event->event == SDL_WINDOWEVENT_SIZE_CHANGED) {
         data->surface = NULL;
         data->window = NULL;
+#if defined(WARPUP)
+        WOS_OrderFormats(renderer, NULL);
+#endif
     }
 }
 
@@ -1073,6 +1102,11 @@ static int SW_CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, Uint32 
     {
         int rc = SW_CreateRendererForSurface(renderer, surface);
         DBG_Log("SW_CreateRenderer: ForSurface returned %d", rc);
+#if defined(WARPUP)
+        if (rc == 0) {
+            WOS_OrderFormats(renderer, surface);
+        }
+#endif
         return rc;
     }
 }
