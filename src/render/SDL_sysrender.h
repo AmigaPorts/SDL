@@ -276,6 +276,9 @@ struct SDL_Renderer
     SDL_RenderCommand *render_commands_tail;
     SDL_RenderCommand *render_commands_pool;
     Uint32 render_command_generation;
+#ifdef WARPUP
+    Uint32 render_command_count;
+#endif
     Uint32 last_queued_color;
     SDL_DRect last_queued_viewport;
     SDL_DRect last_queued_cliprect;
