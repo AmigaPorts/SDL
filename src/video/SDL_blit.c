@@ -28,6 +28,9 @@
 #include "SDL_blit_slow.h"
 #include "SDL_RLEaccel_c.h"
 #include "SDL_pixels_c.h"
+#ifdef WARPUP
+#include "warpos/SDL_wosblit.h"
+#endif
 
 /* The general purpose software blit routine */
 static int SDLCALL SDL_SoftBlit(SDL_Surface *src, SDL_Rect *srcrect,
@@ -258,6 +261,12 @@ int SDL_CalculateBlit(SDL_Surface *surface)
         blit =
             SDL_ChooseBlitFunc(src_format, dst_format, map->info.flags,
                                SDL_GeneratedBlitFuncTable);
+    }
+#endif
+
+#ifdef WARPUP
+    if (!blit && WOS_CanMix565(surface->format, dst->format, map->info.flags)) {
+        blit = WOS_Blit565;
     }
 #endif
 
