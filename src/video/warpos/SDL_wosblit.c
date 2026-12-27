@@ -132,6 +132,17 @@ static void WOS_FillTables(WOS_Mix *mix)
     }
 }
 
+SDL_bool WOS_IsPlainCopy(const SDL_PixelFormat *src, const SDL_PixelFormat *dst, int flags)
+{
+    if ((flags & ~SDL_COPY_RLE_MASK) != SDL_COPY_BLEND || src->Amask || src->palette || dst->palette) {
+        return SDL_FALSE;
+    }
+    if (src->BytesPerPixel < 2 || dst->BytesPerPixel < 2 || src->Rloss > 8 || dst->Rloss > 8) {
+        return SDL_FALSE;
+    }
+    return src->format != SDL_PIXELFORMAT_RGB565 || dst->BytesPerPixel != 4;
+}
+
 SDL_bool WOS_CanMix565(const SDL_PixelFormat *src, const SDL_PixelFormat *dst, int flags)
 {
     const int mode = flags & WOS_MIX_MODES;

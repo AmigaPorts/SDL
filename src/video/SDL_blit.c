@@ -226,6 +226,14 @@ int SDL_CalculateBlit(SDL_Surface *surface)
 #endif
 
     /* Choose a standard blit function */
+#ifdef WARPUP
+    if (WOS_IsPlainCopy(surface->format, dst->format, map->info.flags)) {
+        const int flags = map->info.flags;
+        map->info.flags &= ~SDL_COPY_BLEND;
+        blit = map->identity ? SDL_BlitCopy : SDL_CalculateBlitN(surface);
+        map->info.flags = flags;
+    } else
+#endif
     if (map->identity && !(map->info.flags & ~SDL_COPY_RLE_DESIRED)) {
         blit = SDL_BlitCopy;
     } else if (surface->format->Rloss > 8 || dst->format->Rloss > 8) {
