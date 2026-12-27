@@ -36,11 +36,22 @@
 #endif
 #include "SDL_os3video.h"
 #include "SDL_os3window.h"
+#include "SDL_os3window_68k.h"
 #include "SDL_os3framebuffer.h"
 #include "SDL_os3mouse.h"
+#if defined(WARPUP)
+#include "../warpos/SDL_wosevents.h"
+#endif
 #include "../../events/SDL_windowevents_c.h"
 #include "SDL_hints.h"
 #include "SDL_keyboard.h"
+#if defined(WARPUP)
+#include "SDL_timer.h"
+
+#define OS3_SIZE_WAIT_MS 500
+#else
+#define OS3_SIZE_FRAMES 25
+#endif
 
 /*
  * Find an RTG mode >= requested size and depth by manually walking
@@ -510,7 +521,8 @@ void OS3_SetWindowFullscreen(_THIS, SDL_Window *window,
         }
     } else if (fullscreen) {
         /* No display screen available -- use our own fullscreen */
-        OS3_OpenFullscreen(data, window->w, window->h);
+        OS3_OpenFullscreen(data, display ? display->current_mode.w : window->w,
+                           display ? display->current_mode.h : window->h);
     } else {
         /* Leaving fullscreen -- reopen windowed */
         OS3_OpenWindowed(data, window);
@@ -547,6 +559,69 @@ void OS3_SetWindowTitle(_THIS, SDL_Window *window)
     SetWindowTitles(data->window,
                     (CONST_STRPTR)(window->title ? window->title : ""),
                     (CONST_STRPTR)~0UL);   /* ~0 = leave icon title unchanged */
+}
+
+static ULONG OS3_CallSizeWindow(struct Window *iwin, ULONG size)
+{
+#if defined(WARPUP)
+    return WOS_CallMouse68k((APTR)OS3_SizeWindow68k, iwin, IntuitionBase, (LONG)size, 0);
+#else
+    return OS3_SizeWindow68k(iwin, (APTR)IntuitionBase, size);
+#endif
+}
+
+void OS3_FinishWindowSize(SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    OS3_CallSizeWindow(data->window, 0);
+}
+
+void OS3_SetWindowSize(_THIS, SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+    SDL_bool replace;
+    ULONG size, wanted;
+#if defined(WARPUP)
+    Uint32 timeout;
+#else
+    int frames = 0;
+#endif
+
+    if (!data || !data->window) {
+        return;
+    }
+
+    replace = (data->screen || window->w > data->window->WScreen->Width ||
+               window->h > data->window->WScreen->Height) ? SDL_TRUE : SDL_FALSE;
+
+    if (replace) {
+        OS3_SetWindowFullscreen(_this, window, SDL_GetDisplayForWindow(window), SDL_FALSE);
+        if (!data->window) {
+            OS3_OpenFullscreen(data, window->w, window->h);
+        }
+        return;
+    }
+
+    size = ((ULONG)SDL_min(window->w, 0x7FFF) << 16) | (ULONG)SDL_min(window->h, 0x7FFF);
+    wanted = OS3_CallSizeWindow(data->window, size);
+#if defined(WARPUP)
+    timeout = SDL_GetTicks() + OS3_SIZE_WAIT_MS;
+    while ((size = OS3_CallSizeWindow(data->window, 0)) != wanted) {
+        if (SDL_TICKS_PASSED(SDL_GetTicks(), timeout)) {
+            break;
+        }
+        SDL_Delay(10);
+    }
+#else
+    while ((size = OS3_CallSizeWindow(data->window, 0)) != wanted && frames++ < OS3_SIZE_FRAMES) {
+        WaitTOF();
+    }
+#endif
+    if (size) {
+        window->w = (int)(size >> 16);
+        window->h = (int)(size & 0xFFFF);
+    }
 }
 
 void OS3_ShowWindow(_THIS, SDL_Window *window)

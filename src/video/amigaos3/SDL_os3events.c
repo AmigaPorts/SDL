@@ -20,6 +20,7 @@
 #include "SDL_os3video.h"
 #include "SDL_os3events.h"
 #include "SDL_os3mouse.h"
+#include "SDL_os3window.h"
 #if defined(WARPUP)
 #include "../warpos/SDL_wosevents.h"
 #endif
@@ -359,6 +360,7 @@ void OS3_PumpEvents(_THIS)
                 break;
 
             case IDCMP_NEWSIZE:
+                OS3_FinishWindowSize(sdlwin);
                 SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_RESIZED,
                                     (int)intuiwin->GZZWidth,
                                     (int)intuiwin->GZZHeight);
