@@ -953,7 +953,11 @@ static SDL_RenderLineMethod SDL_GetRenderLineMethod(void)
     case 3:
         return SDL_RENDERLINEMETHOD_GEOMETRY;
     default:
+#ifdef WARPUP
+        return SDL_RENDERLINEMETHOD_LINES;
+#else
         return SDL_RENDERLINEMETHOD_POINTS;
+#endif
     }
 }
 
