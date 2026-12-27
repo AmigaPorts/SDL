@@ -35,6 +35,10 @@
 #include "SDL_rotate.h"
 #include "SDL_triangle.h"
 
+#if defined(WARPUP)
+#include "../../video/warpos/SDL_wosshow.h"
+#endif
+
 /* SDL surface based renderer implementation */
 
 typedef struct
@@ -48,9 +52,59 @@ typedef struct
 {
     SDL_Surface *surface;
     SDL_Surface *window;
+#if defined(WARPUP)
+    SDL_Texture *direct;
+    SDL_bool shown;
+    SDL_bool on_card;
+    int wait;
+#endif
 } SW_RenderData;
 
 #if defined(WARPUP)
+#define WOS_DIRECT_WAIT 100
+
+static void WOS_NeedPicture(SDL_Renderer *renderer)
+{
+    SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+
+    if (!data->window || !renderer->window || !renderer->window->surface_valid) {
+        data->direct = NULL;
+        data->on_card = SDL_FALSE;
+        return;
+    }
+    if (data->direct) {
+        SDL_Surface *picture = (SDL_Surface *)data->direct->driverdata;
+        SDL_Rect clip;
+
+        SDL_GetClipRect(data->window, &clip);
+        SDL_SetClipRect(data->window, NULL);
+        SDL_SetSurfaceColorMod(picture, 255, 255, 255);
+        SDL_SetSurfaceAlphaMod(picture, 255);
+        SDL_SetSurfaceBlendMode(picture, SDL_BLENDMODE_NONE);
+        SDL_BlitSurface(picture, NULL, data->window, NULL);
+        SDL_SetClipRect(data->window, &clip);
+        data->direct = NULL;
+    } else if (data->on_card) {
+        WOS_ReadPicture(renderer->window, data->window);
+        data->on_card = SDL_FALSE;
+        data->wait = WOS_DIRECT_WAIT;
+    }
+}
+
+static void WOS_TextureChanges(SDL_Renderer *renderer, const SDL_Texture *texture)
+{
+    SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+
+    if (texture && data->direct == texture) {
+        if (data->shown) {
+            data->direct = NULL;
+            data->on_card = SDL_TRUE;
+        } else {
+            WOS_NeedPicture(renderer);
+        }
+    }
+}
+
 static void WOS_OrderFormats(SDL_Renderer *renderer, const SDL_Surface *surface)
 {
     Uint32 *formats = renderer->info.texture_formats;
@@ -100,6 +154,8 @@ static void SW_WindowEvent(SDL_Renderer *renderer, const SDL_WindowEvent *event)
         data->surface = NULL;
         data->window = NULL;
 #if defined(WARPUP)
+        data->direct = NULL;
+        data->on_card = SDL_FALSE;
         WOS_OrderFormats(renderer, NULL);
 #endif
     }
@@ -164,6 +220,9 @@ static int SW_UpdateTexture(SDL_Renderer *renderer, SDL_Texture *texture,
     int row;
     size_t length;
 
+#if defined(WARPUP)
+    WOS_TextureChanges(renderer, texture);
+#endif
     if (SDL_MUSTLOCK(surface)) {
         SDL_LockSurface(surface);
     }
@@ -188,6 +247,9 @@ static int SW_LockTexture(SDL_Renderer *renderer, SDL_Texture *texture,
 {
     SDL_Surface *surface = (SDL_Surface *)texture->driverdata;
 
+#if defined(WARPUP)
+    WOS_TextureChanges(renderer, texture);
+#endif
     *pixels =
         (void *)((Uint8 *)surface->pixels + rect->y * surface->pitch +
                  rect->x * surface->format->BytesPerPixel);
@@ -207,6 +269,9 @@ static int SW_SetRenderTarget(SDL_Renderer *renderer, SDL_Texture *texture)
 {
     SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
 
+#if defined(WARPUP)
+    WOS_TextureChanges(renderer, texture);
+#endif
     if (texture) {
         data->surface = (SDL_Surface *)texture->driverdata;
     } else {
@@ -687,10 +752,67 @@ static void SetDrawState(SDL_Surface *surface, SW_DrawStateCache *drawstate)
     }
 }
 
+#if defined(WARPUP)
+static SDL_bool WOS_IsWholePicture(SDL_Surface *surface, const SDL_RenderCommand *cmd, const void *vertices, SW_DrawStateCache *drawstate)
+{
+    const SDL_Rect *srcrect = (const SDL_Rect *)((const Uint8 *)vertices + cmd->data.draw.first);
+    const SDL_Rect *dstrect = srcrect + 1;
+    const SDL_Surface *src = (const SDL_Surface *)cmd->data.draw.texture->driverdata;
+
+    if (src->format->format != surface->format->format || !src->pixels || (src->flags & SDL_RLEACCEL) ||
+        (cmd->data.draw.r & cmd->data.draw.g & cmd->data.draw.b & cmd->data.draw.a) != 255 ||
+        (cmd->data.draw.blend != SDL_BLENDMODE_NONE && (cmd->data.draw.blend != SDL_BLENDMODE_BLEND || src->format->Amask)) ||
+        srcrect->x || srcrect->y || srcrect->w != surface->w || srcrect->h != surface->h ||
+        src->w != surface->w || src->h != surface->h || dstrect->w != surface->w || dstrect->h != surface->h) {
+        return SDL_FALSE;
+    }
+    SetDrawState(surface, drawstate);
+    return (!(dstrect->x + drawstate->viewport->x) && !(dstrect->y + drawstate->viewport->y) &&
+            surface->clip_rect.w == surface->w && surface->clip_rect.h == surface->h) ? SDL_TRUE : SDL_FALSE;
+}
+
+static SDL_bool WOS_KeepForCard(SDL_Renderer *renderer, const SDL_RenderCommand *cmd, const void *vertices, SW_DrawStateCache *drawstate)
+{
+    SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+
+    switch (cmd->command) {
+    case SDL_RENDERCMD_NO_OP:
+    case SDL_RENDERCMD_SETDRAWCOLOR:
+    case SDL_RENDERCMD_SETVIEWPORT:
+    case SDL_RENDERCMD_SETCLIPRECT:
+        return SDL_FALSE;
+    case SDL_RENDERCMD_CLEAR:
+        data->direct = NULL;
+        data->on_card = SDL_FALSE;
+        return SDL_FALSE;
+    case SDL_RENDERCMD_COPY:
+        if (WOS_IsWholePicture(data->window, cmd, vertices, drawstate)) {
+            data->direct = NULL;
+            data->on_card = SDL_FALSE;
+            if (data->wait > 0) {
+                data->wait--;
+                return SDL_FALSE;
+            }
+            data->direct = cmd->data.draw.texture;
+            data->shown = SDL_FALSE;
+            return SDL_TRUE;
+        }
+        break;
+    default:
+        break;
+    }
+    WOS_NeedPicture(renderer);
+    return SDL_FALSE;
+}
+#endif
+
 static int SW_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd, void *vertices, size_t vertsize)
 {
     SDL_Surface *surface = SW_ActivateRenderer(renderer);
     SW_DrawStateCache drawstate;
+#if defined(WARPUP)
+    const SDL_bool on_window = (renderer->window && surface == ((SW_RenderData *)renderer->driverdata)->window) ? SDL_TRUE : SDL_FALSE;
+#endif
 
     if (!surface) {
         return -1;
@@ -701,6 +823,12 @@ static int SW_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd, vo
     drawstate.surface_cliprect_dirty = SDL_TRUE;
 
     while (cmd) {
+#if defined(WARPUP)
+        if (on_window && WOS_KeepForCard(renderer, cmd, vertices, &drawstate)) {
+            cmd = cmd->next;
+            continue;
+        }
+#endif
         switch (cmd->command) {
             case SDL_RENDERCMD_SETDRAWCOLOR: {
                 break;  /* Not used in this backend. */
@@ -971,6 +1099,11 @@ static int SW_RenderReadPixels(SDL_Renderer *renderer, const SDL_Rect *rect,
     if (!surface) {
         return -1;
     }
+#if defined(WARPUP)
+    if (renderer->window && surface == ((SW_RenderData *)renderer->driverdata)->window) {
+        WOS_NeedPicture(renderer);
+    }
+#endif
 
     /* NOTE: The rect is already adjusted according to the viewport by
      * SDL_RenderReadPixels.
@@ -998,6 +1131,17 @@ static int SW_RenderPresent(SDL_Renderer *renderer)
     if (!window) {
         return -1;
     }
+#if defined(WARPUP)
+    {
+        SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+
+        if (data->direct && WOS_ShowPicture(window, (const SDL_Surface *)data->direct->driverdata)) {
+            data->shown = SDL_TRUE;
+            return 0;
+        }
+        WOS_NeedPicture(renderer);
+    }
+#endif
     return SDL_UpdateWindowSurface(window);
 }
 
@@ -1005,6 +1149,9 @@ static void SW_DestroyTexture(SDL_Renderer *renderer, SDL_Texture *texture)
 {
     SDL_Surface *surface = (SDL_Surface *)texture->driverdata;
 
+#if defined(WARPUP)
+    WOS_TextureChanges(renderer, texture);
+#endif
     SDL_FreeSurface(surface);
 }
 

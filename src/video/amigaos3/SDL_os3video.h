@@ -54,6 +54,7 @@ typedef struct OS3_WindowData {
 #if defined(WARPUP)
     struct BitMap *picture;
     SDL_bool       no_direct;
+    int            card_bytes;
 #endif
 } OS3_WindowData;
 
