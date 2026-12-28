@@ -169,7 +169,11 @@ SDL_Surface *SDL_CreateRGBSurfaceWithFormat(Uint32 flags, int width, int height,
             return NULL;
         }
         /* This is important for bitmaps */
+#ifdef WARPUP
+        WOS_ClearPixels(surface->pixels, size);
+#else
         SDL_memset(surface->pixels, 0, size);
+#endif
     }
 
     /* Allocate an empty mapping */

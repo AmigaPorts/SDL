@@ -25,6 +25,7 @@ extern SDL_bool WOS_CanMix565(const SDL_PixelFormat *src, const SDL_PixelFormat 
 extern void WOS_SetMix565(WOS_Mix *mix, const SDL_PixelFormat *src, int mode, Uint32 r, Uint32 g, Uint32 b, Uint32 a, int pixels);
 extern void WOS_Blit565(SDL_BlitInfo *info);
 extern SDL_bool WOS_CopySetAlpha(const SDL_BlitInfo *info, Uint32 alpha);
+extern void WOS_ClearPixels(void *pixels, size_t size);
 extern SDL_bool WOS_StretchLinear(const SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, const SDL_Rect *dstrect, SDL_bool blend);
 
 #define WOS_DIV255(x) (((x) + 1 + ((x) >> 8)) >> 8)
