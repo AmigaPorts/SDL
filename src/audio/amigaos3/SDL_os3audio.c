@@ -28,6 +28,9 @@
 #include "../SDL_audio_c.h"
 #include "../SDL_sysaudio.h"
 #include "SDL_os3audio.h"
+#ifdef WARPUP
+#include "../../core/warpos/SDL_wosquiet.h"
+#endif
 
 #ifdef WARPUP
 #pragma pack(push,2)
@@ -41,10 +44,6 @@
 
 #define OS3AHI_DRIVER_NAME "ahi"
 #define OS3AHI_RESTART_CAPTURE_THRESHOLD 500
-
-static void OS3AHI_DetectDevices(void)
-{
-}
 
 static void OS3AHI_FinishRequest(struct SDL_PrivateAudioData *hidden, int index, SDL_bool abort_request)
 {
@@ -365,8 +364,10 @@ static int OS3AHI_Available(void)
 {
     struct MsgPort *port;
     struct AHIRequest *request;
+#ifndef WARPUP
     struct Process *process;
     APTR old_window;
+#endif
     int available = 0;
 
     port = CreateMsgPort();
@@ -380,6 +381,12 @@ static int OS3AHI_Available(void)
     }
 
     request->ahir_Version = 4;
+#ifdef WARPUP
+    if (WOS_OpenDeviceQuiet(AHINAME, AHI_DEFAULT_UNIT, (struct IORequest *)request)) {
+        available = 1;
+        CloseDevice((struct IORequest *)request);
+    }
+#else
     process = (struct Process *)FindTask(NULL);
     old_window = process->pr_WindowPtr;
     process->pr_WindowPtr = (APTR)-1L;
@@ -389,6 +396,7 @@ static int OS3AHI_Available(void)
         CloseDevice((struct IORequest *)request);
     }
     process->pr_WindowPtr = old_window;
+#endif
 
     DeleteIORequest((struct IORequest *)request);
     DeleteMsgPort(port);
@@ -401,7 +409,6 @@ static SDL_bool OS3AHI_Init(SDL_AudioDriverImpl *impl)
         return SDL_FALSE;
     }
 
-    impl->DetectDevices = OS3AHI_DetectDevices;
     impl->OpenDevice = OS3AHI_OpenDevice;
     impl->ThreadInit = OS3AHI_ThreadInit;
     impl->ThreadDeinit = OS3AHI_ThreadDeinit;

@@ -10,7 +10,7 @@ AR = $(CC_PREFIX)-ar
 RANLIB = $(CC_PREFIX)-ranlib
 
 CFLAGS = -std=gnu99 -O0 -m68030 -noixemul \
-         -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
+         -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-unused-local-typedefs \
          -I./include -I./src \
          -D__AMIGAOS3__ -DSDL_OS3_DEBUG
 

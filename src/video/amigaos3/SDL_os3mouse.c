@@ -31,6 +31,7 @@
 #include "SDL_os3video.h"
 #include "SDL_os3mouse.h"
 #include "SDL_os3mouse_68k.h"
+#include "SDL_os3pointers.h"
 #include "SDL_os3events.h"
 #if defined(WARPUP)
 #include "../warpos/SDL_wosevents.h"
@@ -431,14 +432,70 @@ static SDL_Cursor *OS3_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y)
     return cursor;
 }
 
+#define OS3_POINTER_BLACK 0xFF000000
+#define OS3_POINTER_WHITE 0xFFFFFFFF
+
+static Uint32 OS3_ArrowPixel(int x, int y)
+{
+    const int byte = y * (DEFAULT_CWIDTH / 8) + x / 8;
+    const int bit = 0x80 >> (x & 7);
+
+    if (default_cdata[byte] & bit) {
+        return OS3_POINTER_BLACK;
+    }
+    return (default_cmask[byte] & bit) ? OS3_POINTER_WHITE : 0;
+}
+
+static Uint32 OS3_ShapePixel(const OS3_PointerShape *shape, int x, int y)
+{
+    int nx, ny;
+
+    if (shape->rows[y][x] == 'X') {
+        return OS3_POINTER_BLACK;
+    }
+    if (shape->rows[y][x] == '.') {
+        return OS3_POINTER_WHITE;
+    }
+    for (ny = SDL_max(y - 1, 0); ny <= SDL_min(y + 1, 15); ny++) {
+        for (nx = SDL_max(x - 1, 0); nx <= SDL_min(x + 1, 15); nx++) {
+            if (shape->rows[ny][nx] == 'X') {
+                return OS3_POINTER_WHITE;
+            }
+        }
+    }
+    return 0;
+}
+
 static SDL_Cursor *OS3_CreateSystemCursor(SDL_SystemCursor id)
 {
-    /* Use SDL's built-in default cursor data for all system cursor types.
-       Amiga Intuition doesn't have themed system cursors. */
-    (void)id;
-    return SDL_CreateCursor(default_cdata, default_cmask,
-                            DEFAULT_CWIDTH, DEFAULT_CHEIGHT,
-                            DEFAULT_CHOTX, DEFAULT_CHOTY);
+    const OS3_PointerShape *shape = NULL;
+    SDL_Surface *surface;
+    SDL_Cursor *cursor;
+    int x, y, i;
+
+    for (i = 0; i < (int)SDL_arraysize(os3_pointer_shapes); i++) {
+        if (os3_pointer_shapes[i].id == id) {
+            shape = &os3_pointer_shapes[i];
+        }
+    }
+
+    surface = SDL_CreateRGBSurfaceWithFormat(0, 16, 16, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!surface) {
+        return NULL;
+    }
+
+    for (y = 0; y < 16; y++) {
+        Uint32 *row = (Uint32 *)((Uint8 *)surface->pixels + y * surface->pitch);
+
+        for (x = 0; x < 16; x++) {
+            row[x] = shape ? OS3_ShapePixel(shape, x, y) : OS3_ArrowPixel(x, y);
+        }
+    }
+
+    cursor = OS3_CreateCursor(surface, shape ? shape->hot_x : DEFAULT_CHOTX,
+                              shape ? shape->hot_y : DEFAULT_CHOTY);
+    SDL_FreeSurface(surface);
+    return cursor;
 }
 
 static struct Window *os3_pointer_window = NULL;
