@@ -27,6 +27,13 @@ typedef struct WOS_Mix
     } table;
 } WOS_Mix;
 
+typedef struct
+{
+    Uint16 entry[128];
+    SDL_bool ready;
+    int left;
+} WOS_Table;
+
 extern SDL_bool WOS_IsPlainCopy(const SDL_PixelFormat *src, const SDL_PixelFormat *dst, int flags);
 extern SDL_bool WOS_CanMix565(const SDL_PixelFormat *src, const SDL_PixelFormat *dst, int flags);
 extern SDL_bool WOS_CanMix(const SDL_PixelFormat *src, const SDL_PixelFormat *dst, int flags);
@@ -41,6 +48,9 @@ extern void WOS_RowAlpha32(const WOS_Mix *mix, void *dst, const void *src, int n
 extern void WOS_BlitMix(SDL_BlitInfo *info);
 extern SDL_bool WOS_CanConvert(const SDL_PixelFormat *src, const SDL_PixelFormat *dst, SDL_bool key);
 extern void WOS_Convert(SDL_BlitInfo *info);
+extern SDL_bool WOS_DrawPoints(SDL_Surface *dst, const SDL_Point *points, int count, Uint32 color);
+extern SDL_bool WOS_BlendPoints(SDL_Surface *dst, const SDL_Point *points, int count, SDL_BlendMode mode, Uint8 r, Uint8 g, Uint8 b, Uint8 a);
+extern SDL_bool WOS_BlendFillNext(WOS_Table *table, SDL_Surface *dst, const SDL_Rect *rect, SDL_BlendMode mode, Uint8 r, Uint8 g, Uint8 b, Uint8 a);
 extern SDL_bool WOS_BlendFill(SDL_Surface *dst, const SDL_Rect *rect, SDL_BlendMode mode, Uint8 r, Uint8 g, Uint8 b, Uint8 a);
 extern SDL_bool WOS_BlendLine(SDL_Surface *dst, int x1, int y1, int x2, int y2, SDL_BlendMode mode, Uint8 r, Uint8 g, Uint8 b, Uint8 a, SDL_bool draw_end);
 extern SDL_bool WOS_CopySetAlpha(const SDL_BlitInfo *info, Uint32 alpha);

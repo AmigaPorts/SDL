@@ -24,6 +24,9 @@
 
 #include "SDL_draw.h"
 #include "SDL_blendpoint.h"
+#ifdef WARPUP
+#include "../../video/warpos/SDL_wosblit.h"
+#endif
 
 static int SDL_BlendPoint_RGB555(SDL_Surface *dst, int x, int y, SDL_BlendMode blendMode, Uint8 r,
                                  Uint8 g, Uint8 b, Uint8 a)
@@ -291,6 +294,11 @@ int SDL_BlendPoints(SDL_Surface *dst, const SDL_Point *points, int count,
         g = DRAW_MUL(g, a);
         b = DRAW_MUL(b, a);
     }
+#ifdef WARPUP
+    if (WOS_BlendPoints(dst, points, count, blendMode, r, g, b, a)) {
+        return 0;
+    }
+#endif
 
     /* FIXME: Does this function pointer slow things down significantly? */
     switch (dst->format->BitsPerPixel) {

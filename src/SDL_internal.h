@@ -36,6 +36,13 @@
 #endif
 
 #define SDL_MAX_SMALL_ALLOC_STACKSIZE          128
+#ifdef WARPUP
+#define SDL_small_alloc(type, count, pisstack) ((*(pisstack) = ((sizeof(type) * (count)) < SDL_MAX_SMALL_ALLOC_STACKSIZE)), (*(pisstack) ? (type *)__builtin_alloca(sizeof(type) * (count)) : (type *)SDL_malloc(sizeof(type) * (count))))
+#define SDL_small_free(ptr, isstack) \
+    if (!(isstack)) {                \
+        SDL_free(ptr);               \
+    }
+#else
 #define SDL_small_alloc(type, count, pisstack) ((*(pisstack) = ((sizeof(type) * (count)) < SDL_MAX_SMALL_ALLOC_STACKSIZE)), (*(pisstack) ? SDL_stack_alloc(type, count) : (type *)SDL_malloc(sizeof(type) * (count))))
 #define SDL_small_free(ptr, isstack) \
     if ((isstack)) {                 \
@@ -43,6 +50,7 @@
     } else {                         \
         SDL_free(ptr);               \
     }
+#endif
 
 #include "dynapi/SDL_dynapi.h"
 

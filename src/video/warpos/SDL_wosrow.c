@@ -592,13 +592,11 @@ static __attribute__((noinline)) void WOS_FillTable(Uint16 *table, SDL_BlendMode
     }
 }
 
-static void WOS_FillBlend16(Uint8 *dst, int pitch, int w, int h, SDL_BlendMode mode, const Uint32 *part, Uint32 rest)
+static void WOS_FillBlend16(Uint8 *dst, int pitch, int w, int h, const Uint16 *table)
 {
-    Uint16 table[128];
     const Uint16 *r = table, *g = r + 32, *b = r + 96;
     int i;
 
-    WOS_FillTable(table, mode, part, rest);
     for (; h > 0; h--) {
         Uint16 *to = (Uint16 *)dst;
         int n = w;
@@ -756,7 +754,107 @@ SDL_bool WOS_BlendLine(SDL_Surface *dst, int x1, int y1, int x2, int y2, SDL_Ble
     return SDL_FALSE;
 }
 
+#define WOS_EACH_POINT(type, action)                                                              \
+    for (; n > 0; n--, points++) {                                                                \
+        const Uint32 x = (Uint32)points->x - left, y = (Uint32)points->y - top;                   \
+        if (x < w && y < h) {                                                                     \
+            type *to = (type *)(base + (int)y * pitch + (int)x * (int)sizeof(type));              \
+            action;                                                                               \
+        }                                                                                         \
+    }
+
+#define WOS_POINT_AREA                                                                            \
+    const Uint32 left = (Uint32)dst->clip_rect.x, top = (Uint32)dst->clip_rect.y;                 \
+    const Uint32 w = (Uint32)dst->clip_rect.w, h = (Uint32)dst->clip_rect.h;                      \
+    const int pitch = dst->pitch;                                                                 \
+    Uint8 *base = (Uint8 *)dst->pixels + dst->clip_rect.y * pitch + dst->clip_rect.x * dst->format->BytesPerPixel;
+
+SDL_bool WOS_DrawPoints(SDL_Surface *dst, const SDL_Point *points, int n, Uint32 color)
+{
+    WOS_POINT_AREA
+
+    if (dst->clip_rect.w <= 0 || dst->clip_rect.h <= 0) {
+        return SDL_TRUE;
+    }
+    if (dst->format->BytesPerPixel == 2) {
+        WOS_EACH_POINT(Uint16, *to = (Uint16)color)
+        return SDL_TRUE;
+    }
+    if (dst->format->BytesPerPixel == 4) {
+        WOS_EACH_POINT(Uint32, *to = color)
+        return SDL_TRUE;
+    }
+    return SDL_FALSE;
+}
+
+static __attribute__((noinline)) void WOS_Points16(const SDL_Surface *dst, const SDL_Point *points, int n, SDL_BlendMode mode, const Uint32 *part, Uint32 rest)
+{
+    Uint16 table[128];
+    const Uint16 *r = table, *g = r + 32, *b = r + 96;
+    WOS_POINT_AREA
+
+    WOS_FillTable(table, mode, part, rest);
+    WOS_EACH_POINT(Uint16, const Uint32 p = *to; *to = r[p >> 11] | g[(p >> 5) & 63] | b[p & 31])
+}
+
+#define WOS_POINTS32(name, mode)                                                                  \
+static void name(const SDL_Surface *dst, const SDL_Point *points, int n, const Uint32 *part, Uint32 a) \
+{                                                                                                 \
+    const Uint32 r = part[0] << 16, g = part[1], b = part[2], rest = 255 - a;                     \
+    const Uint32 rb = r | b, ag = (a << 16) | g, keep = dst->format->Amask | 0x00FFFFFF;          \
+    WOS_POINT_AREA                                                                                \
+                                                                                                  \
+    WOS_EACH_POINT(Uint32, WOS_FillPixel32(to, r, g, b, rb, ag, rest, keep, mode))                \
+}
+
+WOS_POINTS32(WOS_PointsBlend32, SDL_BLENDMODE_BLEND)
+WOS_POINTS32(WOS_PointsAdd32, SDL_BLENDMODE_ADD)
+WOS_POINTS32(WOS_PointsMod32, SDL_BLENDMODE_MOD)
+WOS_POINTS32(WOS_PointsMul32, SDL_BLENDMODE_MUL)
+
+SDL_bool WOS_BlendPoints(SDL_Surface *dst, const SDL_Point *points, int count, SDL_BlendMode mode, Uint8 r, Uint8 g, Uint8 b, Uint8 a)
+{
+    const Uint32 format = dst->format->format;
+    Uint32 part[3];
+
+    if (mode != SDL_BLENDMODE_BLEND && mode != SDL_BLENDMODE_ADD && mode != SDL_BLENDMODE_MOD && mode != SDL_BLENDMODE_MUL) {
+        return SDL_FALSE;
+    }
+    if (dst->clip_rect.w <= 0 || dst->clip_rect.h <= 0) {
+        return SDL_TRUE;
+    }
+    part[0] = r;
+    part[1] = g;
+    part[2] = b;
+    if (format == SDL_PIXELFORMAT_RGB565 && count >= WOS_FILL_TABLE) {
+        WOS_Points16(dst, points, count, mode, part, 255 - (Uint32)a);
+        return SDL_TRUE;
+    }
+    if (format == SDL_PIXELFORMAT_ARGB8888 || format == SDL_PIXELFORMAT_RGB888) {
+        if (mode == SDL_BLENDMODE_BLEND) {
+            WOS_PointsBlend32(dst, points, count, part, a);
+        } else if (mode == SDL_BLENDMODE_ADD) {
+            WOS_PointsAdd32(dst, points, count, part, a);
+        } else if (mode == SDL_BLENDMODE_MOD) {
+            WOS_PointsMod32(dst, points, count, part, a);
+        } else {
+            WOS_PointsMul32(dst, points, count, part, a);
+        }
+        return SDL_TRUE;
+    }
+    return SDL_FALSE;
+}
+
 SDL_bool WOS_BlendFill(SDL_Surface *dst, const SDL_Rect *rect, SDL_BlendMode mode, Uint8 r, Uint8 g, Uint8 b, Uint8 a)
+{
+    WOS_Table table;
+
+    table.ready = SDL_FALSE;
+    table.left = 1;
+    return WOS_BlendFillNext(&table, dst, rect, mode, r, g, b, a);
+}
+
+SDL_bool WOS_BlendFillNext(WOS_Table *table, SDL_Surface *dst, const SDL_Rect *rect, SDL_BlendMode mode, Uint8 r, Uint8 g, Uint8 b, Uint8 a)
 {
     const SDL_PixelFormat *f = dst->format;
     Uint8 *to = (Uint8 *)dst->pixels + rect->y * dst->pitch + rect->x * f->BytesPerPixel;
@@ -770,10 +868,15 @@ SDL_bool WOS_BlendFill(SDL_Surface *dst, const SDL_Rect *rect, SDL_BlendMode mod
     part[1] = g;
     part[2] = b;
     if (f->format == SDL_PIXELFORMAT_RGB565) {
-        if (rect->w * rect->h < WOS_FILL_TABLE) {
-            return SDL_FALSE;
+        if (!table->ready) {
+            const int area = rect->w * rect->h;
+            if (area < WOS_FILL_TABLE && area * SDL_min(table->left, WOS_FILL_TABLE) < WOS_FILL_TABLE) {
+                return SDL_FALSE;
+            }
+            WOS_FillTable(table->entry, mode, part, 255 - (Uint32)a);
+            table->ready = SDL_TRUE;
         }
-        WOS_FillBlend16(to, dst->pitch, rect->w, rect->h, mode, part, 255 - (Uint32)a);
+        WOS_FillBlend16(to, dst->pitch, rect->w, rect->h, table->entry);
         return SDL_TRUE;
     }
     if (f->format == SDL_PIXELFORMAT_ARGB8888 || f->format == SDL_PIXELFORMAT_RGB888) {
