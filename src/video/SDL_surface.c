@@ -992,8 +992,8 @@ int SDL_PrivateLowerBlitScaled(SDL_Surface *src, SDL_Rect *srcrect,
     } else {
 #ifdef WARPUP
         if (!(src->map->info.flags & complex_copy_flags & ~SDL_COPY_BLEND) &&
-            (!(src->map->info.flags & SDL_COPY_BLEND) || !src->format->Amask) &&
-            WOS_StretchLinear(src, srcrect, dst, dstrect)) {
+            WOS_StretchLinear(src, srcrect, dst, dstrect,
+                              ((src->map->info.flags & SDL_COPY_BLEND) && src->format->Amask) ? SDL_TRUE : SDL_FALSE)) {
             return 0;
         }
 #endif
