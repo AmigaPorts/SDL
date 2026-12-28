@@ -302,6 +302,24 @@ void WOS_Blit565(SDL_BlitInfo *info)
     }
 }
 
+void WOS_ClearPixels(void *pixels, size_t size)
+{
+    Uint8 *d = (Uint8 *)pixels;
+
+    if (size >= 4 * WOS_LINE) {
+        const size_t head = (size_t)(0 - (uintptr_t)d) & (WOS_LINE - 1);
+
+        SDL_memset(d, 0, head);
+        d += head;
+        size -= head;
+        for (; size >= WOS_LINE; size -= WOS_LINE) {
+            __asm__ __volatile__("dcbz 0,%0" : : "r" (d) : "memory");
+            d += WOS_LINE;
+        }
+    }
+    SDL_memset(d, 0, size);
+}
+
 typedef struct WOS_Pair
 {
     Uint32 rb;
