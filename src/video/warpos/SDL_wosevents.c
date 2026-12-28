@@ -15,6 +15,7 @@
 #include "../../events/SDL_keyboard_c.h"
 #include "../../joystick/amigaos3/SDL_os3stickmouse.h"
 #include "../amigaos3/SDL_os3events.h"
+#include "../amigaos3/SDL_os3mouse.h"
 #include "SDL_wosevents.h"
 
 extern void WOS_GetInput68k(void);
@@ -70,6 +71,7 @@ static int WOS_FetchInput(struct MsgPort *port, WOS_InputMsg *msgs, int max)
     args.PP_Regs[PPREG_A2] = SDL_IsTextInputActive() ? (ULONG)keymap_base : 0;
     args.PP_Regs[PPREG_A3] = read_joy ? (ULONG)&joy : 0;
     args.PP_Regs[PPREG_D0] = (ULONG)max;
+    args.PP_Regs[PPREG_D1] = (ULONG)OS3_GetMouseGrab();
 
     if (Run68K(&args) == PPERR_SUCCESS) {
         count = (int)args.PP_Regs[PPREG_D0];
