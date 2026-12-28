@@ -439,6 +439,23 @@ static int SW_RenderCopyEx(SDL_Renderer *renderer, SDL_Surface *surface, SDL_Tex
         SDL_LockSurface(src);
     }
 
+#if defined(WARPUP)
+    if (scale_x == 1.0f && scale_y == 1.0f && texture->scaleMode == SDL_ScaleModeNearest) {
+        SDL_Rect box;
+        double cangle, sangle;
+        SDL_bool drawn;
+
+        SDLgfx_rotozoomSurfaceSizeTrig(final_rect->w, final_rect->h, angle, center, &box, &cangle, &sangle);
+        drawn = WOS_DrawTurned(src, srcrect, surface, final_rect, &box, angle, cangle, sangle, center, (int)flip);
+        if (drawn) {
+            if (SDL_MUSTLOCK(src)) {
+                SDL_UnlockSurface(src);
+            }
+            return 0;
+        }
+    }
+#endif
+
     /* Clone the source surface but use its pixel buffer directly.
      * The original source surface must be treated as read-only.
      */

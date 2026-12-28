@@ -2,6 +2,7 @@
 
 #if defined(WARPUP)
 
+#include "SDL_render.h"
 #include "SDL_wosblit.h"
 
 #define WOS_TABLE_PIXELS 128
@@ -637,6 +638,232 @@ SDL_bool WOS_StretchLinear(const SDL_Surface *src, const SDL_Rect *srcrect, SDL_
     }
     SDL_free(memory);
     return SDL_TRUE;
+}
+
+#define WOS_TURN_MAX 4096
+
+#define WOS_PICK(type)                                         \
+    *to++ = *(const type *)(row[sdy >> 16] + col[sdx >> 16]);  \
+    sdx += (Uint32)stepx;                                      \
+    sdy += (Uint32)stepy;
+
+#define WOS_GATHER(name, type)                                                                              \
+static void name(type *to, const Uint8 *const *row, const int *col, Uint32 sdx, Uint32 sdy,                 \
+                 Sint32 stepx, Sint32 stepy, int n, SDL_bool whole_lines)                                   \
+{                                                                                                           \
+    if (whole_lines) {                                                                                      \
+        for (; n > 0 && ((uintptr_t)to & (WOS_LINE - 1)); n--) {                                            \
+            WOS_PICK(type)                                                                                  \
+        }                                                                                                   \
+        for (; n >= (int)(WOS_LINE / sizeof(type)); n -= (int)(WOS_LINE / sizeof(type))) {                  \
+            int i;                                                                                          \
+            __asm__ __volatile__("dcbz 0,%0" : : "r" (to) : "memory");                                      \
+            for (i = (int)(WOS_LINE / sizeof(type)); i > 0; i--) {                                          \
+                WOS_PICK(type)                                                                              \
+            }                                                                                               \
+        }                                                                                                   \
+    }                                                                                                       \
+    for (; n > 0; n--) {                                                                                    \
+        WOS_PICK(type)                                                                                      \
+    }                                                                                                       \
+}
+
+WOS_GATHER(WOS_Gather16, Uint16)
+WOS_GATHER(WOS_Gather32, Uint32)
+
+static void WOS_Widen565(Uint32 *to, const Uint16 *from, int n)
+{
+    for (; n > 0; n--) {
+        const Uint32 p = *from++;
+        const Uint32 rb = (((p << 5) & 0x1F0000) | (p & 0x1F)) * 1053;
+        const Uint32 g = ((p >> 5) & 0x3F) * 4145;
+        *to++ = 0xFF000000 | ((rb >> 7) & 0x00FF00FF) | ((g >> 2) & 0xFF00);
+    }
+}
+
+static void WOS_TurnRange(Sint32 start, Sint32 step, Sint32 end, int *from, int *to)
+{
+    int first = 0, past = *to;
+
+    if (step > 0) {
+        const Uint32 d = (Uint32)step;
+        if (start < 0) {
+            first = (int)(((Uint32)-start + d - 1) / d);
+        }
+        past = start < end ? (int)(((Uint32)(end - start) + d - 1) / d) : 0;
+    } else if (step < 0) {
+        const Uint32 d = (Uint32)-step;
+        if (start >= end) {
+            first = (int)((Uint32)(start - end) / d) + 1;
+        }
+        past = start >= 0 ? (int)((Uint32)start / d) + 1 : 0;
+    } else if (start < 0 || start >= end) {
+        past = 0;
+    }
+    *from = SDL_max(*from, first);
+    *to = SDL_min(*to, past);
+}
+
+static Uint32 WOS_TurnSource(int size, int from, SDL_bool mirror, Uint32 *step)
+{
+    const Uint32 forward = ((Uint32)from << 16) / (Uint32)size;
+
+    *step = mirror ? 0 - forward : forward;
+    return forward / 2 + (mirror ? (Uint32)(size - 1) * forward : 0);
+}
+
+SDL_bool WOS_DrawTurned(SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, const SDL_Rect *target, const SDL_Rect *box,
+                        double angle, double cangle, double sangle, const SDL_FPoint *center, int flip)
+{
+    const SDL_PixelFormat *sf = src->format, *df = dst->format;
+    const int bpp = sf->BytesPerPixel, w = target->w, h = target->h;
+    const int left = target->x + box->x, top = target->y + box->y;
+    const int x0 = SDL_max(0, dst->clip_rect.x - left), x1 = SDL_min(box->w, dst->clip_rect.x + dst->clip_rect.w - left);
+    const int y0 = SDL_max(0, dst->clip_rect.y - top), y1 = SDL_min(box->h, dst->clip_rect.y + dst->clip_rect.h - top);
+    const Sint32 stepx = (Sint32)(cangle * 65536.0), stepy = (Sint32)(sangle * 65536.0);
+    int quarter = (int)(angle / 90);
+    SDL_bool modulate, scaled, widen, convert, copy, direct, result = SDL_FALSE;
+    SDL_Surface *strip = NULL, *strip32 = NULL;
+    SDL_BlendMode blend;
+    Uint8 r, g, b, a;
+    const Uint8 **row;
+    Uint8 *memory, *line;
+    int *col;
+    Uint32 at, step;
+    int i, y;
+
+    if (SDL_GetSurfaceBlendMode(src, &blend) < 0 || SDL_GetSurfaceColorMod(src, &r, &g, &b) < 0 || SDL_GetSurfaceAlphaMod(src, &a) < 0) {
+        return SDL_FALSE;
+    }
+    if ((blend != SDL_BLENDMODE_NONE && blend != SDL_BLENDMODE_BLEND && blend != SDL_BLENDMODE_ADD) ||
+        (bpp != 2 && bpp != 4) || sf->palette || df->palette || SDL_HasColorKey(src) || SDL_MUSTLOCK(dst) || src->pixels == dst->pixels ||
+        w <= 0 || h <= 0 || w > WOS_TURN_MAX || h > WOS_TURN_MAX || srcrect->w <= 0 || srcrect->h <= 0 ||
+        srcrect->x < 0 || srcrect->y < 0 || srcrect->w > src->w - srcrect->x || srcrect->h > src->h - srcrect->y ||
+        srcrect->w > WOS_TURN_MAX || srcrect->h > WOS_TURN_MAX ||
+        !(center->x > -WOS_TURN_MAX && center->x < WOS_TURN_MAX && center->y > -WOS_TURN_MAX && center->y < WOS_TURN_MAX) ||
+        (((uintptr_t)src->pixels | (uintptr_t)src->pitch) & (uintptr_t)(bpp - 1)) ||
+        (((uintptr_t)dst->pixels | (uintptr_t)dst->pitch) & (uintptr_t)(df->BytesPerPixel - 1))) {
+        return SDL_FALSE;
+    }
+    if (x0 >= x1 || y0 >= y1) {
+        return SDL_TRUE;
+    }
+    if (quarter != angle / 90) {
+        quarter = -1;
+    } else {
+        quarter &= 3;
+    }
+
+    modulate = (r & g & b & a) != 255;
+    copy = !modulate && (blend == SDL_BLENDMODE_NONE || (blend == SDL_BLENDMODE_BLEND && !sf->Amask));
+    direct = copy && sf->format == df->format;
+    scaled = srcrect->w != w || srcrect->h != h;
+    widen = !direct && scaled && sf->format == SDL_PIXELFORMAT_RGB565 && !(blend == SDL_BLENDMODE_NONE && modulate);
+    convert = widen || (!copy && (blend == SDL_BLENDMODE_NONE || bpp != 4 || SDL_PIXELLAYOUT(sf->format) != SDL_PACKEDLAYOUT_8888 || !sf->Amask ||
+                                  (sf->format != SDL_PIXELFORMAT_ARGB8888 && (scaled || w != src->w || h != src->h))));
+
+    memory = (Uint8 *)SDL_malloc((size_t)h * sizeof(*row) + (size_t)w * sizeof(*col) + (size_t)(x1 - x0) * 8 + 2 * WOS_LINE);
+    if (!memory) {
+        return SDL_FALSE;
+    }
+    row = (const Uint8 **)memory;
+    col = (int *)(row + h);
+    line = (Uint8 *)(((uintptr_t)(col + w) + WOS_LINE - 1) & ~(uintptr_t)(WOS_LINE - 1));
+    if (!direct) {
+        strip = SDL_CreateRGBSurfaceWithFormatFrom(line, x1 - x0, 1, sf->BitsPerPixel, (x1 - x0) * bpp, sf->format);
+        if (!strip) {
+            goto done;
+        }
+        if (convert) {
+            line += ((x1 - x0) * 4 + WOS_LINE - 1) & ~(WOS_LINE - 1);
+            strip32 = SDL_CreateRGBSurfaceWithFormatFrom(line, x1 - x0, 1, 32, (x1 - x0) * 4, SDL_PIXELFORMAT_ARGB8888);
+            if (!strip32) {
+                goto done;
+            }
+        }
+        SDL_SetSurfaceBlendMode(strip, SDL_BLENDMODE_NONE);
+        if (convert) {
+            SDL_SetSurfaceBlendMode(strip32, SDL_BLENDMODE_NONE);
+        }
+        if (!copy) {
+            SDL_Surface *last = convert ? strip32 : strip;
+            SDL_Surface *modulated = blend == SDL_BLENDMODE_NONE ? strip : last;
+            SDL_SetSurfaceBlendMode(last, blend);
+            SDL_SetSurfaceColorMod(modulated, r, g, b);
+            SDL_SetSurfaceAlphaMod(modulated, a);
+        }
+    }
+
+    at = WOS_TurnSource(h, srcrect->h, (flip & SDL_FLIP_VERTICAL) ? SDL_TRUE : SDL_FALSE, &step);
+    for (i = 0; i < h; i++) {
+        row[i] = (const Uint8 *)src->pixels + (srcrect->y + (int)(at >> 16)) * src->pitch;
+        at += step;
+    }
+    at = WOS_TurnSource(w, srcrect->w, (flip & SDL_FLIP_HORIZONTAL) ? SDL_TRUE : SDL_FALSE, &step);
+    for (i = 0; i < w; i++) {
+        col[i] = (srcrect->x + (int)(at >> 16)) * bpp;
+        at += step;
+    }
+
+    result = SDL_TRUE;
+    for (y = y0; y < y1; y++) {
+        int from = x0, to = x1, n;
+        Sint32 sdx, sdy;
+        Uint8 *pixels;
+
+        if (quarter < 0) {
+            const double src_x = (box->x + 0 + 0.5 - center->x);
+            const double src_y = (box->y + y + 0.5 - center->y);
+            sdx = (int)((stepx * src_x - stepy * src_y) + (int)(center->x * 65536.0) - 0x8000);
+            sdy = (int)((stepy * src_x + stepx * src_y) + (int)(center->y * 65536.0) - 0x8000);
+        } else {
+            sdx = (quarter == 0 ? 0 : quarter == 1 ? y : quarter == 2 ? w - 1 : w - 1 - y) * 65536;
+            sdy = (quarter == 0 ? y : quarter == 1 ? h - 1 : quarter == 2 ? h - 1 - y : 0) * 65536;
+        }
+        WOS_TurnRange(sdx, stepx, w << 16, &from, &to);
+        WOS_TurnRange(sdy, stepy, h << 16, &from, &to);
+        n = to - from;
+        if (n <= 0) {
+            continue;
+        }
+        sdx += from * stepx;
+        sdy += from * stepy;
+        pixels = direct ? (Uint8 *)dst->pixels + (top + y) * dst->pitch + (left + from) * bpp : (Uint8 *)strip->pixels;
+        if (bpp == 2) {
+            WOS_Gather16((Uint16 *)pixels, row, col, (Uint32)sdx, (Uint32)sdy, stepx, stepy, n, direct);
+        } else {
+            WOS_Gather32((Uint32 *)pixels, row, col, (Uint32)sdx, (Uint32)sdy, stepx, stepy, n, direct);
+        }
+        if (!direct) {
+            SDL_Rect whole, place;
+            whole.x = whole.y = 0;
+            whole.w = n;
+            whole.h = 1;
+            if (widen) {
+                WOS_Widen565((Uint32 *)strip32->pixels, (const Uint16 *)pixels, n);
+            } else if (convert) {
+                place = whole;
+                if (SDL_LowerBlit(strip, &whole, strip32, &place) < 0) {
+                    result = SDL_FALSE;
+                    break;
+                }
+            }
+            place.x = left + from;
+            place.y = top + y;
+            place.w = n;
+            place.h = 1;
+            if (SDL_LowerBlit(convert ? strip32 : strip, &whole, dst, &place) < 0) {
+                result = SDL_FALSE;
+                break;
+            }
+        }
+    }
+
+done:
+    SDL_FreeSurface(strip32);
+    SDL_FreeSurface(strip);
+    SDL_free(memory);
+    return result;
 }
 
 #endif
