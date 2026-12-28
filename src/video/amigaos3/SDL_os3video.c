@@ -25,6 +25,10 @@
 #include "SDL_os3framebuffer.h"
 #include "SDL_os3events.h"
 #include "SDL_os3mouse.h"
+#include "SDL_os3clipboard.h"
+#include "SDL_os3keyboard.h"
+#include "SDL_os3messagebox.h"
+#include "SDL_hints.h"
 #if defined(WARPUP)
 #include "../warpos/SDL_wosevents.h"
 #include "../../core/warpos/SDL_wosquiet.h"
@@ -102,6 +106,22 @@ static SDL_VideoDevice *OS3_CreateDevice(void)
     device->ShowWindow       = OS3_ShowWindow;
     device->HideWindow       = OS3_HideWindow;
     device->RaiseWindow      = OS3_RaiseWindow;
+    device->SetWindowInputFocus  = OS3_SetWindowInputFocus;
+    device->SetWindowPosition    = OS3_SetWindowPosition;
+    device->SetWindowMinimumSize = OS3_SetWindowLimits;
+    device->SetWindowMaximumSize = OS3_SetWindowLimits;
+    device->GetWindowBordersSize = OS3_GetWindowBordersSize;
+    device->SetWindowBordered    = OS3_SetWindowBordered;
+    device->SetWindowResizable   = OS3_SetWindowResizable;
+    device->MaximizeWindow       = OS3_MaximizeWindow;
+    device->MinimizeWindow       = OS3_MinimizeWindow;
+    device->RestoreWindow        = OS3_RestoreWindow;
+
+    /* Clipboard and message boxes */
+    device->SetClipboardText = OS3_SetClipboardText;
+    device->GetClipboardText = OS3_GetClipboardText;
+    device->HasClipboardText = OS3_HasClipboardText;
+    device->ShowMessageBox   = OS3_ShowMessageBox;
 
     /* Framebuffer (software renderer path) */
     device->CreateWindowFramebuffer  = OS3_CreateWindowFramebuffer;
@@ -125,7 +145,7 @@ static SDL_VideoDevice *OS3_CreateDevice(void)
 
 VideoBootStrap OS3_bootstrap = {
     OS3VID_DRIVER_NAME, "AmigaOS 3.x CyberGraphX/P96",
-    OS3_CreateDevice, NULL /* ShowMessageBox */
+    OS3_CreateDevice, OS3_ShowEarlyMessageBox
 };
 
 static int OS3_AddDisplay(const SDL_DisplayMode *desktop_mode)
@@ -152,6 +172,21 @@ static int OS3_AddDisplay(const SDL_DisplayMode *desktop_mode)
         SDL_free(ddata);
     }
     return index;
+}
+
+static void OS3_GetWorkbenchSize(SDL_DisplayMode *mode)
+{
+    struct Screen *wb = LockPubScreen(NULL);
+
+    if (wb) {
+        struct BitMap *bm = wb->RastPort.BitMap;
+
+        if (GetCyberMapAttr(bm, CYBRMATTR_ISCYBERGFX) || GetBitMapAttr(bm, BMA_DEPTH) >= 15) {
+            mode->w = wb->Width;
+            mode->h = wb->Height;
+        }
+        UnlockPubScreen(NULL, wb);
+    }
 }
 
 static int OS3_VideoInit(_THIS)
@@ -306,6 +341,9 @@ static int OS3_VideoInit(_THIS)
         best_mode.h = 256;
     }
 
+    if (CyberGfxBase) {
+        OS3_GetWorkbenchSize(&best_mode);
+    }
 #if defined(WARPUP)
     if (CyberGfxBase && WOS_Is16BitWorkbench()) {
         best_mode.format = SDL_PIXELFORMAT_RGB565;
@@ -324,7 +362,10 @@ static int OS3_VideoInit(_THIS)
         return -1;
     }
 
+    SDL_SetHintWithPriority(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0", SDL_HINT_DEFAULT);
+
     OS3_InitMouse();
+    OS3_InitKeyboard();
 #if defined(WARPUP)
     WOS_InitInput();
 #endif

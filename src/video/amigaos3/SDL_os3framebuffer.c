@@ -286,6 +286,9 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
     }
 #endif
 
+    if (data && !data->window && (data->icon || (window->flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)))) {
+        return 0;
+    }
     if (!data || !data->window) {
         return SDL_SetError("OS3_UpdateWindowFramebuffer: no window data");
     }

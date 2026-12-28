@@ -120,6 +120,10 @@ SRCS_VIDEO_OS3 = \
 	src/video/amigaos3/SDL_os3window_68k.c \
 	src/video/amigaos3/SDL_os3framebuffer.c \
 	src/video/amigaos3/SDL_os3events.c \
+	src/video/amigaos3/SDL_os3clipboard.c \
+	src/video/amigaos3/SDL_os3keyboard.c \
+	src/video/amigaos3/SDL_os3messagebox.c \
+	src/video/amigaos3/SDL_os3services_68k.c \
 	src/video/amigaos3/SDL_os3mouse.c \
 	src/video/amigaos3/SDL_os3mouse_68k.c \
 	src/video/amigaos3/SDL_os3aga.c
