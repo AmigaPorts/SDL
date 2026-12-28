@@ -26,6 +26,8 @@ extern void WOS_SetMix565(WOS_Mix *mix, const SDL_PixelFormat *src, int mode, Ui
 extern void WOS_Blit565(SDL_BlitInfo *info);
 extern SDL_bool WOS_CopySetAlpha(const SDL_BlitInfo *info, Uint32 alpha);
 extern void WOS_ClearPixels(void *pixels, size_t size);
+extern SDL_bool WOS_DrawTurned(SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, const SDL_Rect *target, const SDL_Rect *box,
+                               double angle, double cangle, double sangle, const SDL_FPoint *center, int flip);
 extern SDL_bool WOS_StretchLinear(const SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, const SDL_Rect *dstrect, SDL_bool blend);
 
 typedef Uint32 WOS_CopyWord __attribute__((may_alias));
