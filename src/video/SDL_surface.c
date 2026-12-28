@@ -1002,8 +1002,8 @@ int SDL_PrivateLowerBlitScaled(SDL_Surface *src, SDL_Rect *srcrect,
             int is_complex_copy_flags = (src->map->info.flags & complex_copy_flags);
 
             Uint32 flags;
-            Uint8 r, g, b;
-            Uint8 alpha;
+            Uint8 r = 255, g = 255, b = 255;
+            Uint8 alpha = 255;
             SDL_BlendMode blendMode;
 
             /* Save source infos */
