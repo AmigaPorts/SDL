@@ -44,26 +44,30 @@
 #include <proto/dos.h>
 #ifdef WARPUP
 #pragma pack(pop)
+#include "../../core/warpos/SDL_wosquiet.h"
 #endif
 
 /* Create a directory, ignoring ERROR_OBJECT_EXISTS (already exists). */
 /* Returns 1 on success (created or exists), 0 on failure. */
 static int OS3_CreateDir(const char *path)
 {
+#ifdef WARPUP
+    return WOS_CreateDrawerQuiet(path);
+#else
+    struct Process *me = (struct Process *)FindTask(NULL);
+    APTR old_window = me->pr_WindowPtr;
     BPTR lock;
+    int ok;
 
+    me->pr_WindowPtr = (APTR)-1;
     lock = CreateDir((CONST_STRPTR)path);
+    ok = lock || IoErr() == ERROR_OBJECT_EXISTS;
     if (lock) {
         UnLock(lock);
-        return 1;
     }
-
-    /* Already exists is fine */
-    if (IoErr() == ERROR_OBJECT_EXISTS) {
-        return 1;
-    }
-
-    return 0;
+    me->pr_WindowPtr = old_window;
+    return ok;
+#endif
 }
 
 char *SDL_GetBasePath(void)
@@ -78,18 +82,11 @@ char *SDL_GetPrefPath(const char *org, const char *app)
 {
     char *path;
     size_t len;
-    struct Process *me;
-    APTR old_window;
 
     if (!app) {
         SDL_InvalidParamError("app");
         return NULL;
     }
-
-    /* Suppress volume requesters while probing ENVARC: */
-    me = (struct Process *)FindTask(NULL);
-    old_window = me->pr_WindowPtr;
-    me->pr_WindowPtr = (APTR)-1;
 
     if (org) {
         /* ENVARC:org/app/ */
@@ -100,42 +97,38 @@ char *SDL_GetPrefPath(const char *org, const char *app)
 
         SDL_snprintf(org_dir, sizeof(org_dir), "ENVARC:%s", org);
         if (!OS3_CreateDir(org_dir)) {
-            me->pr_WindowPtr = old_window;
             SDL_SetError("Couldn't create directory %s", org_dir);
             return NULL;
         }
 
         path = (char *)SDL_malloc(len);
         if (!path) {
-            me->pr_WindowPtr = old_window;
             SDL_OutOfMemory();
             return NULL;
         }
 
-        SDL_snprintf(path, len, "ENVARC:%s/%s/", org, app);
+        SDL_snprintf(path, len, "ENVARC:%s/%s", org, app);
     } else {
         /* ENVARC:app/ */
         len = SDL_strlen("ENVARC:") + SDL_strlen(app) + 1 + 1;
 
         path = (char *)SDL_malloc(len);
         if (!path) {
-            me->pr_WindowPtr = old_window;
             SDL_OutOfMemory();
             return NULL;
         }
 
-        SDL_snprintf(path, len, "ENVARC:%s/", app);
+        SDL_snprintf(path, len, "ENVARC:%s", app);
     }
 
     /* Create the final app directory */
     if (!OS3_CreateDir(path)) {
-        me->pr_WindowPtr = old_window;
         SDL_SetError("Couldn't create directory %s", path);
         SDL_free(path);
         return NULL;
     }
 
-    me->pr_WindowPtr = old_window;
+    SDL_strlcat(path, "/", len);
     return path;
 }
 

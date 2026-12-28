@@ -49,10 +49,6 @@
 /* Channel allocation: any single channel for mono playback */
 static UBYTE paula_channels[] = { 1, 2, 4, 8 };
 
-static void OS3PAULA_DetectDevices(void)
-{
-}
-
 /* Probe whether audio.device can be opened.
    Called from Init() in the main task context -- just open/close. */
 static int OS3PAULA_Available(void)
@@ -379,7 +375,6 @@ static SDL_bool OS3PAULA_Init(SDL_AudioDriverImpl *impl)
     if (!OS3PAULA_Available())
         return SDL_FALSE;
 
-    impl->DetectDevices = OS3PAULA_DetectDevices;
     impl->OpenDevice    = OS3PAULA_OpenDevice;
     impl->PlayDevice    = OS3PAULA_PlayDevice;
     impl->GetDeviceBuf  = OS3PAULA_GetDeviceBuf;

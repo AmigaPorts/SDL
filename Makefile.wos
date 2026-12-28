@@ -39,6 +39,10 @@ SRCS_ATOMIC = \
 	src/atomic/SDL_atomic.c \
 	src/atomic/SDL_spinlock.c
 
+SRCS_CORE_WOS = \
+	src/core/warpos/SDL_wosquiet.c \
+	src/core/warpos/SDL_wosquiet_68k.c
+
 SRCS_CPUINFO = \
 	src/cpuinfo/SDL_cpuinfo.c
 
@@ -253,7 +257,7 @@ SRCS_MAIN = \
 	src/main/amigaos3/SDL_os3_main.c
 
 # --- Complete source list ---
-SRCS = $(SRCS_CORE) $(SRCS_ATOMIC) $(SRCS_CPUINFO) $(SRCS_DYNAPI) \
+SRCS = $(SRCS_CORE) $(SRCS_ATOMIC) $(SRCS_CORE_WOS) $(SRCS_CPUINFO) $(SRCS_DYNAPI) \
        $(SRCS_STDLIB) $(SRCS_LIBM) $(SRCS_FILE) $(SRCS_EVENTS) \
        $(SRCS_VIDEO) $(SRCS_AUDIO) $(SRCS_THREAD) $(SRCS_TIMER) \
        $(SRCS_JOYSTICK) $(SRCS_HAPTIC) $(SRCS_RENDER) \

@@ -27,6 +27,10 @@
 #include "SDL_os3mouse.h"
 #if defined(WARPUP)
 #include "../warpos/SDL_wosevents.h"
+#include "../../core/warpos/SDL_wosquiet.h"
+#define OS3_OPENLIBRARY(name, version) WOS_OpenLibraryQuiet(name, version)
+#else
+#define OS3_OPENLIBRARY(name, version) OpenLibrary((CONST_STRPTR)(name), version)
 #endif
 #include "../SDL_sysvideo.h"
 #include "../../events/SDL_events_c.h"
@@ -149,9 +153,12 @@ static int OS3_VideoInit(_THIS)
     ULONG nextid;
     SDL_DisplayMode best_mode;
     int found_any;
+#ifndef WARPUP
     struct Process *me;
     APTR oldwin;
+#endif
 
+#ifndef WARPUP
     /* Suppress AmigaDOS system requesters ("Please insert volume...")
        during library opens. Without this, a missing cybergraphics.library
        causes an invisible requester that hangs the program.
@@ -159,21 +166,26 @@ static int OS3_VideoInit(_THIS)
     me = (struct Process *)FindTask(NULL);
     oldwin = me->pr_WindowPtr;
     me->pr_WindowPtr = (APTR)-1L;
+#endif
 
     /* V40 required for WriteChunkyPixels (AGA c2p path) */
     GfxBase = (struct GfxBase *)
-              OpenLibrary((CONST_STRPTR)"graphics.library", 40UL);
+              OS3_OPENLIBRARY("graphics.library", 40UL);
     if (!GfxBase) {
+#ifndef WARPUP
         me->pr_WindowPtr = oldwin;
+#endif
         return SDL_SetError("Cannot open graphics.library V40+");
     }
 
     IntuitionBase = (struct IntuitionBase *)
-                    OpenLibrary((CONST_STRPTR)"intuition.library", 39UL);
+                    OS3_OPENLIBRARY("intuition.library", 39UL);
     if (!IntuitionBase) {
         CloseLibrary((struct Library *)GfxBase);
         GfxBase = NULL;
+#ifndef WARPUP
         me->pr_WindowPtr = oldwin;
+#endif
         return SDL_SetError("Cannot open intuition.library V39+");
     }
 
@@ -181,14 +193,15 @@ static int OS3_VideoInit(_THIS)
        Fall back to Picasso96API.library (P96 without monitor driver,
        common on FS-UAE where uaegfx provides the card but the P96
        monitor driver is not installed). Both provide the same API. */
-    CyberGfxBase = OpenLibrary((CONST_STRPTR)CYBERGFXNAME, 40UL);
+    CyberGfxBase = OS3_OPENLIBRARY(CYBERGFXNAME, 40UL);
     if (!CyberGfxBase) {
-        CyberGfxBase = OpenLibrary(
-            (CONST_STRPTR)"Picasso96API.library", 0UL);
+        CyberGfxBase = OS3_OPENLIBRARY("Picasso96API.library", 0UL);
     }
 
+#ifndef WARPUP
     /* Restore requesters now that library opens are done */
     me->pr_WindowPtr = oldwin;
+#endif
 
     SDL_zero(best_mode);
     best_mode.refresh_rate = 60;
