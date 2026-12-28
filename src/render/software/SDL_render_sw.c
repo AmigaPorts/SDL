@@ -440,13 +440,14 @@ static int SW_RenderCopyEx(SDL_Renderer *renderer, SDL_Surface *surface, SDL_Tex
     }
 
 #if defined(WARPUP)
-    if (scale_x == 1.0f && scale_y == 1.0f && texture->scaleMode == SDL_ScaleModeNearest) {
+    if (scale_x == 1.0f && scale_y == 1.0f) {
         SDL_Rect box;
         double cangle, sangle;
         SDL_bool drawn;
 
         SDLgfx_rotozoomSurfaceSizeTrig(final_rect->w, final_rect->h, angle, center, &box, &cangle, &sangle);
-        drawn = WOS_DrawTurned(src, srcrect, surface, final_rect, &box, angle, cangle, sangle, center, (int)flip);
+        drawn = WOS_DrawTurned(src, srcrect, surface, final_rect, &box, angle, cangle, sangle, center, (int)flip,
+                               texture->scaleMode != SDL_ScaleModeNearest ? SDL_TRUE : SDL_FALSE);
         if (drawn) {
             if (SDL_MUSTLOCK(src)) {
                 SDL_UnlockSurface(src);

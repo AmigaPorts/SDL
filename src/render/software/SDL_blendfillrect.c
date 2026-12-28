@@ -24,6 +24,9 @@
 
 #include "SDL_draw.h"
 #include "SDL_blendfillrect.h"
+#ifdef WARPUP
+#include "../../video/warpos/SDL_wosblit.h"
+#endif
 
 static int SDL_BlendFillRect_RGB555(SDL_Surface *dst, const SDL_Rect *rect,
                                     SDL_BlendMode blendMode, Uint8 r, Uint8 g, Uint8 b, Uint8 a)
@@ -338,6 +341,12 @@ int SDL_BlendFillRects(SDL_Surface *dst, const SDL_Rect *rects, int count,
         if (!SDL_IntersectRect(&rects[i], &dst->clip_rect, &rect)) {
             continue;
         }
+#ifdef WARPUP
+        if (WOS_BlendFill(dst, &rect, blendMode, r, g, b, a)) {
+            status = 0;
+            continue;
+        }
+#endif
         status = func(dst, &rect, blendMode, r, g, b, a);
     }
     return status;
