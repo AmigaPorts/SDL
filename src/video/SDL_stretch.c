@@ -813,7 +813,7 @@ int SDL_LowerSoftStretchLinear(SDL_Surface *s, const SDL_Rect *srcrect,
     Uint32 *dst = (Uint32 *)((Uint8 *)d->pixels + dstrect->x * 4 + dstrect->y * dst_pitch);
 
 #ifdef WARPUP
-    if (WOS_StretchLinear(s, srcrect, d, dstrect)) {
+    if (WOS_StretchLinear(s, srcrect, d, dstrect, SDL_FALSE)) {
         return 0;
     }
 #endif

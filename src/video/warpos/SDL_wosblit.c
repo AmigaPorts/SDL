@@ -428,6 +428,85 @@ static Uint32 *WOS_SmoothRow32(Uint32 *d, const WOS_Pair *row, Uint32 pos, Uint3
     return d;
 }
 
+SDL_FORCE_INLINE void WOS_SmoothBlend16(Uint16 *to, const WOS_Pair *row, Uint32 pos)
+{
+    const WOS_Pair *p = row + (pos >> 16);
+    const Uint32 part = WOS_PART(pos);
+    const Uint32 ag = WOS_MIX_PAIR(p[0].ag, p[1].ag, part);
+    const Uint32 alpha = ag >> 26;
+
+    if (alpha) {
+        const Uint32 rb = WOS_MIX_PAIR(p[0].rb, p[1].rb, part);
+
+        if (alpha == (SDL_ALPHA_OPAQUE >> 3)) {
+            *to = (Uint16)(((rb >> 15) & 0xF800) | ((ag >> 4) & 0x07E0) | ((rb >> 10) & 0x001F));
+        } else {
+            const Uint32 s = ((ag << 12) & 0x07E00000) | ((rb >> 15) & 0xF800) | ((rb >> 10) & 0x001F);
+            Uint32 d = *to;
+
+            d = (d | (d << 16)) & 0x07E0F81Fu;
+            d = (d + ((s - d) * alpha >> 5)) & 0x07E0F81Fu;
+            *to = (Uint16)(d | (d >> 16));
+        }
+    }
+}
+
+SDL_FORCE_INLINE void WOS_SmoothBlend32(Uint32 *to, const WOS_Pair *row, Uint32 pos)
+{
+    const WOS_Pair *p = row + (pos >> 16);
+    const Uint32 part = WOS_PART(pos);
+    const Uint32 ag = WOS_MIX_PAIR(p[0].ag, p[1].ag, part);
+    const Uint32 alpha = ag >> 23;
+
+    if (alpha) {
+        const Uint32 rb = (WOS_MIX_PAIR(p[0].rb, p[1].rb, part) >> WOS_PART_BITS) & WOS_PAIR;
+
+        if (alpha == SDL_ALPHA_OPAQUE) {
+            *to = 0xFF000000u | rb | ((ag << 1) & 0xFF00);
+        } else {
+            const Uint32 d = *to;
+            const Uint32 d_rb = d & WOS_PAIR;
+            const Uint32 d_ag = (d >> 8) & WOS_PAIR;
+            const Uint32 s_ag = 0x01000000u | ((ag >> WOS_PART_BITS) & 0xFF);
+            const Uint32 sum = (d & ~WOS_PAIR) - (d_ag & 0x00FF0000) + (s_ag - d_ag) * alpha;
+
+            *to = (sum & ~WOS_PAIR) | ((d_rb + ((rb - d_rb) * alpha >> 8)) & WOS_PAIR);
+        }
+    }
+}
+
+static Uint16 *WOS_BlendRow16(Uint16 *d, const WOS_Pair *row, Uint32 pos, Uint32 step, int n)
+{
+    int k;
+
+    for (; n >= WOS_LINE / 2; n -= WOS_LINE / 2) {
+        __builtin_prefetch(d + WOS_LINE);
+        for (k = 0; k < WOS_LINE / 2; k++, pos += step) {
+            WOS_SmoothBlend16(d++, row, pos);
+        }
+    }
+    for (; n > 0; n--, pos += step) {
+        WOS_SmoothBlend16(d++, row, pos);
+    }
+    return d;
+}
+
+static Uint32 *WOS_BlendRow32(Uint32 *d, const WOS_Pair *row, Uint32 pos, Uint32 step, int n)
+{
+    int k;
+
+    for (; n >= WOS_LINE / 4; n -= WOS_LINE / 4) {
+        __builtin_prefetch(d + WOS_LINE / 2);
+        for (k = 0; k < WOS_LINE / 4; k++, pos += step) {
+            WOS_SmoothBlend32(d++, row, pos);
+        }
+    }
+    for (; n > 0; n--, pos += step) {
+        WOS_SmoothBlend32(d++, row, pos);
+    }
+    return d;
+}
+
 static SDL_bool WOS_InSurface(const SDL_Surface *s, const SDL_Rect *r)
 {
     return s->pixels && !SDL_MUSTLOCK(s) && r->x >= 0 && r->y >= 0 && r->w > 0 && r->h > 0 &&
@@ -435,7 +514,7 @@ static SDL_bool WOS_InSurface(const SDL_Surface *s, const SDL_Rect *r)
            !(((uintptr_t)s->pixels | (uintptr_t)s->pitch) & (uintptr_t)(s->format->BytesPerPixel - 1));
 }
 
-SDL_bool WOS_StretchLinear(const SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, const SDL_Rect *dstrect)
+SDL_bool WOS_StretchLinear(const SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, const SDL_Rect *dstrect, SDL_bool blend)
 {
     const SDL_PixelFormat *sf = src->format;
     const SDL_PixelFormat *df = dst->format;
@@ -452,6 +531,9 @@ SDL_bool WOS_StretchLinear(const SDL_Surface *src, const SDL_Rect *srcrect, SDL_
     void *memory;
     int i, k, middle;
 
+    if (blend && (sf->format != SDL_PIXELFORMAT_ARGB8888 || (!to16 && df->format != SDL_PIXELFORMAT_ARGB8888))) {
+        return SDL_FALSE;
+    }
     if (sf->format != df->format || sf->BytesPerPixel != 4 || sf->format == SDL_PIXELFORMAT_ARGB2101010) {
         if ((!from16 && sf->format != SDL_PIXELFORMAT_RGB888 && sf->format != SDL_PIXELFORMAT_ARGB8888) ||
             (!to16 && df->format != SDL_PIXELFORMAT_ARGB8888)) {
@@ -517,7 +599,15 @@ SDL_bool WOS_StretchLinear(const SDL_Surface *src, const SDL_Rect *srcrect, SDL_
             WOS_MixRows(row[2], line, row[(y + 1) & 1], part, srcrect->w);
             line = row[2];
         }
-        if (to16) {
+        if (blend && to16) {
+            Uint16 *d = WOS_BlendRow16((Uint16 *)to, line, 0, 0, across.left);
+            d = WOS_BlendRow16(d, line, first, across.step, middle);
+            WOS_BlendRow16(d, line, last, 0, across.right);
+        } else if (blend) {
+            Uint32 *d = WOS_BlendRow32((Uint32 *)to, line, 0, 0, across.left);
+            d = WOS_BlendRow32(d, line, first, across.step, middle);
+            WOS_BlendRow32(d, line, last, 0, across.right);
+        } else if (to16) {
             Uint16 *d = WOS_SmoothRow16((Uint16 *)to, line, 0, 0, across.left);
             d = WOS_SmoothRow16(d, line, first, across.step, middle);
             WOS_SmoothRow16(d, line, last, 0, across.right);
