@@ -278,6 +278,9 @@ struct SDL_Renderer
     Uint32 render_command_generation;
 #ifdef WARPUP
     Uint32 render_command_count;
+    int (*WOS_DrawPoint)(SDL_Renderer *renderer, int x, int y);
+    int (*WOS_DrawRect)(SDL_Renderer *renderer, int x, int y, int w, int h);
+    int (*WOS_AddPoints)(SDL_Renderer *renderer, const SDL_Point *points, int count);
 #endif
     Uint32 last_queued_color;
     SDL_DRect last_queued_viewport;

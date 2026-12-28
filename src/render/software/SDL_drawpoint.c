@@ -24,6 +24,9 @@
 
 #include "SDL_draw.h"
 #include "SDL_drawpoint.h"
+#ifdef WARPUP
+#include "../../video/warpos/SDL_wosblit.h"
+#endif
 
 int SDL_DrawPoint(SDL_Surface *dst, int x, int y, Uint32 color)
 {
@@ -75,6 +78,11 @@ int SDL_DrawPoints(SDL_Surface *dst, const SDL_Point *points, int count,
     if (dst->format->BitsPerPixel < 8) {
         return SDL_SetError("SDL_DrawPoints(): Unsupported surface format");
     }
+#ifdef WARPUP
+    if (WOS_DrawPoints(dst, points, count, color)) {
+        return 0;
+    }
+#endif
 
     minx = dst->clip_rect.x;
     maxx = dst->clip_rect.x + dst->clip_rect.w - 1;

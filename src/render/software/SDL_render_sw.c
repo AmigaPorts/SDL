@@ -58,6 +58,14 @@ typedef struct
     SDL_bool shown;
     SDL_bool on_card;
     int wait;
+    SDL_bool ready;
+    int left;
+    int top;
+    SDL_Rect clip;
+    Uint32 word;
+    Uint32 mapped;
+    int loose;
+    SDL_RenderCommandType kind;
 #endif
 } SW_RenderData;
 
@@ -276,6 +284,7 @@ static int SW_SetRenderTarget(SDL_Renderer *renderer, SDL_Texture *texture)
 
 #if defined(WARPUP)
     WOS_TextureChanges(renderer, texture);
+    data->ready = SDL_FALSE;
 #endif
     if (texture) {
         data->surface = (SDL_Surface *)texture->driverdata;
@@ -308,6 +317,206 @@ static int SW_QueueDrawPoints(SDL_Renderer *renderer, SDL_RenderCommand *cmd, co
 
     return 0;
 }
+
+#if defined(WARPUP)
+#define WOS_JOIN_BYTES 8192
+#define WOS_LOOSE 8
+
+typedef Uint32 WOS_ColorWord __attribute__((may_alias));
+
+static SDL_INLINE void *WOS_JoinLast(SDL_Renderer *renderer, SDL_RenderCommandType type, size_t size)
+{
+    SDL_RenderCommand *cmd = renderer->render_commands_tail;
+    const size_t used = renderer->vertex_data_used;
+
+    if (!cmd || cmd->command != type || cmd->data.draw.blend != renderer->blendMode ||
+        *(const WOS_ColorWord *)&cmd->data.draw.r != *(const WOS_ColorWord *)&renderer->color ||
+        used + size > renderer->vertex_data_allocation) {
+        return NULL;
+    }
+    cmd->data.draw.count++;
+    renderer->vertex_data_used = used + size;
+    return (Uint8 *)renderer->vertex_data + used;
+}
+
+static SDL_INLINE int WOS_Joined(SDL_Renderer *renderer)
+{
+    if (renderer->vertex_data_used >= WOS_JOIN_BYTES && SDL_RenderFlush(renderer) < 0) {
+        return -1;
+    }
+    return 1;
+}
+
+static int WOS_AtOnce(SDL_Renderer *renderer, SDL_RenderCommandType kind)
+{
+    SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+    const SDL_RenderCommand *cmd = renderer->render_commands_tail;
+
+    if (!cmd) {
+        if (data->ready && data->kind == kind && data->word == *(const WOS_ColorWord *)&renderer->color) {
+            data->loose = 0;
+        }
+    } else if ((cmd->command == SDL_RENDERCMD_DRAW_POINTS || cmd->command == SDL_RENDERCMD_FILL_RECTS) && cmd->data.draw.count == 1) {
+        data->loose++;
+    } else {
+        data->loose = 0;
+    }
+    if (data->loose < WOS_LOOSE) {
+        return 0;
+    }
+    data->loose = WOS_LOOSE;
+    data->kind = kind;
+    return (cmd && SDL_RenderFlush(renderer) < 0) ? -1 : 1;
+}
+
+static __attribute__((noinline)) void WOS_SetReady(SDL_Renderer *renderer, SDL_Surface *surface)
+{
+    SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+    SDL_Rect area;
+
+    area.x = data->left = (int)SDL_floor(renderer->viewport.x);
+    area.y = data->top = (int)SDL_floor(renderer->viewport.y);
+    area.w = (int)SDL_floor(renderer->viewport.w);
+    area.h = (int)SDL_floor(renderer->viewport.h);
+    if (renderer->clipping_enabled) {
+        SDL_Rect clip;
+        clip.x = (int)SDL_floor(renderer->clip_rect.x) + area.x;
+        clip.y = (int)SDL_floor(renderer->clip_rect.y) + area.y;
+        clip.w = (int)SDL_floor(renderer->clip_rect.w);
+        clip.h = (int)SDL_floor(renderer->clip_rect.h);
+        SDL_IntersectRect(&area, &clip, &area);
+    }
+    SDL_SetClipRect(surface, &area);
+    data->clip = surface->clip_rect;
+    data->word = ~*(const WOS_ColorWord *)&renderer->color;
+    data->ready = SDL_TRUE;
+}
+
+static SDL_Surface *WOS_SurfaceNow(SDL_Renderer *renderer)
+{
+    SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+    SDL_Surface *surface = data->surface;
+
+    if (renderer->render_commands) {
+        return NULL;
+    }
+    if (!surface) {
+        data->ready = SDL_FALSE;
+        surface = SW_ActivateRenderer(renderer);
+        if (!surface) {
+            return NULL;
+        }
+    }
+    if (!data->ready) {
+        WOS_SetReady(renderer, surface);
+    } else if (surface->clip_rect.x != data->clip.x || surface->clip_rect.y != data->clip.y ||
+               surface->clip_rect.w != data->clip.w || surface->clip_rect.h != data->clip.h) {
+        surface->clip_rect = data->clip;
+    }
+    if (data->word != *(const WOS_ColorWord *)&renderer->color) {
+        data->word = *(const WOS_ColorWord *)&renderer->color;
+        data->mapped = SDL_MapRGBA(surface->format, renderer->color.r, renderer->color.g, renderer->color.b, renderer->color.a);
+    }
+    if ((data->direct || data->on_card) && renderer->window && surface == data->window) {
+        WOS_NeedPicture(renderer);
+    }
+    return surface;
+}
+
+static int WOS_DrawPoint(SDL_Renderer *renderer, int x, int y)
+{
+    const SW_RenderData *data = (const SW_RenderData *)renderer->driverdata;
+    SDL_Surface *surface;
+    SDL_Point point;
+
+    if (renderer->batching) {
+        SDL_Point *to = (SDL_Point *)WOS_JoinLast(renderer, SDL_RENDERCMD_DRAW_POINTS, sizeof(SDL_Point));
+        int now;
+        if (to) {
+            to->x = x;
+            to->y = y;
+            return WOS_Joined(renderer);
+        }
+        now = WOS_AtOnce(renderer, SDL_RENDERCMD_DRAW_POINTS);
+        if (now <= 0) {
+            return now;
+        }
+    }
+    surface = WOS_SurfaceNow(renderer);
+    if (!surface) {
+        return 0;
+    }
+    point.x = x + data->left;
+    point.y = y + data->top;
+    if (renderer->blendMode == SDL_BLENDMODE_NONE) {
+        SDL_DrawPoints(surface, &point, 1, data->mapped);
+    } else {
+        SDL_BlendPoints(surface, &point, 1, renderer->blendMode, renderer->color.r, renderer->color.g, renderer->color.b, renderer->color.a);
+    }
+    return 1;
+}
+
+static int WOS_DrawRect(SDL_Renderer *renderer, int x, int y, int w, int h)
+{
+    const SW_RenderData *data = (const SW_RenderData *)renderer->driverdata;
+    SDL_Surface *surface;
+    SDL_Rect rect;
+
+    if (renderer->batching) {
+        SDL_Rect *to = (SDL_Rect *)WOS_JoinLast(renderer, SDL_RENDERCMD_FILL_RECTS, sizeof(SDL_Rect));
+        int now;
+        if (to) {
+            to->x = x;
+            to->y = y;
+            to->w = SDL_max(w, 1);
+            to->h = SDL_max(h, 1);
+            return WOS_Joined(renderer);
+        }
+        now = WOS_AtOnce(renderer, SDL_RENDERCMD_FILL_RECTS);
+        if (now <= 0) {
+            return now;
+        }
+    }
+    surface = WOS_SurfaceNow(renderer);
+    if (!surface) {
+        return 0;
+    }
+    rect.x = x + data->left;
+    rect.y = y + data->top;
+    rect.w = SDL_max(w, 1);
+    rect.h = SDL_max(h, 1);
+    if (renderer->blendMode == SDL_BLENDMODE_NONE) {
+        SDL_FillRects(surface, &rect, 1, data->mapped);
+    } else {
+        SDL_BlendFillRects(surface, &rect, 1, renderer->blendMode, renderer->color.r, renderer->color.g, renderer->color.b, renderer->color.a);
+    }
+    return 1;
+}
+
+static int WOS_AddPoints(SDL_Renderer *renderer, const SDL_Point *points, int count)
+{
+    const size_t used = renderer->vertex_data_used;
+    SDL_Point *to = (SDL_Point *)SDL_AllocateRenderVertices(renderer, count * sizeof(SDL_Point), 0, NULL);
+    Uint32 far = 0;
+    int i;
+
+    if (!to) {
+        return -1;
+    }
+    for (i = count; i > 0; i--, points++, to++) {
+        const int x = points->x, y = points->y;
+        far |= ((Uint32)x + 0x01000000u) | ((Uint32)y + 0x01000000u);
+        to->x = x;
+        to->y = y;
+    }
+    if (far >> 25) {
+        renderer->vertex_data_used = used;
+        return 0;
+    }
+    renderer->render_commands_tail->data.draw.count += count;
+    return 1;
+}
+#endif
 
 static int SW_QueueFillRects(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const SDL_FRect *rects, int count)
 {
@@ -840,6 +1049,9 @@ static int SW_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd, vo
     if (!surface) {
         return -1;
     }
+#if defined(WARPUP)
+    ((SW_RenderData *)renderer->driverdata)->ready = SDL_FALSE;
+#endif
 
     drawstate.viewport = NULL;
     drawstate.cliprect = NULL;
@@ -1224,6 +1436,11 @@ int SW_CreateRendererForSurface(SDL_Renderer *renderer, SDL_Surface *surface)
     renderer->QueueCopyEx = SW_QueueCopyEx;
     renderer->QueueGeometry = SW_QueueGeometry;
     renderer->RunCommandQueue = SW_RunCommandQueue;
+#if defined(WARPUP)
+    renderer->WOS_DrawPoint = WOS_DrawPoint;
+    renderer->WOS_DrawRect = WOS_DrawRect;
+    renderer->WOS_AddPoints = WOS_AddPoints;
+#endif
     renderer->RenderReadPixels = SW_RenderReadPixels;
     renderer->RenderPresent = SW_RenderPresent;
     renderer->DestroyTexture = SW_DestroyTexture;

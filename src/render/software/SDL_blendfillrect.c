@@ -283,6 +283,11 @@ int SDL_BlendFillRects(SDL_Surface *dst, const SDL_Rect *rects, int count,
     int (*func)(SDL_Surface * dst, const SDL_Rect *rect,
                 SDL_BlendMode blendMode, Uint8 r, Uint8 g, Uint8 b, Uint8 a) = NULL;
     int status = 0;
+#ifdef WARPUP
+    WOS_Table table;
+
+    table.ready = SDL_FALSE;
+#endif
 
     if (!dst) {
         return SDL_InvalidParamError("SDL_BlendFillRects(): dst");
@@ -342,7 +347,8 @@ int SDL_BlendFillRects(SDL_Surface *dst, const SDL_Rect *rects, int count,
             continue;
         }
 #ifdef WARPUP
-        if (WOS_BlendFill(dst, &rect, blendMode, r, g, b, a)) {
+        table.left = count - i;
+        if (WOS_BlendFillNext(&table, dst, &rect, blendMode, r, g, b, a)) {
             status = 0;
             continue;
         }
