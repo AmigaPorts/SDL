@@ -20,6 +20,7 @@
 #include "SDL_os3video.h"
 #include "SDL_os3events.h"
 #include "SDL_os3mouse.h"
+#include "SDL_os3mouse_68k.h"
 #include "SDL_os3window.h"
 #if defined(SDL_AMIGAOS3_MINIGL)
 #include "SDL_os3opengl.h"
@@ -297,6 +298,8 @@ void OS3_PumpEvents(_THIS)
 
 #if defined(WARPUP)
     WOS_NewJoyRound();
+#else
+    OS3_KeepMouseGrab();
 #endif
 
     /* Walk all open SDL windows and drain their IDCMP queues */
@@ -344,6 +347,10 @@ void OS3_PumpEvents(_THIS)
 
             /* CRITICAL: reply immediately so Intuition can reuse the message */
             ReplyMsg((struct Message *)imsg);
+            if (class == IDCMP_RAWKEY && (code & OS3_GRAB_KEY)) {
+                class = IDCMP_MOUSEBUTTONS;
+                code &= OS3_GRAB_KEY - 1;
+            }
 #endif
 
             /* Now process the copied data */
@@ -408,8 +415,11 @@ void OS3_PumpEvents(_THIS)
                 break;
 
             case IDCMP_ACTIVEWINDOW:
-                SDL_SetKeyboardFocus(sdlwin);
-                OS3_UpdateRelativeMouse(intuiwin);
+                if (intuiwin->Flags & WFLG_WINDOWACTIVE) {
+                    SDL_SetKeyboardFocus(sdlwin);
+                    OS3_UpdateRelativeMouse(intuiwin);
+                    OS3_UpdateMouseGrab(sdlwin);
+                }
                 break;
 
             case IDCMP_INACTIVEWINDOW:

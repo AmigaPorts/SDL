@@ -122,6 +122,8 @@ static SDL_VideoDevice *OS3_CreateDevice(void)
     device->MaximizeWindow       = OS3_MaximizeWindow;
     device->MinimizeWindow       = OS3_MinimizeWindow;
     device->RestoreWindow        = OS3_RestoreWindow;
+    device->SetWindowMouseGrab   = OS3_SetWindowMouseGrab;
+    device->SetWindowMouseRect   = OS3_SetWindowMouseRect;
 
     /* Clipboard and message boxes */
     device->SetClipboardText = OS3_SetClipboardText;

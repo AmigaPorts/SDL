@@ -31,6 +31,7 @@
 #include "SDL_os3video.h"
 #include "SDL_os3mouse.h"
 #include "SDL_os3mouse_68k.h"
+#include "SDL_os3services_68k.h"
 #include "SDL_os3pointers.h"
 #include "SDL_os3events.h"
 #if defined(WARPUP)
@@ -61,6 +62,15 @@ static void OS3_WarpMouse(SDL_Window *window, int x, int y);
 static int  OS3_SetRelativeMouseMode(SDL_bool enabled);
 
 static SDL_bool relative_mouse = SDL_FALSE;
+
+static struct {
+    OS3_MouseGrab *handler;
+    struct Window *window;
+    SDL_Rect rect;
+    UWORD what;
+} mouse_grab;
+
+static void OS3_SetMouseGrab(struct Window *iwin, const SDL_Rect *rect, UWORD what);
 
 /* ------------------------------------------------------------------ */
 /* Color reduction: find 3 most frequent non-transparent colors       */
@@ -513,6 +523,9 @@ void OS3_ForgetPointer(struct Window *iwin)
     if (os3_pointer_window == iwin) {
         os3_pointer_window = NULL;
     }
+    if (mouse_grab.window == iwin) {
+        OS3_SetMouseGrab(NULL, NULL, 0);
+    }
 }
 
 static int OS3_ShowCursor(SDL_Cursor *cursor)
@@ -636,6 +649,119 @@ static int OS3_SetRelativeMouseMode(SDL_bool enabled)
     return 0;
 }
 
+static void OS3_SetMouseGrab(struct Window *iwin, const SDL_Rect *rect, UWORD what)
+{
+    OS3_GrabJob job;
+
+    SDL_zero(job);
+    job.Device           = (CONST_STRPTR)"input.device";
+    job.IntuitionLibrary = (CONST_STRPTR)"intuition.library";
+    job.Name             = (STRPTR)"SDL2 mouse";
+    job.Code             = (APTR)OS3_GrabHandler68k;
+    job.Grab             = mouse_grab.handler;
+    job.Window           = iwin;
+    job.What             = what;
+    if (rect) {
+        const int left   = SDL_clamp(rect->x, -OS3_GRAB_FAR, OS3_GRAB_FAR);
+        const int top    = SDL_clamp(rect->y, -OS3_GRAB_FAR, OS3_GRAB_FAR);
+        const Sint64 right  = SDL_clamp((Sint64)rect->x + rect->w, -OS3_GRAB_FAR, OS3_GRAB_FAR);
+        const Sint64 bottom = SDL_clamp((Sint64)rect->y + rect->h, -OS3_GRAB_FAR, OS3_GRAB_FAR);
+
+        job.Left   = (WORD)left;
+        job.Top    = (WORD)top;
+        job.Width  = (WORD)(right - left);
+        job.Height = (WORD)(bottom - top);
+        mouse_grab.rect = *rect;
+    } else {
+        SDL_zero(mouse_grab.rect);
+    }
+    mouse_grab.handler = (OS3_MouseGrab *)OS3_CALL_JOB(OS3_GrabMouse68k, &job);
+    mouse_grab.window  = mouse_grab.handler ? iwin : NULL;
+    mouse_grab.what    = what;
+}
+
+static void OS3_StopMouseGrab(void)
+{
+    if (mouse_grab.handler) {
+        OS3_SetMouseGrab(NULL, NULL, 0);
+    }
+}
+
+struct OS3_MouseGrab *OS3_GetMouseGrab(void)
+{
+    return mouse_grab.handler;
+}
+
+#if !defined(WARPUP)
+void OS3_KeepMouseGrab(void)
+{
+    if (mouse_grab.handler) {
+        mouse_grab.handler->Alive = 1;
+    }
+}
+#endif
+
+void OS3_UpdateMouseGrab(SDL_Window *window)
+{
+    static SDL_bool stops_at_exit = SDL_FALSE;
+    const OS3_WindowData *data = (const OS3_WindowData *)window->driverdata;
+    struct Window *iwin = data ? data->window : NULL;
+    const SDL_Rect *rect = NULL;
+    UWORD what = 0;
+
+    if (!iwin) {
+        return;
+    }
+#if defined(SDL_AMIGAOS3_MINIGL)
+    if (data->external_window) {
+        return;
+    }
+#endif
+    if (window->flags & SDL_WINDOW_INPUT_FOCUS) {
+        if (window->mouse_rect.w > 0 && window->mouse_rect.h > 0) {
+            rect = &window->mouse_rect;
+            what = OS3_GRAB_AREA;
+        }
+        if (relative_mouse) {
+            what = OS3_GRAB_BUTTONS;
+            rect = NULL;
+        } else if (SDL_GetMouse()->relative_mode || (window->flags & SDL_WINDOW_MOUSE_GRABBED)) {
+            what = OS3_GRAB_AREA | OS3_GRAB_BUTTONS;
+        }
+        if (data->screen && !rect) {
+            what = 0;
+        }
+    }
+
+    if (!what) {
+        if (mouse_grab.window == iwin) {
+            OS3_SetMouseGrab(NULL, NULL, 0);
+        }
+        return;
+    }
+    if (mouse_grab.window == iwin && mouse_grab.what == what &&
+        (rect ? SDL_RectEquals(rect, &mouse_grab.rect) : SDL_RectEmpty(&mouse_grab.rect))) {
+        return;
+    }
+    if (!stops_at_exit) {
+        if (atexit(OS3_StopMouseGrab) != 0) {
+            return;
+        }
+        stops_at_exit = SDL_TRUE;
+    }
+    OS3_SetMouseGrab(iwin, rect, what);
+}
+
+void OS3_SetWindowMouseGrab(_THIS, SDL_Window *window, SDL_bool grabbed)
+{
+    OS3_UpdateMouseGrab(window);
+}
+
+void OS3_SetWindowMouseRect(_THIS, SDL_Window *window)
+{
+    OS3_UpdateMouseGrab(window);
+}
+
 /* ------------------------------------------------------------------ */
 /* Init / Quit                                                        */
 /* ------------------------------------------------------------------ */
@@ -667,6 +793,7 @@ void OS3_QuitMouse(void)
     mouse->WarpMouse          = NULL;
     mouse->SetRelativeMouseMode = NULL;
     relative_mouse = SDL_FALSE;
+    OS3_StopMouseGrab();
 
     /* Note: the static empty_sprite in OS3_ShowCursor is intentionally
        NOT freed here. It is a tiny 12-byte CHIP RAM allocation that
