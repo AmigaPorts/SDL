@@ -25,6 +25,9 @@
 #include "SDL_draw.h"
 #include "SDL_blendline.h"
 #include "SDL_blendpoint.h"
+#ifdef WARPUP
+#include "../../video/warpos/SDL_wosblit.h"
+#endif
 
 static void SDL_BlendLine_RGB2(SDL_Surface *dst, int x1, int y1, int x2, int y2,
                                SDL_BlendMode blendMode, Uint8 _r, Uint8 _g, Uint8 _b, Uint8 _a,
@@ -793,6 +796,34 @@ static BlendLineFunc SDL_CalculateBlendLineFunc(const SDL_PixelFormat *fmt)
     return NULL;
 }
 
+#ifdef WARPUP
+static SDL_bool WOS_BlendAny(SDL_Surface *dst, int x1, int y1, int x2, int y2,
+                             SDL_BlendMode mode, Uint8 r, Uint8 g, Uint8 b, Uint8 a, SDL_bool draw_end)
+{
+    SDL_Rect rect;
+
+    if (y1 != y2 && mode == SDL_BLENDMODE_ADD) {
+        return SDL_FALSE;
+    }
+    if (mode == SDL_BLENDMODE_BLEND || mode == SDL_BLENDMODE_ADD) {
+        r = DRAW_MUL(r, a);
+        g = DRAW_MUL(g, a);
+        b = DRAW_MUL(b, a);
+    }
+    if (y1 != y2) {
+        return WOS_BlendLine(dst, x1, y1, x2, y2, mode, r, g, b, a, draw_end);
+    }
+    rect.x = SDL_min(x1, x2);
+    rect.y = y1;
+    rect.w = SDL_max(x1, x2) - rect.x + (draw_end ? 1 : 0);
+    rect.h = 1;
+    if (!draw_end && x2 < x1) {
+        rect.x++;
+    }
+    return WOS_BlendFill(dst, &rect, mode, r, g, b, a);
+}
+#endif
+
 int SDL_BlendLine(SDL_Surface *dst, int x1, int y1, int x2, int y2,
                   SDL_BlendMode blendMode, Uint8 r, Uint8 g, Uint8 b, Uint8 a)
 {
@@ -855,6 +886,11 @@ int SDL_BlendLines(SDL_Surface *dst, const SDL_Point *points, int count,
         /* Draw the end if it was clipped */
         draw_end = (x2 != points[i].x || y2 != points[i].y);
 
+#ifdef WARPUP
+        if (WOS_BlendAny(dst, x1, y1, x2, y2, blendMode, r, g, b, a, draw_end)) {
+            continue;
+        }
+#endif
         func(dst, x1, y1, x2, y2, blendMode, r, g, b, a, draw_end);
     }
     if (!drew_line) {

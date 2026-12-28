@@ -232,6 +232,8 @@ int SDL_CalculateBlit(SDL_Surface *surface)
         map->info.flags &= ~SDL_COPY_BLEND;
         blit = map->identity ? SDL_BlitCopy : SDL_CalculateBlitN(surface);
         map->info.flags = flags;
+    } else if (WOS_CanMix(surface->format, dst->format, map->info.flags)) {
+        blit = WOS_BlitMix;
     } else
 #endif
     if (map->identity && !(map->info.flags & ~SDL_COPY_RLE_DESIRED)) {
@@ -274,7 +276,7 @@ int SDL_CalculateBlit(SDL_Surface *surface)
 
 #ifdef WARPUP
     if (!blit && WOS_CanMix565(surface->format, dst->format, map->info.flags)) {
-        blit = WOS_Blit565;
+        blit = WOS_BlitMix;
     }
 #endif
 

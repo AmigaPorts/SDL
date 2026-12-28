@@ -3432,6 +3432,11 @@ SDL_BlitFunc SDL_CalculateBlitN(SDL_Surface *surface)
                     blitfun = BlitNtoNCopyAlpha;
                 }
             }
+#ifdef WARPUP
+            if ((blitfun == BlitNtoN || blitfun == BlitNtoNCopyAlpha) && WOS_CanConvert(srcfmt, dstfmt, SDL_FALSE)) {
+                blitfun = WOS_Convert;
+            }
+#endif
         }
         return blitfun;
 
@@ -3444,6 +3449,10 @@ SDL_BlitFunc SDL_CalculateBlitN(SDL_Surface *surface)
             return Blit2to2Key;
         } else if (dstfmt->BytesPerPixel == 1) {
             return BlitNto1Key;
+#ifdef WARPUP
+        } else if (WOS_CanConvert(srcfmt, dstfmt, SDL_TRUE)) {
+            return WOS_Convert;
+#endif
         } else {
 #ifdef SDL_ALTIVEC_BLITTERS
             if ((srcfmt->BytesPerPixel == 4) && (dstfmt->BytesPerPixel == 4) && SDL_HasAltiVec()) {
