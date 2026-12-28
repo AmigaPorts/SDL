@@ -1,6 +1,7 @@
 #if defined(WARPUP)
 
 #include <exec/types.h>
+#include <exec/lists.h>
 #include <exec/ports.h>
 #include <exec/execbase.h>
 #include <devices/inputevent.h>
@@ -21,7 +22,8 @@ int WOS_GetInput68k(struct MsgPort *port __asm__("a0"),
                     struct Library *keymap __asm__("a2"),
                     WOS_JoyRead *joy __asm__("a3"),
                     int max __asm__("d0"),
-                    OS3_MouseGrab *grab __asm__("d1"))
+                    OS3_MouseGrab *grab __asm__("d1"),
+                    struct MsgPort *drops __asm__("d2"))
 {
     struct ExecBase *SysBase = *(struct ExecBase **)4L;
     struct Library *KeymapBase = keymap;
@@ -87,7 +89,7 @@ int WOS_GetInput68k(struct MsgPort *port __asm__("a0"),
         }
     }
 
-    return n;
+    return drops && !IsMsgPortEmpty(drops) ? n | WOS_INPUT_DROP : n;
 }
 
 #endif /* WARPUP */

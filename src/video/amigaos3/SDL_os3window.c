@@ -45,11 +45,13 @@
 #if defined(WARPUP)
 #include "../warpos/SDL_wosevents.h"
 #endif
+#include "../../events/SDL_dropevents_c.h"
 #include "../../events/SDL_keyboard_c.h"
 #include "../../events/SDL_mouse_c.h"
 #include "../../events/SDL_windowevents_c.h"
 #include "SDL_hints.h"
 #include "SDL_keyboard.h"
+#include "SDL_syswm.h"
 #include "SDL_timer.h"
 #if defined(WARPUP)
 
@@ -60,6 +62,10 @@
 
 #define OS3_MIN_SIZE 100
 #define OS3_ICON_MS  100
+
+#define OS3_FLASH_STEPS      6
+#define OS3_FLASH_MS         200
+#define OS3_FLASH_FOCUSED_MS 500
 
 /*
  * Find an RTG mode >= requested size and depth by manually walking
@@ -180,6 +186,40 @@ static void OS3_DropIcon(OS3_WindowData *data)
     }
 }
 
+static void OS3_CallFlash(struct Window *iwin, ULONG what)
+{
+    OS3_FlashJob job;
+
+    job.Intuition = IntuitionBase;
+    job.Graphics  = GfxBase;
+    job.Window    = iwin;
+    job.What      = what;
+    (void)OS3_CALL_JOB(OS3_Flash68k, &job);
+}
+
+static void OS3_StopFlash(OS3_WindowData *data)
+{
+    if (data->flash_on) {
+        OS3_CallFlash(data->window, OS3_FLASH_NORMAL);
+    }
+    data->flash_on    = SDL_FALSE;
+    data->flash_steps = 0;
+}
+
+static void OS3_UpdateDrops(OS3_WindowData *data, SDL_bool accept)
+{
+    if (accept && data->window && !data->screen && !data->drops) {
+        OS3_DropPort job;
+
+        job.WorkbenchLibrary = (CONST_STRPTR)"workbench.library";
+        job.Window           = data->window;
+        data->drops = (struct OS3_Drops *)OS3_CALL_JOB(OS3_AddDrops68k, &job);
+    } else if (!accept && data->drops) {
+        (void)OS3_CALL_JOB(OS3_RemoveDrops68k, data->drops);
+        data->drops = NULL;
+    }
+}
+
 static void OS3_SetLimits(OS3_WindowData *data, SDL_Window *window)
 {
     OS3_WindowBox box;
@@ -199,6 +239,8 @@ static void OS3_SetLimits(OS3_WindowData *data, SDL_Window *window)
 static void OS3_CloseWindowAndScreen(OS3_WindowData *data)
 {
     if (data->window) {
+        OS3_StopFlash(data);
+        OS3_UpdateDrops(data, SDL_FALSE);
         OS3_ForgetPointer(data->window);
         ClearPointer(data->window);
         CloseWindow(data->window);
@@ -432,6 +474,7 @@ static int OS3_OpenWindowed(OS3_WindowData *data, SDL_Window *window)
         data->screen        = NULL;
         data->is_fullscreen = 0;
         OS3_SetLimits(data, window);
+        OS3_UpdateDrops(data, data->accept_drops);
         SDL_SendWindowEvent(window, SDL_WINDOWEVENT_MOVED, iwin->LeftEdge, iwin->TopEdge);
     } else {
         /* Open our own RTG screen + window.
@@ -524,6 +567,8 @@ void OS3_SetWindowFullscreen(_THIS, SDL_Window *window,
     /* Close existing window (but NOT the display's fullscreen screen --
      * that's managed by SetDisplayMode) */
     if (data->window) {
+        OS3_StopFlash(data);
+        OS3_UpdateDrops(data, SDL_FALSE);
         OS3_ForgetPointer(data->window);
         ClearPointer(data->window);
         CloseWindow(data->window);
@@ -963,6 +1008,112 @@ void OS3_RaiseWindow(_THIS, SDL_Window *window)
 
     WindowToFront(data->window);
     ActivateWindow(data->window);
+}
+
+int OS3_FlashWindow(_THIS, SDL_Window *window, SDL_FlashOperation operation)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (!data || (!data->window && !data->icon)) {
+        return SDL_SetError("OS3: the window is not open");
+    }
+    OS3_StopFlash(data);
+    if (operation == SDL_FLASH_CANCEL ||
+        (operation == SDL_FLASH_UNTIL_FOCUSED && (window->flags & SDL_WINDOW_INPUT_FOCUS))) {
+        return 0;
+    }
+    if (!data->window || data->screen || data->window->BorderTop == 0) {
+        OS3_CallFlash(data->window, OS3_FLASH_BEEP);
+        return 0;
+    }
+    data->flash_steps = operation == SDL_FLASH_BRIEFLY ? OS3_FLASH_STEPS : -1;
+    data->flash_ticks = SDL_GetTicks();
+    OS3_StepFlash(window);
+    return 0;
+}
+
+void OS3_StepFlash(SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+    const Uint32 now = SDL_GetTicks();
+
+    if (data->flash_steps < 0 && (window->flags & SDL_WINDOW_INPUT_FOCUS)) {
+        OS3_StopFlash(data);
+        return;
+    }
+    if (!SDL_TICKS_PASSED(now, data->flash_ticks)) {
+        return;
+    }
+    data->flash_on    = data->flash_on ? SDL_FALSE : SDL_TRUE;
+    data->flash_ticks = now + (data->flash_steps < 0 ? OS3_FLASH_FOCUSED_MS : OS3_FLASH_MS);
+    if (data->flash_steps > 0) {
+        data->flash_steps--;
+    }
+    OS3_CallFlash(data->window, data->flash_on ? OS3_FLASH_INVERT : OS3_FLASH_NORMAL);
+}
+
+SDL_bool OS3_GetWindowWMInfo(_THIS, SDL_Window *window, struct SDL_SysWMinfo *info)
+{
+    const OS3_WindowData *data = (const OS3_WindowData *)window->driverdata;
+
+    if (info->version.major > SDL_MAJOR_VERSION) {
+        SDL_SetError("Application not compiled with SDL %d", SDL_MAJOR_VERSION);
+        return SDL_FALSE;
+    }
+    if (!data || !data->window) {
+        SDL_SetError("OS3: the window is not open");
+        return SDL_FALSE;
+    }
+    info->subsystem = SDL_SYSWM_AMIGAOS3;
+    info->info.os3.window = data->window;
+    return SDL_TRUE;
+}
+
+void OS3_AcceptDragAndDrop(SDL_Window *window, SDL_bool accept)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (!data) {
+        return;
+    }
+    data->accept_drops = accept;
+    OS3_UpdateDrops(data, accept);
+}
+
+void OS3_ReadDrops(SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+    char *names = (char *)SDL_malloc(OS3_DROP_BYTES);
+    SDL_bool any = SDL_FALSE;
+    OS3_DropJob job;
+    ULONG found;
+
+    if (!names) {
+        return;
+    }
+    job.Dos   = DOSBase;
+    job.Names = (STRPTR)names;
+    do {
+        const char *name = names;
+        LONG i;
+
+        job.Drops = data->drops;
+        if (!job.Drops) {
+            break;
+        }
+        job.Count = 0;
+        found = OS3_CALL_JOB(OS3_ReadDrop68k, &job);
+        for (i = 0; i < job.Count; i++) {
+            SDL_SendDropFile(window, name);
+            name += SDL_strlen(name) + 1;
+            any = SDL_TRUE;
+        }
+        if (any && (found & OS3_DROP_READ)) {
+            SDL_SendDropComplete(window);
+            any = SDL_FALSE;
+        }
+    } while (found & OS3_DROP_MORE);
+    SDL_free(names);
 }
 
 #endif /* SDL_VIDEO_DRIVER_AMIGAOS3 */

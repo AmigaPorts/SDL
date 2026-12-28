@@ -5,13 +5,16 @@
 #include <devices/inputevent.h>
 #include <dos/dosextens.h>
 #include <graphics/layers.h>
+#include <graphics/rastport.h>
 #include <intuition/intuition.h>
 #include <intuition/intuitionbase.h>
 #include <intuition/screens.h>
 #include <libraries/iffparse.h>
+#include <workbench/startup.h>
 #include <workbench/workbench.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
+#include <proto/graphics.h>
 #include <proto/intuition.h>
 #include <proto/icon.h>
 #include <proto/iffparse.h>
@@ -40,6 +43,14 @@ struct OS3_Icon {
     struct DiskObject *Object;
     struct AppIcon *AppIcon;
     UBYTE Name[OS3_ICON_NAME];
+};
+
+struct OS3_Drops {
+    struct MsgPort Port;
+    struct Library *WorkbenchBase;
+    struct AppWindow *AppWindow;
+    struct AppMessage *Message;
+    LONG Next;
 };
 
 OS3_HUNK0
@@ -355,4 +366,133 @@ ULONG OS3_ReadKeys68k(OS3_KeyJob *job __asm__("a0"))
     }
     CloseLibrary(KeymapBase);
     return 1;
+}
+
+OS3_HUNK0
+ULONG OS3_Flash68k(OS3_FlashJob *job __asm__("a0"))
+{
+    struct IntuitionBase *IntuitionBase = job->Intuition;
+    struct GfxBase *GfxBase = job->Graphics;
+    struct Window *window = job->Window;
+
+    if (job->What == OS3_FLASH_BEEP) {
+        struct Screen *screen = window ? window->WScreen : LockPubScreen(NULL);
+
+        if (!screen) {
+            return 0;
+        }
+        DisplayBeep(screen);
+        if (!window) {
+            UnlockPubScreen(NULL, screen);
+        }
+        return 1;
+    }
+    if (job->What == OS3_FLASH_INVERT) {
+        struct RastPort rp = window->BorderRPort ? *window->BorderRPort : *window->RPort;
+
+        rp.AreaPtrn = NULL;
+        rp.Mask     = 0xFF;
+        SetDrMd(&rp, COMPLEMENT);
+        RectFill(&rp, 0, 0, window->Width - 1, window->BorderTop - 1);
+        return 1;
+    }
+    RefreshWindowFrame(window);
+    return 1;
+}
+
+OS3_HUNK0
+ULONG OS3_RemoveDrops68k(OS3_Drops *drops __asm__("a0"))
+{
+    struct ExecBase *SysBase = *(struct ExecBase **)4L;
+    struct Library *WorkbenchBase = drops->WorkbenchBase;
+    struct Message *msg;
+
+    if (drops->AppWindow && !RemoveAppWindow(drops->AppWindow)) {
+        return 0;
+    }
+    if (drops->Message) {
+        ReplyMsg(&drops->Message->am_Message);
+    }
+    while ((msg = GetMsg(&drops->Port)) != NULL) {
+        ReplyMsg(msg);
+    }
+    if (WorkbenchBase) {
+        CloseLibrary(WorkbenchBase);
+    }
+    FreeVec(drops);
+    return 1;
+}
+
+OS3_HUNK0
+ULONG OS3_AddDrops68k(OS3_DropPort *job __asm__("a0"))
+{
+    struct ExecBase *SysBase = *(struct ExecBase **)4L;
+    struct Library *WorkbenchBase;
+    OS3_Drops *drops = (OS3_Drops *)AllocVec(sizeof(*drops), MEMF_PUBLIC | MEMF_CLEAR);
+
+    if (!drops) {
+        return 0;
+    }
+    drops->Port.mp_Node.ln_Type = NT_MSGPORT;
+    drops->Port.mp_Flags        = PA_IGNORE;
+    drops->Port.mp_MsgList.lh_Head     = (struct Node *)&drops->Port.mp_MsgList.lh_Tail;
+    drops->Port.mp_MsgList.lh_TailPred = (struct Node *)&drops->Port.mp_MsgList.lh_Head;
+
+    WorkbenchBase = drops->WorkbenchBase = OpenLibrary(job->WorkbenchLibrary, 36);
+    if (WorkbenchBase) {
+        drops->AppWindow = AddAppWindowA(0, 0, job->Window, &drops->Port, NULL);
+    }
+    if (!drops->AppWindow) {
+        OS3_RemoveDrops68k(drops);
+        return 0;
+    }
+    return (ULONG)drops;
+}
+
+OS3_HUNK0
+ULONG OS3_ReadDrop68k(OS3_DropJob *job __asm__("a0"))
+{
+    struct ExecBase *SysBase = *(struct ExecBase **)4L;
+    struct DosLibrary *DOSBase = job->Dos;
+    OS3_Drops *drops = job->Drops;
+    struct AppMessage *msg = drops->Message;
+    struct Process *me = (struct Process *)FindTask(NULL);
+    const int is_process = me->pr_Task.tc_Node.ln_Type == NT_PROCESS;
+    LONG left = OS3_DROP_BYTES;
+    STRPTR to = job->Names;
+
+    job->Count = 0;
+    if (!msg) {
+        msg = (struct AppMessage *)GetMsg(&drops->Port);
+        if (!msg) {
+            return 0;
+        }
+        drops->Message = msg;
+        drops->Next    = 0;
+    }
+
+    while (is_process && drops->Next < msg->am_NumArgs) {
+        const struct WBArg *arg = &msg->am_ArgList[drops->Next];
+        CONST_STRPTR name = (CONST_STRPTR)arg->wa_Name;
+        APTR requesters;
+
+        if (left < OS3_DROP_NAME) {
+            return OS3_DROP_MORE;
+        }
+        requesters = me->pr_WindowPtr;
+        me->pr_WindowPtr = (APTR)-1L;
+        if (arg->wa_Lock && NameFromLock(arg->wa_Lock, to, OS3_DROP_NAME) &&
+            (!name || !*name || AddPart(to, name, OS3_DROP_NAME))) {
+            do {
+                left--;
+            } while (*to++);
+            job->Count++;
+        }
+        me->pr_WindowPtr = requesters;
+        drops->Next++;
+    }
+
+    drops->Message = NULL;
+    ReplyMsg(&msg->am_Message);
+    return IsListEmpty(&drops->Port.mp_MsgList) ? OS3_DROP_READ : OS3_DROP_READ | OS3_DROP_MORE;
 }
