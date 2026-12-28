@@ -96,13 +96,13 @@ static const SDL_Scancode os3_scancode_table[0x78] = {
     /* 0x28 */ SDL_SCANCODE_L,
     /* 0x29 */ SDL_SCANCODE_SEMICOLON,
     /* 0x2A */ SDL_SCANCODE_APOSTROPHE,
-    /* 0x2B */ SDL_SCANCODE_UNKNOWN,     /* international (#~ on UK) */
+    /* 0x2B */ SDL_SCANCODE_NONUSHASH,   /* international (#~ on UK) */
     /* 0x2C */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
     /* 0x2D */ SDL_SCANCODE_KP_4,
     /* 0x2E */ SDL_SCANCODE_KP_5,
     /* 0x2F */ SDL_SCANCODE_KP_6,
 
-    /* 0x30 */ SDL_SCANCODE_UNKNOWN,     /* international (</> on DE) */
+    /* 0x30 */ SDL_SCANCODE_NONUSBACKSLASH, /* international (</> on DE) */
     /* 0x31 */ SDL_SCANCODE_Z,
     /* 0x32 */ SDL_SCANCODE_X,
     /* 0x33 */ SDL_SCANCODE_C,
@@ -114,7 +114,7 @@ static const SDL_Scancode os3_scancode_table[0x78] = {
     /* 0x39 */ SDL_SCANCODE_PERIOD,
     /* 0x3A */ SDL_SCANCODE_SLASH,
     /* 0x3B */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
-    /* 0x3C */ SDL_SCANCODE_KP_DECIMAL,
+    /* 0x3C */ SDL_SCANCODE_KP_PERIOD,
     /* 0x3D */ SDL_SCANCODE_KP_7,
     /* 0x3E */ SDL_SCANCODE_KP_8,
     /* 0x3F */ SDL_SCANCODE_KP_9,
@@ -126,11 +126,11 @@ static const SDL_Scancode os3_scancode_table[0x78] = {
     /* 0x44 */ SDL_SCANCODE_RETURN,
     /* 0x45 */ SDL_SCANCODE_ESCAPE,
     /* 0x46 */ SDL_SCANCODE_DELETE,
-    /* 0x47 */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
-    /* 0x48 */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
-    /* 0x49 */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
+    /* 0x47 */ SDL_SCANCODE_INSERT,
+    /* 0x48 */ SDL_SCANCODE_PAGEUP,
+    /* 0x49 */ SDL_SCANCODE_PAGEDOWN,
     /* 0x4A */ SDL_SCANCODE_KP_MINUS,
-    /* 0x4B */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
+    /* 0x4B */ SDL_SCANCODE_F11,
     /* 0x4C */ SDL_SCANCODE_UP,
     /* 0x4D */ SDL_SCANCODE_DOWN,
     /* 0x4E */ SDL_SCANCODE_RIGHT,
@@ -146,8 +146,8 @@ static const SDL_Scancode os3_scancode_table[0x78] = {
     /* 0x57 */ SDL_SCANCODE_F8,
     /* 0x58 */ SDL_SCANCODE_F9,
     /* 0x59 */ SDL_SCANCODE_F10,
-    /* 0x5A */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
-    /* 0x5B */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
+    /* 0x5A */ SDL_SCANCODE_KP_LEFTPAREN,
+    /* 0x5B */ SDL_SCANCODE_KP_RIGHTPAREN,
     /* 0x5C */ SDL_SCANCODE_KP_DIVIDE,
     /* 0x5D */ SDL_SCANCODE_KP_MULTIPLY,
     /* 0x5E */ SDL_SCANCODE_KP_PLUS,
@@ -157,21 +157,21 @@ static const SDL_Scancode os3_scancode_table[0x78] = {
     /* 0x61 */ SDL_SCANCODE_RSHIFT,
     /* 0x62 */ SDL_SCANCODE_CAPSLOCK,
     /* 0x63 */ SDL_SCANCODE_LCTRL,
-    /* 0x64 */ SDL_SCANCODE_LGUI,        /* Left Amiga key */
-    /* 0x65 */ SDL_SCANCODE_RGUI,        /* Right Amiga key */
-    /* 0x66 */ SDL_SCANCODE_LALT,
-    /* 0x67 */ SDL_SCANCODE_RALT,
+    /* 0x64 */ SDL_SCANCODE_LALT,
+    /* 0x65 */ SDL_SCANCODE_RALT,
+    /* 0x66 */ SDL_SCANCODE_LGUI,        /* Left Amiga key */
+    /* 0x67 */ SDL_SCANCODE_RGUI,        /* Right Amiga key */
     /* 0x68 */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
     /* 0x69 */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
     /* 0x6A */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
-    /* 0x6B */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
+    /* 0x6B */ SDL_SCANCODE_MENU,
     /* 0x6C */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
-    /* 0x6D */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
-    /* 0x6E */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
-    /* 0x6F */ SDL_SCANCODE_UNKNOWN,     /* (undefined) */
+    /* 0x6D */ SDL_SCANCODE_PRINTSCREEN,
+    /* 0x6E */ SDL_SCANCODE_PAUSE,
+    /* 0x6F */ SDL_SCANCODE_F12,
 
-    /* 0x70 */ SDL_SCANCODE_UNKNOWN,
-    /* 0x71 */ SDL_SCANCODE_UNKNOWN,
+    /* 0x70 */ SDL_SCANCODE_HOME,
+    /* 0x71 */ SDL_SCANCODE_END,
     /* 0x72 */ SDL_SCANCODE_UNKNOWN,
     /* 0x73 */ SDL_SCANCODE_UNKNOWN,
     /* 0x74 */ SDL_SCANCODE_UNKNOWN,
@@ -179,6 +179,11 @@ static const SDL_Scancode os3_scancode_table[0x78] = {
     /* 0x76 */ SDL_SCANCODE_UNKNOWN,
     /* 0x77 */ SDL_SCANCODE_UNKNOWN,
 };
+
+SDL_Scancode OS3_GetScancode(int rawcode)
+{
+    return (rawcode >= 0 && rawcode < (int)SDL_arraysize(os3_scancode_table)) ? os3_scancode_table[rawcode] : SDL_SCANCODE_UNKNOWN;
+}
 
 /* Translate an IDCMP_RAWKEY code to SDL scancode and send keyboard event. */
 static void OS3_HandleRawKey(SDL_Window *sdlwin, UWORD code)
@@ -297,6 +302,9 @@ void OS3_PumpEvents(_THIS)
     /* Walk all open SDL windows and drain their IDCMP queues */
     for (sdlwin = _this->windows; sdlwin; sdlwin = sdlwin->next) {
         data = (OS3_WindowData *)sdlwin->driverdata;
+        if (data && data->icon) {
+            OS3_CheckIcon(_this, sdlwin);
+        }
 #if defined(SDL_AMIGAOS3_MINIGL)
         if (!data || !data->window || !data->window->UserPort || data->external_window) {
 #else
@@ -329,6 +337,10 @@ void OS3_PumpEvents(_THIS)
             mousey = imsg->MouseY;
             repeat = (imsg->Qualifier & IEQUALIFIER_REPEAT) ? SDL_TRUE : SDL_FALSE;
             deltas = (intuiwin->IDCMPFlags & IDCMP_DELTAMOVE) ? SDL_TRUE : SDL_FALSE;
+            if (class == IDCMP_CHANGEWINDOW) {
+                mousex = intuiwin->LeftEdge;
+                mousey = intuiwin->TopEdge;
+            }
 
             /* CRITICAL: reply immediately so Intuition can reuse the message */
             ReplyMsg((struct Message *)imsg);
@@ -389,6 +401,12 @@ void OS3_PumpEvents(_THIS)
                 break;
 #endif
 
+            case IDCMP_CHANGEWINDOW:
+                if (code == CWCODE_MOVESIZE) {
+                    SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_MOVED, mousex, mousey);
+                }
+                break;
+
             case IDCMP_ACTIVEWINDOW:
                 SDL_SetKeyboardFocus(sdlwin);
                 OS3_UpdateRelativeMouse(intuiwin);
@@ -401,6 +419,9 @@ void OS3_PumpEvents(_THIS)
                 break;
 
             default:
+                break;
+            }
+            if (data->window != intuiwin) {
                 break;
             }
         }

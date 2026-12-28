@@ -34,6 +34,11 @@ int WOS_GetInput68k(struct MsgPort *port __asm__("a0"),
         msg->Repeat   = (imsg->Qualifier & IEQUALIFIER_REPEAT) ? 1 : 0;
         msg->NumChars = 0;
 
+        if (imsg->Class == IDCMP_CHANGEWINDOW) {
+            msg->MouseX = imsg->IDCMPWindow->LeftEdge;
+            msg->MouseY = imsg->IDCMPWindow->TopEdge;
+        }
+
         if (KeymapBase && imsg->Class == IDCMP_RAWKEY &&
             !(imsg->Code & IECODE_UP_PREFIX) &&
             !(imsg->Qualifier & WOS_NO_TEXT_QUALIFIERS)) {

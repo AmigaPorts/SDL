@@ -18,6 +18,16 @@ extern void OS3_SetWindowFullscreen(_THIS, SDL_Window *window,
 extern void OS3_ShowWindow(_THIS, SDL_Window *window);
 extern void OS3_HideWindow(_THIS, SDL_Window *window);
 extern void OS3_RaiseWindow(_THIS, SDL_Window *window);
+extern int  OS3_SetWindowInputFocus(_THIS, SDL_Window *window);
+extern void OS3_SetWindowPosition(_THIS, SDL_Window *window);
+extern void OS3_SetWindowLimits(_THIS, SDL_Window *window);
+extern int  OS3_GetWindowBordersSize(_THIS, SDL_Window *window, int *top, int *left, int *bottom, int *right);
+extern void OS3_SetWindowBordered(_THIS, SDL_Window *window, SDL_bool bordered);
+extern void OS3_SetWindowResizable(_THIS, SDL_Window *window, SDL_bool resizable);
+extern void OS3_MaximizeWindow(_THIS, SDL_Window *window);
+extern void OS3_MinimizeWindow(_THIS, SDL_Window *window);
+extern void OS3_RestoreWindow(_THIS, SDL_Window *window);
+extern void OS3_CheckIcon(_THIS, SDL_Window *window);
 #if defined(SDL_AMIGAOS3_MINIGL)
 extern int  OS3_CreateWindowFrom(_THIS, SDL_Window *window, const void *native);
 extern SDL_bool OS3_HasFixedNativeWindow(SDL_Window *window);
