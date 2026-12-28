@@ -28,6 +28,11 @@ extern void OS3_MaximizeWindow(_THIS, SDL_Window *window);
 extern void OS3_MinimizeWindow(_THIS, SDL_Window *window);
 extern void OS3_RestoreWindow(_THIS, SDL_Window *window);
 extern void OS3_CheckIcon(_THIS, SDL_Window *window);
+extern int  OS3_FlashWindow(_THIS, SDL_Window *window, SDL_FlashOperation operation);
+extern void OS3_StepFlash(SDL_Window *window);
+extern SDL_bool OS3_GetWindowWMInfo(_THIS, SDL_Window *window, struct SDL_SysWMinfo *info);
+extern void OS3_AcceptDragAndDrop(SDL_Window *window, SDL_bool accept);
+extern void OS3_ReadDrops(SDL_Window *window);
 #if defined(SDL_AMIGAOS3_MINIGL)
 extern int  OS3_CreateWindowFrom(_THIS, SDL_Window *window, const void *native);
 extern SDL_bool OS3_HasFixedNativeWindow(SDL_Window *window);

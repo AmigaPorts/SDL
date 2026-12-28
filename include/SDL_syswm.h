@@ -149,7 +149,8 @@ typedef enum SDL_SYSWM_TYPE
     SDL_SYSWM_OS2,
     SDL_SYSWM_HAIKU,
     SDL_SYSWM_KMSDRM,
-    SDL_SYSWM_RISCOS
+    SDL_SYSWM_RISCOS,
+    SDL_SYSWM_AMIGAOS3
 } SDL_SYSWM_TYPE;
 
 /**
@@ -323,6 +324,13 @@ struct SDL_SysWMinfo
         {
             struct Window *window;      /**< The AmigaOS 4 window */
         } os4;
+#endif
+
+#if defined(SDL_VIDEO_DRIVER_AMIGAOS3)
+        struct
+        {
+            struct Window *window;
+        } os3;
 #endif
 
 #if defined(SDL_VIDEO_DRIVER_OS2)

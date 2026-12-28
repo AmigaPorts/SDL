@@ -7,7 +7,17 @@
 
 #define OS3_KEYS 0x40
 
+#define OS3_FLASH_NORMAL 0
+#define OS3_FLASH_INVERT 1
+#define OS3_FLASH_BEEP   2
+
+#define OS3_DROP_BYTES 8192
+#define OS3_DROP_NAME  1024
+#define OS3_DROP_READ  1
+#define OS3_DROP_MORE  2
+
 struct IntuitionBase;
+struct GfxBase;
 struct DosLibrary;
 struct Window;
 
@@ -62,6 +72,33 @@ typedef struct OS3_KeyJob {
 
 _Static_assert(sizeof(OS3_KeyJob) == 4 + OS3_KEYS, "OS3_KeyJob is shared between the 68k and the PPC");
 
+typedef struct OS3_FlashJob {
+    struct IntuitionBase *Intuition;
+    struct GfxBase *Graphics;
+    struct Window *Window;
+    ULONG What;
+} OS3_FlashJob;
+
+_Static_assert(sizeof(OS3_FlashJob) == 16, "OS3_FlashJob is shared between the 68k and the PPC");
+
+typedef struct OS3_Drops OS3_Drops;
+
+typedef struct OS3_DropPort {
+    CONST_STRPTR WorkbenchLibrary;
+    struct Window *Window;
+} OS3_DropPort;
+
+_Static_assert(sizeof(OS3_DropPort) == 8, "OS3_DropPort is shared between the 68k and the PPC");
+
+typedef struct OS3_DropJob {
+    struct DosLibrary *Dos;
+    OS3_Drops *Drops;
+    STRPTR Names;
+    LONG Count;
+} OS3_DropJob;
+
+_Static_assert(sizeof(OS3_DropJob) == 16, "OS3_DropJob is shared between the 68k and the PPC");
+
 typedef struct OS3_Icon OS3_Icon;
 
 #if defined(__mc68000__)
@@ -74,6 +111,10 @@ ULONG OS3_Request68k(OS3_RequestJob *job __asm__("a0"));
 ULONG OS3_WriteClip68k(OS3_ClipJob *job __asm__("a0"));
 ULONG OS3_ReadClip68k(OS3_ClipJob *job __asm__("a0"));
 ULONG OS3_ReadKeys68k(OS3_KeyJob *job __asm__("a0"));
+ULONG OS3_Flash68k(OS3_FlashJob *job __asm__("a0"));
+ULONG OS3_AddDrops68k(OS3_DropPort *job __asm__("a0"));
+ULONG OS3_RemoveDrops68k(OS3_Drops *drops __asm__("a0"));
+ULONG OS3_ReadDrop68k(OS3_DropJob *job __asm__("a0"));
 
 #define OS3_CALL_JOB(code, job) code(job)
 
@@ -87,6 +128,10 @@ extern void OS3_Request68k(void);
 extern void OS3_WriteClip68k(void);
 extern void OS3_ReadClip68k(void);
 extern void OS3_ReadKeys68k(void);
+extern void OS3_Flash68k(void);
+extern void OS3_AddDrops68k(void);
+extern void OS3_RemoveDrops68k(void);
+extern void OS3_ReadDrop68k(void);
 
 #include "../warpos/SDL_wosevents.h"
 

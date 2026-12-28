@@ -43,7 +43,7 @@ void WOS_QuitInput(void)
     }
 }
 
-static int WOS_FetchInput(struct MsgPort *port, WOS_InputMsg *msgs, int max)
+static int WOS_FetchInput(struct MsgPort *port, WOS_InputMsg *msgs, int max, WOS_InputBatch *batch)
 {
     struct PPCArgs args;
     WOS_JoyRead joy;
@@ -72,9 +72,14 @@ static int WOS_FetchInput(struct MsgPort *port, WOS_InputMsg *msgs, int max)
     args.PP_Regs[PPREG_A3] = read_joy ? (ULONG)&joy : 0;
     args.PP_Regs[PPREG_D0] = (ULONG)max;
     args.PP_Regs[PPREG_D1] = (ULONG)OS3_GetMouseGrab();
+    args.PP_Regs[PPREG_D2] = batch ? (ULONG)batch->drops : 0;
 
     if (Run68K(&args) == PPERR_SUCCESS) {
         count = (int)args.PP_Regs[PPREG_D0];
+        if (count & WOS_INPUT_DROP) {
+            count &= WOS_INPUT_DROP - 1;
+            batch->dropped = 1;
+        }
     }
 
     if (read_joy) {
@@ -152,7 +157,7 @@ void WOS_NewJoyRound(void)
 ULONG WOS_GetJoyState(int port)
 {
     if (!joy_fresh) {
-        WOS_FetchInput(NULL, NULL, 0);
+        WOS_FetchInput(NULL, NULL, 0, NULL);
     }
     return joy_state[port];
 }
@@ -164,7 +169,7 @@ const WOS_InputMsg *WOS_NextInput(WOS_InputBatch *batch, struct MsgPort *port)
             return NULL;
         }
         batch->next  = 0;
-        batch->count = WOS_FetchInput(port, batch->msgs, WOS_INPUT_MAX);
+        batch->count = WOS_FetchInput(port, batch->msgs, WOS_INPUT_MAX, batch);
         if (batch->count == 0) {
             return NULL;
         }

@@ -1,9 +1,10 @@
 #ifndef SDL_wosevents_h_
 #define SDL_wosevents_h_
 
-#define WOS_INPUT_MAX   22
+#define WOS_INPUT_MAX   20
 #define WOS_INPUT_CHARS 8
 #define WOS_JOY_PORTS   2
+#define WOS_INPUT_DROP  0x10000
 
 typedef struct WOS_InputMsg {
     ULONG Class;
@@ -17,9 +18,13 @@ typedef struct WOS_InputMsg {
 
 _Static_assert(sizeof(WOS_InputMsg) == 20, "WOS_InputMsg is shared between the 68k and the PPC");
 
+struct OS3_Drops;
+
 typedef struct WOS_InputBatch {
     int count;
     int next;
+    struct OS3_Drops *drops;
+    int dropped;
     WOS_InputMsg msgs[WOS_INPUT_MAX];
 } WOS_InputBatch;
 

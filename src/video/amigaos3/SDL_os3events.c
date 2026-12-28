@@ -308,6 +308,9 @@ void OS3_PumpEvents(_THIS)
         if (data && data->icon) {
             OS3_CheckIcon(_this, sdlwin);
         }
+        if (data && data->flash_steps) {
+            OS3_StepFlash(sdlwin);
+        }
 #if defined(SDL_AMIGAOS3_MINIGL)
         if (!data || !data->window || !data->window->UserPort || data->external_window) {
 #else
@@ -319,8 +322,10 @@ void OS3_PumpEvents(_THIS)
         intuiwin = data->window;
 
 #if defined(WARPUP)
-        batch.count = 0;
-        batch.next  = 0;
+        batch.count   = 0;
+        batch.next    = 0;
+        batch.drops   = data->drops;
+        batch.dropped = 0;
 
         while ((input = WOS_NextInput(&batch, intuiwin->UserPort)) != NULL) {
             class  = input->Class;
@@ -435,6 +440,15 @@ void OS3_PumpEvents(_THIS)
                 break;
             }
         }
+#if defined(WARPUP)
+        if (batch.dropped) {
+            OS3_ReadDrops(sdlwin);
+        }
+#else
+        if (data->drops && !IsMsgPortEmpty((struct MsgPort *)data->drops)) {
+            OS3_ReadDrops(sdlwin);
+        }
+#endif
     }
 }
 
