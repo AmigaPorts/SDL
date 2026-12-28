@@ -302,4 +302,233 @@ void WOS_Blit565(SDL_BlitInfo *info)
     }
 }
 
+typedef struct WOS_Pair
+{
+    Uint32 rb;
+    Uint32 ag;
+} WOS_Pair;
+
+typedef struct WOS_Scale
+{
+    Sint32 start;
+    Uint32 step;
+    int left;
+    int right;
+} WOS_Scale;
+
+#define WOS_PAIR 0x00FF00FFu
+#define WOS_PART_BITS 7
+#define WOS_PART(pos) (((Uint32)(pos) >> (16 - WOS_PART_BITS)) & ((1 << WOS_PART_BITS) - 1))
+#define WOS_MIX_PAIR(a, b, part) (((a) << WOS_PART_BITS) + ((b) - (a)) * (part))
+
+static void WOS_SetScale(WOS_Scale *scale, int from, int to)
+{
+    const Uint32 step = ((Uint32)from << 16) / (Uint32)to;
+    const Sint32 start = (Sint32)(((Uint64)step * 0x8000 + 0x8000) >> 16) - 0x8000;
+    Sint64 pos = start;
+    int i;
+
+    scale->start = start;
+    scale->step = step;
+    scale->left = 0;
+    scale->right = 0;
+    for (i = 0; i < to; i++) {
+        if (pos < 0) {
+            scale->left++;
+        } else if ((int)(pos >> 16) > from - 2) {
+            scale->right = to - i;
+            break;
+        }
+        pos += step;
+    }
+}
+
+static void WOS_SplitRow(WOS_Pair *to, const void *from, int n, const Uint8 *five, const Uint8 *six)
+{
+    if (five) {
+        const Uint16 *s = (const Uint16 *)from;
+        while (n--) {
+            const Uint32 c = *s++;
+            to->rb = ((Uint32)five[c >> 11] << 16) | five[c & 31];
+            to->ag = 0x00FF0000u | six[(c >> 5) & 63];
+            to++;
+        }
+    } else {
+        const Uint32 *s = (const Uint32 *)from;
+        while (n--) {
+            const Uint32 c = *s++;
+            to->rb = c & WOS_PAIR;
+            to->ag = (c >> 8) & WOS_PAIR;
+            to++;
+        }
+    }
+}
+
+static void WOS_MixRows(WOS_Pair *to, const WOS_Pair *a, const WOS_Pair *b, Uint32 part, int n)
+{
+    while (n--) {
+        const Uint32 rb = WOS_MIX_PAIR(a->rb, b->rb, part);
+        const Uint32 ag = WOS_MIX_PAIR(a->ag, b->ag, part);
+        to->rb = (rb >> WOS_PART_BITS) & WOS_PAIR;
+        to->ag = (ag >> WOS_PART_BITS) & WOS_PAIR;
+        a++;
+        b++;
+        to++;
+    }
+}
+
+SDL_FORCE_INLINE Uint32 WOS_SmoothPixel(const WOS_Pair *row, Uint32 pos, Uint32 set, const SDL_bool to16)
+{
+    const WOS_Pair *p = row + (pos >> 16);
+    const Uint32 part = WOS_PART(pos);
+    const Uint32 rb = WOS_MIX_PAIR(p[0].rb, p[1].rb, part);
+    const Uint32 ag = WOS_MIX_PAIR(p[0].ag, p[1].ag, part);
+
+    if (to16) {
+        return ((rb >> 15) & 0xF800) | ((ag >> 4) & 0x07E0) | ((rb >> 10) & 0x001F);
+    }
+    return ((rb >> 7) & WOS_PAIR) | ((ag << 1) & 0xFF00FF00u) | set;
+}
+
+static Uint16 *WOS_SmoothRow16(Uint16 *d, const WOS_Pair *row, Uint32 pos, Uint32 step, int n)
+{
+    int k;
+
+    for (; n > 0 && ((uintptr_t)d & (WOS_LINE - 1)); n--, pos += step) {
+        *d++ = (Uint16)WOS_SmoothPixel(row, pos, 0, SDL_TRUE);
+    }
+    for (; n >= WOS_LINE / 2; n -= WOS_LINE / 2) {
+        __asm__ __volatile__("dcbz 0,%0" : : "r" (d) : "memory");
+        for (k = 0; k < WOS_LINE / 2; k++, pos += step) {
+            *d++ = (Uint16)WOS_SmoothPixel(row, pos, 0, SDL_TRUE);
+        }
+    }
+    for (; n > 0; n--, pos += step) {
+        *d++ = (Uint16)WOS_SmoothPixel(row, pos, 0, SDL_TRUE);
+    }
+    return d;
+}
+
+static Uint32 *WOS_SmoothRow32(Uint32 *d, const WOS_Pair *row, Uint32 pos, Uint32 step, int n, Uint32 set)
+{
+    int k;
+
+    for (; n > 0 && ((uintptr_t)d & (WOS_LINE - 1)); n--, pos += step) {
+        *d++ = WOS_SmoothPixel(row, pos, set, SDL_FALSE);
+    }
+    for (; n >= WOS_LINE / 4; n -= WOS_LINE / 4) {
+        __asm__ __volatile__("dcbz 0,%0" : : "r" (d) : "memory");
+        for (k = 0; k < WOS_LINE / 4; k++, pos += step) {
+            *d++ = WOS_SmoothPixel(row, pos, set, SDL_FALSE);
+        }
+    }
+    for (; n > 0; n--, pos += step) {
+        *d++ = WOS_SmoothPixel(row, pos, set, SDL_FALSE);
+    }
+    return d;
+}
+
+static SDL_bool WOS_InSurface(const SDL_Surface *s, const SDL_Rect *r)
+{
+    return s->pixels && !SDL_MUSTLOCK(s) && r->x >= 0 && r->y >= 0 && r->w > 0 && r->h > 0 &&
+           r->w <= SDL_MAX_UINT16 && r->h <= SDL_MAX_UINT16 && r->w <= s->w - r->x && r->h <= s->h - r->y &&
+           !(((uintptr_t)s->pixels | (uintptr_t)s->pitch) & (uintptr_t)(s->format->BytesPerPixel - 1));
+}
+
+SDL_bool WOS_StretchLinear(const SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, const SDL_Rect *dstrect)
+{
+    const SDL_PixelFormat *sf = src->format;
+    const SDL_PixelFormat *df = dst->format;
+    const SDL_bool from16 = sf->format == SDL_PIXELFORMAT_RGB565;
+    const SDL_bool to16 = df->format == SDL_PIXELFORMAT_RGB565;
+    const Uint8 *from, *from_end;
+    Uint8 *to, *to_end;
+    Uint8 five[32], six[64];
+    WOS_Pair *row[3];
+    int have[2] = { -1, -1 };
+    WOS_Scale across, down;
+    Uint32 set = 0;
+    Sint64 pos;
+    void *memory;
+    int i, k, middle;
+
+    if (sf->format != df->format || sf->BytesPerPixel != 4 || sf->format == SDL_PIXELFORMAT_ARGB2101010) {
+        if ((!from16 && sf->format != SDL_PIXELFORMAT_RGB888 && sf->format != SDL_PIXELFORMAT_ARGB8888) ||
+            (!to16 && df->format != SDL_PIXELFORMAT_ARGB8888)) {
+            return SDL_FALSE;
+        }
+        if (sf->format == SDL_PIXELFORMAT_RGB888 && !to16) {
+            set = df->Amask;
+        }
+    }
+    if (!WOS_InSurface(src, srcrect) || !WOS_InSurface(dst, dstrect) ||
+        srcrect->w > 2 * dstrect->w || srcrect->h > 2 * dstrect->h) {
+        return SDL_FALSE;
+    }
+    from = (const Uint8 *)src->pixels + srcrect->y * src->pitch + srcrect->x * sf->BytesPerPixel;
+    from_end = from + (srcrect->h - 1) * src->pitch + srcrect->w * sf->BytesPerPixel;
+    to = (Uint8 *)dst->pixels + dstrect->y * dst->pitch + dstrect->x * df->BytesPerPixel;
+    to_end = to + (dstrect->h - 1) * dst->pitch + dstrect->w * df->BytesPerPixel;
+    if (from < to_end && to < from_end) {
+        return SDL_FALSE;
+    }
+    memory = SDL_malloc((size_t)(srcrect->w + 1) * sizeof(WOS_Pair) * 3 + WOS_LINE);
+    if (!memory) {
+        return SDL_FALSE;
+    }
+    row[0] = (WOS_Pair *)(((uintptr_t)memory + WOS_LINE - 1) & ~(uintptr_t)(WOS_LINE - 1));
+    for (k = 0; k < 3; k++) {
+        row[k] = row[0] + k * (srcrect->w + 1);
+        row[k][srcrect->w].rb = 0;
+        row[k][srcrect->w].ag = 0;
+    }
+    if (from16) {
+        for (i = 0; i < 64; i++) {
+            five[i & 31] = SDL_expand_byte[3][i & 31];
+            six[i] = SDL_expand_byte[2][i];
+        }
+    }
+    WOS_SetScale(&across, srcrect->w, dstrect->w);
+    WOS_SetScale(&down, srcrect->h, dstrect->h);
+    middle = dstrect->w - across.left - across.right;
+    pos = down.start;
+
+    for (i = 0; i < dstrect->h; i++, pos += down.step, to += dst->pitch) {
+        const Uint32 first = (Uint32)across.start + (Uint32)across.left * across.step;
+        const Uint32 last = (Uint32)(srcrect->w - 1) << 16;
+        const WOS_Pair *line;
+        Uint32 part = 0;
+        int y = 0;
+
+        if (i >= dstrect->h - down.right) {
+            y = srcrect->h - 1;
+        } else if (i >= down.left) {
+            y = (int)(pos >> 16);
+            part = WOS_PART(pos);
+        }
+        for (k = y; k <= y + (part != 0); k++) {
+            if (have[k & 1] != k) {
+                WOS_SplitRow(row[k & 1], from + k * src->pitch, srcrect->w, from16 ? five : NULL, six);
+                have[k & 1] = k;
+            }
+        }
+        line = row[y & 1];
+        if (part) {
+            WOS_MixRows(row[2], line, row[(y + 1) & 1], part, srcrect->w);
+            line = row[2];
+        }
+        if (to16) {
+            Uint16 *d = WOS_SmoothRow16((Uint16 *)to, line, 0, 0, across.left);
+            d = WOS_SmoothRow16(d, line, first, across.step, middle);
+            WOS_SmoothRow16(d, line, last, 0, across.right);
+        } else {
+            Uint32 *d = WOS_SmoothRow32((Uint32 *)to, line, 0, 0, across.left, set);
+            d = WOS_SmoothRow32(d, line, first, across.step, middle, set);
+            WOS_SmoothRow32(d, line, last, 0, across.right, set);
+        }
+    }
+    SDL_free(memory);
+    return SDL_TRUE;
+}
+
 #endif

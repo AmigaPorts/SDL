@@ -23,6 +23,9 @@
 #include "SDL_video.h"
 #include "SDL_blit.h"
 #include "SDL_render.h"
+#ifdef WARPUP
+#include "warpos/SDL_wosblit.h"
+#endif
 
 static int SDL_LowerSoftStretchNearest(SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, const SDL_Rect *dstrect);
 static int SDL_LowerSoftStretchLinear(SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, const SDL_Rect *dstrect);
@@ -808,6 +811,12 @@ int SDL_LowerSoftStretchLinear(SDL_Surface *s, const SDL_Rect *srcrect,
     int dst_pitch = d->pitch;
     Uint32 *src = (Uint32 *)((Uint8 *)s->pixels + srcrect->x * 4 + srcrect->y * src_pitch);
     Uint32 *dst = (Uint32 *)((Uint8 *)d->pixels + dstrect->x * 4 + dstrect->y * dst_pitch);
+
+#ifdef WARPUP
+    if (WOS_StretchLinear(s, srcrect, d, dstrect)) {
+        return 0;
+    }
+#endif
 
 #if defined(HAVE_NEON_INTRINSICS)
     if (ret == -1 && hasNEON()) {
