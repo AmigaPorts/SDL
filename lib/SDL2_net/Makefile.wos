@@ -1,0 +1,14 @@
+CC = ppc-warpos-gcc
+AR = ppc-warpos-ar
+M68K_CC = m68k-amigaos-gcc
+
+CFLAGS = -std=gnu99 -O2 -mcpu=603e -noixemul -mhard-float \
+         -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
+LIBS = -lamigawos
+
+M68K_CFLAGS = -std=gnu99 -O2 -m68020 -mcrt=nix20 -fno-leading-underscore \
+              -Wall -Wextra -DWARPUP -Isrc
+
+PORT_OBJS = src/SDLnet_wos.o src/SDLnet_wos_68k.o
+
+include rules.mk

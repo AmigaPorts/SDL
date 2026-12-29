@@ -1,0 +1,43 @@
+#ifndef SOUND_NAMES_H
+#define SOUND_NAMES_H
+
+#define Timidity_Exit Sound_Timidity_Exit
+#define Timidity_FreeSong Sound_Timidity_FreeSong
+#define Timidity_GetSongLength Sound_Timidity_GetSongLength
+#define Timidity_GetSongTime Sound_Timidity_GetSongTime
+#define Timidity_Init Sound_Timidity_Init
+#define Timidity_Init_NoConfig Sound_Timidity_Init_NoConfig
+#define Timidity_IsActive Sound_Timidity_IsActive
+#define Timidity_LoadSong Sound_Timidity_LoadSong
+#define Timidity_PlaySome Sound_Timidity_PlaySome
+#define Timidity_Seek Sound_Timidity_Seek
+#define Timidity_SetVolume Sound_Timidity_SetVolume
+#define Timidity_Start Sound_Timidity_Start
+#define Timidity_Stop Sound_Timidity_Stop
+#define _timi_apply_envelope_to_amp Sound__timi_apply_envelope_to_amp
+#define _timi_bend_coarse Sound__timi_bend_coarse
+#define _timi_bend_fine Sound__timi_bend_fine
+#define _timi_free_instruments Sound__timi_free_instruments
+#define _timi_freq_table Sound__timi_freq_table
+#define _timi_load_missing_instruments Sound__timi_load_missing_instruments
+#define _timi_mix_voice Sound__timi_mix_voice
+#define _timi_pre_resample Sound__timi_pre_resample
+#define _timi_read_midi_file Sound__timi_read_midi_file
+#define _timi_recompute_envelope Sound__timi_recompute_envelope
+#define _timi_resample_voice Sound__timi_resample_voice
+#define _timi_set_default_instrument Sound__timi_set_default_instrument
+#define _timi_vol_table Sound__timi_vol_table
+#define timi_add_pathlist Sound_timi_add_pathlist
+#define timi_free_pathlist Sound_timi_free_pathlist
+#define timi_openfile Sound_timi_openfile
+#define timi_s32tof32 Sound_timi_s32tof32
+#define timi_s32tos16 Sound_timi_s32tos16
+#define timi_s32tos16x Sound_timi_s32tos16x
+#define timi_s32tos32 Sound_timi_s32tos32
+#define timi_s32tos32x Sound_timi_s32tos32x
+#define timi_s32tos8 Sound_timi_s32tos8
+#define timi_s32tou16 Sound_timi_s32tou16
+#define timi_s32tou16x Sound_timi_s32tou16x
+#define timi_s32tou8 Sound_timi_s32tou8
+
+#endif
