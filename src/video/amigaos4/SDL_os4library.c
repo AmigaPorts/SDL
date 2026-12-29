@@ -96,16 +96,32 @@ OS4_LogVersion(void)
 #endif
 }
 
-// This is also called from SDL_InitSubSystem(), in case application is calling
-// SDL_Quit() and then reinitializing something (for example testautomation)
 void AMIGAOS4_INIT(void)
 {
-    // IExec is required for dprintf!
+    // IExec and INewlib are required for dprintf
     if (IExec) {
-        dprintf("IExec %p\n", IExec);
+#ifdef DEBUG
+        IExec->DebugPrintF("IExec %p\n", IExec);
+#endif
     } else {
         IExec = ((struct ExecIFace *)((*(struct ExecBase **)4)->MainInterface));
-        dprintf("IExec %p initialized\n", IExec);
+#ifdef DEBUG
+        IExec->DebugPrintF("IExec %p initialized\n", IExec);
+#endif
+    }
+
+    // TODO: should check how to deal with CLIB4 at some point
+
+    if (INewlib) {
+        dprintf("INewlib %p\n", INewlib);
+    } else {
+        NewlibBase = OS4_OpenLibrary("newlib.library", 53);
+
+        if (NewlibBase) {
+            INewlib = OS4_GetInterface(NewlibBase);
+            dprintf("INewlib %p initialized\n", INewlib);
+            newlibOpened = INewlib != NULL;
+        }
     }
 
     if (initCount > 0) {
@@ -122,18 +138,6 @@ void AMIGAOS4_INIT(void)
             IDOS = (struct DOSIFace *)OS4_GetInterface(DOSBase);
             dprintf("IDOS %p initialized\n", IDOS);
             dosOpened = IDOS != NULL;
-        }
-    }
-
-    if (INewlib) {
-        dprintf("INewlib %p\n", INewlib);
-    } else {
-        NewlibBase = OS4_OpenLibrary("newlib.library", 53);
-
-        if (NewlibBase) {
-            INewlib = OS4_GetInterface(NewlibBase);
-            dprintf("INewlib %p initialized\n", INewlib);
-            newlibOpened = INewlib != NULL;
         }
     }
 
@@ -295,8 +299,6 @@ void AMIGAOS4_INIT(void)
     dprintf("initCount %d\n", initCount);
 }
 
-// It seems that destructor is not called when RebelSDL application closes. This is also
-// called from SDL_Quit().
 void AMIGAOS4_QUIT(void)
 {
     if (initCount < 1) {
@@ -354,10 +356,6 @@ void AMIGAOS4_QUIT(void)
         OS4_DropInterface((struct Interface **)&IElf);
     }
 
-    if (newlibOpened) {
-        OS4_DropInterface(&INewlib);
-    }
-
     if (dosOpened) {
         OS4_DropInterface((struct Interface **)&IDOS);
     }
@@ -374,12 +372,18 @@ void AMIGAOS4_QUIT(void)
     OS4_CloseLibrary(&TextClipBase);
     OS4_CloseLibrary(&ApplicationBase);
     OS4_CloseLibrary(&ElfBase);
-    OS4_CloseLibrary(&NewlibBase);
     OS4_CloseLibrary(&DOSBase);
 
     initCount--;
 
     dprintf("initCount %d\n", initCount);
+
+    // Keep INewlib open as long as possible for dprintf
+    if (newlibOpened) {
+        OS4_DropInterface(&INewlib);
+    }
+
+    OS4_CloseLibrary(&NewlibBase);
 }
 
 struct Library *
