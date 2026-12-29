@@ -55,12 +55,12 @@ int main(int argc, char *argv[])
     gfx = (struct GfxBase *)OpenLibrary((CONST_STRPTR)"graphics.library", 0L);
     if (gfx) {
         clock = (gfx->DisplayFlags & PAL) ? 3546895L : 3579545L;
-        printf("Clock: %lu (%s)\n", clock,
+        printf("Clock: %lu (%s)\n", (unsigned long)clock,
                (gfx->DisplayFlags & PAL) ? "PAL" : "NTSC");
         CloseLibrary((struct Library *)gfx);
     } else {
         clock = 3579545L;
-        printf("Clock: %lu (default NTSC)\n", clock);
+        printf("Clock: %lu (default NTSC)\n", (unsigned long)clock);
     }
     fflush(stdout);
 

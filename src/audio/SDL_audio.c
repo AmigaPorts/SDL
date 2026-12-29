@@ -972,6 +972,10 @@ int SDL_AudioInit(const char *driver_name)
     int i;
     SDL_bool initialized = SDL_FALSE, tried_to_init = SDL_FALSE;
 
+#if defined(__AMIGAOS3__)
+    SDL_EnableQuitAtExit();
+#endif
+
     if (SDL_GetCurrentAudioDriver()) {
         SDL_AudioQuit(); /* shutdown driver if already running. */
     }
