@@ -51,6 +51,8 @@ NOTE:
 - blended lines and points are drawn with the CPU as compositing doesn't support these primitives
     (could try small triangles to plot a point?)
 - texture color modulation is implemented by CPU
+- SDL_SCALEMODE_PIXELART is not available
+- render geometry requires texture and doesn't support per-vertex color modulation
 
 */
 
@@ -282,7 +284,7 @@ OS4_SetupCompositing(SDL_Texture *dst, OS4_CompositingParams *params, SDL_ScaleM
         params->flags |= COMPFLAG_IgnoreDestAlpha;
     }
 
-    if (scaleMode != SDL_SCALEMODE_NEAREST) {
+    if (scaleMode == SDL_SCALEMODE_LINEAR) {
         params->flags |= COMPFLAG_SrcFilter;
     }
 
@@ -521,7 +523,7 @@ OS4_RenderCopyEx(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const OS4_Verte
         return SDL_SetError("Destination bitmap NULL");
     }
 
-    OS4_SetupCompositing(renderer->target, &params, texture->scaleMode, mode, cmd->data.draw.color.a);
+    OS4_SetupCompositing(renderer->target, &params, cmd->data.draw.texture_scale_mode, mode, cmd->data.draw.color.a);
 
     // dprintf("clip x %d, y %d, w %d, h %d\n", data->cliprect.x, data->cliprect.y, data->cliprect.w, data->cliprect.h);
 
@@ -578,7 +580,7 @@ OS4_RenderGeometry(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const OS4_Ver
         return SDL_SetError("Destination bitmap NULL");
     }
 
-    OS4_SetupCompositing(renderer->target, &params, texture->scaleMode, mode, 1.0f);
+    OS4_SetupCompositing(renderer->target, &params, cmd->data.draw.texture_scale_mode, mode, 1.0f);
 
     ret_code = IGraphics->CompositeTags(
         OS4_ConvertBlendMode(mode),
@@ -838,7 +840,7 @@ static bool OS4_QueueGeometry(SDL_Renderer *renderer, SDL_RenderCommand *cmd, SD
     int count = indices ? num_indices : num_vertices;
     OS4_Vertex *verts;
 
-    /* CompositeTags vertex mode has various limitations */
+    // CompositeTags vertex mode has various limitations
 
     if (!texture) {
         static Uint32 counter = 0;
@@ -1264,4 +1266,4 @@ SDL_RenderDriver AMIGAOS4_RenderDriver = {
     OS4_CreateRenderer, "compositing"
 };
 
-#endif // !SDL_RENDER_DISABLED
+#endif // SDL_VIDEO_RENDER_AMIGAOS4 && !SDL_RENDER_DISABLED
