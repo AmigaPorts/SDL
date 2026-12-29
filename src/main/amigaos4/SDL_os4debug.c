@@ -19,19 +19,20 @@
   3. This notice may not be removed or altered from any source distribution.
 */
 
+#include "SDL_internal.h"
+
 #include "SDL_os4debug.h"
 
 #include <proto/exec.h>
 
 #include <stdarg.h>
-#include <stdio.h>
 
 extern struct Interface *INewlib;
 
 void OS4_DebugPrintF(const char *const fmt, ...)
 {
     if (!INewlib) {
-        IExec->DebugPrintF("INewlib nullptr\n");
+        IExec->DebugPrintF("INewlib nullptr, passed fmt: %s", fmt);
         return;
     }
 
@@ -40,8 +41,7 @@ void OS4_DebugPrintF(const char *const fmt, ...)
 
     char buffer[1024];
 
-    // TODO: should use SDL_vsnprintf, but prefs.c used also dprintf() and fails to link
-    const int ret = vsnprintf(buffer, sizeof(buffer), fmt, ap);
+    const int ret = SDL_vsnprintf(buffer, sizeof(buffer), fmt, ap);
 
     va_end(ap);
 

@@ -18,8 +18,6 @@
   3. This notice may not be removed or altered from any source distribution.
 */
 
-#include "../src/main/amigaos4/SDL_os4debug.h"
-
 #include <SDL3/SDL_hints.h>
 
 #include <proto/chooser.h>
@@ -41,12 +39,13 @@
 #include <images/bitmap.h>
 #include <images/label.h>
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define NAME                  "SDL3 preferences"
-#define VERSION               "1.3"
+#define VERSION               "1.4"
 #define MAX_PATH_LEN          1024
 #define MAX_VARIABLE_NAME_LEN 32
 #define NAME_VERSION_DATE     NAME " " VERSION " (" __AMIGADATE__ ")"
@@ -152,20 +151,44 @@ static struct Variable driverVar = { GID_DriverList, 0, SDL_HINT_RENDER_DRIVER, 
 static struct Variable vsyncVar = { GID_VsyncList, 0, SDL_HINT_RENDER_VSYNC, "", NULL, NULL, vsyncNames };
 static struct Variable screenSaverVar = { GID_ScreenSaverList, 0, SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "", NULL, NULL, screenSaverNames };
 
+#ifdef DEBUG
+__attribute__((format(printf, 1, 2)))
+static void Dprintf(const char *const fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+
+    char buffer[1024];
+
+    const int ret = vsnprintf(buffer, sizeof(buffer), fmt, ap);
+
+    va_end(ap);
+
+    if (ret < 0) {
+        IExec->DebugPrintF("vsnprintf returned %d\n", ret);
+        return;
+    }
+
+    IExec->DebugPrintF("%s", buffer);
+}
+#else
+#define Dprintf(fmt, ...)
+#endif
+
 static char *
 GetVariable(const char *const name)
 {
     static char buffer[MAX_VARIABLE_NAME_LEN];
     buffer[0] = '\0';
 
-    dprintf("name '%s'\n", name);
+    Dprintf("name '%s'\n", name);
 
     const int32 len = IDOS->GetVar(name, buffer, sizeof(buffer), GVF_GLOBAL_ONLY);
 
     if (len > 0) {
-        dprintf("value '%s', len %ld\n", buffer, len);
+        Dprintf("value '%s', len %ld\n", buffer, len);
     } else {
-        dprintf("len %ld, IoErr %ld\n", len, IDOS->IoErr());
+        Dprintf("len %ld, IoErr %ld\n", len, IDOS->IoErr());
     }
 
     return buffer;
@@ -179,7 +202,7 @@ SaveVariable(const char *const name, const char *const value, uint32 control)
 #endif
         IDOS->SetVar(name, value, -1, LV_VAR | GVF_GLOBAL_ONLY | control);
 
-    dprintf("name '%s', value '%s', success %ld\n", name, value, success);
+    Dprintf("name '%s', value '%s', success %ld\n", name, value, success);
 }
 
 static void
@@ -190,7 +213,7 @@ DeleteVariable(const char *const name, uint32 control)
 #endif
         IDOS->DeleteVar(name, LV_VAR | GVF_GLOBAL_ONLY | control);
 
-    dprintf("name '%s', success %ld\n", name, success);
+    Dprintf("name '%s', success %ld\n", name, success);
 }
 
 static void
@@ -206,12 +229,12 @@ LoadVariable(struct Variable *var)
         int i = 1;
         while ((cmp = var->names[i].envName)) {
             if (strcmp(var->value, cmp) == 0) {
-                dprintf("Value match '%s', index %d\n", cmp, i);
+                Dprintf("Value match '%s', index %d\n", cmp, i);
                 var->index = i;
                 break;
             } else if ((cmp = var->names[i].envNameAlias)) {
                 if (strcmp(var->value, cmp) == 0) {
-                    dprintf("Alias value match '%s', index %d\n", cmp, i);
+                    Dprintf("Alias value match '%s', index %d\n", cmp, i);
                     var->index = i;
                     break;
                 }
@@ -288,7 +311,7 @@ OpenLibs()
                                                      OC_PreferExternal, TRUE,
                                                      TAG_END);
     } else {
-        dprintf("Failed to use catalog system. Using built-in strings\n");
+        Dprintf("Failed to use catalog system. Using built-in strings\n");
     }
 
     return TRUE;
@@ -317,7 +340,7 @@ MyOpenClass(const char *const name, Class **class)
     struct ClassLibrary *cl = IIntuition->OpenClass(name, minVersion, class);
 
     if (!cl) {
-        dprintf("Failed to open %s\n", name);
+        Dprintf("Failed to open %s\n", name);
     }
 
     return cl;
@@ -326,7 +349,7 @@ MyOpenClass(const char *const name, Class **class)
 static BOOL
 OpenClasses()
 {
-    dprintf("\n");
+    Dprintf("\n");
 
     WindowBase = MyOpenClass("window.class", &WindowClass);
     RequesterBase = MyOpenClass("requester.class", &RequesterClass);
@@ -338,7 +361,7 @@ OpenClasses()
 
     IChooser = (struct ChooserIFace *)IExec->GetInterface(ChooserBase, "main", 1, NULL);
     if (!IChooser) {
-        dprintf("Failed to get ChooserIFace\n");
+        Dprintf("Failed to get ChooserIFace\n");
     }
 
     return WindowBase &&
@@ -354,7 +377,7 @@ OpenClasses()
 static void
 CloseClasses()
 {
-    dprintf("\n");
+    Dprintf("\n");
 
     if (IChooser) {
         IExec->DropInterface((struct Interface *)(IChooser));
@@ -372,12 +395,12 @@ CloseClasses()
 static struct List *
 CreateList()
 {
-    dprintf("\n");
+    Dprintf("\n");
 
     struct List *list = (struct List *)IExec->AllocSysObjectTags(ASOT_LIST, TAG_DONE);
 
     if (!list) {
-        dprintf("Failed to allocate list\n");
+        Dprintf("Failed to allocate list\n");
     }
 
     return list;
@@ -386,14 +409,14 @@ CreateList()
 static void
 AllocChooserNode(struct List *list, const char *const name)
 {
-    dprintf("%p '%s'\n", list, name);
+    Dprintf("%p '%s'\n", list, name);
 
     struct Node *node = IChooser->AllocChooserNode(CNA_CopyText, TRUE,
                                                    CNA_Text, name,
                                                    TAG_DONE);
 
     if (!node) {
-        dprintf("Failed to allocate chooser node\n");
+        Dprintf("Failed to allocate chooser node\n");
         return;
     }
 
@@ -403,7 +426,7 @@ AllocChooserNode(struct List *list, const char *const name)
 static void
 PurgeChooserList(struct List *list)
 {
-    dprintf("%p\n", list);
+    Dprintf("%p\n", list);
 
     if (list) {
         struct Node *node;
@@ -423,7 +446,7 @@ PopulateChooserList(struct Variable *var)
     LONG id = 0;
     while ((id = var->names[i++].stringId) > -1) {
         const char *name = GetString(id);
-        // dprintf("%d : '%s'\n", i, name);
+        // Dprintf("%d : '%s'\n", i, name);
 
         AllocChooserNode(var->list, name);
     }
@@ -432,7 +455,7 @@ PopulateChooserList(struct Variable *var)
 static Object *
 CreateChooserButtons(struct Variable *var, const char *const name, const char *const hint)
 {
-    dprintf("gid %d, list %p, name '%s', hint '%s'\n", var->gid, var->list, name, hint);
+    Dprintf("gid %d, list %p, name '%s', hint '%s'\n", var->gid, var->list, name, hint);
 
     var->list = CreateList();
     if (!var->list) {
@@ -450,7 +473,7 @@ CreateChooserButtons(struct Variable *var, const char *const name, const char *c
                                         TAG_DONE);
 
     if (!var->object) {
-        dprintf("Failed to create %s buttons\n", name);
+        Dprintf("Failed to create %s buttons\n", name);
     }
 
     return var->object;
@@ -477,7 +500,7 @@ CreateScreenSaverButtons()
 static Object *
 CreateButton(enum EGadgetID gid, const char *const name, const char *const hint)
 {
-    dprintf("gid %d, name '%s', hint '%s'\n", gid, name, hint);
+    Dprintf("gid %d, name '%s', hint '%s'\n", gid, name, hint);
 
     Object *b = IIntuition->NewObject(ButtonClass, NULL,
                                       GA_Text, name,
@@ -487,7 +510,7 @@ CreateButton(enum EGadgetID gid, const char *const name, const char *const hint)
                                       TAG_DONE);
 
     if (!b) {
-        dprintf("Failed to create '%s' button\n", name);
+        Dprintf("Failed to create '%s' button\n", name);
     }
 
     return b;
@@ -519,7 +542,7 @@ CreateLabel(const char *const name)
                                       TAG_DONE);
 
     if (!l) {
-        dprintf("Failed to create '%s' label\n", name);
+        Dprintf("Failed to create '%s' label\n", name);
     }
 
     return l;
@@ -550,7 +573,7 @@ CreateRendererLayout()
     // clang-format on
 
     if (!layout) {
-        dprintf("Failed to create renderer layout\n");
+        Dprintf("Failed to create renderer layout\n");
     }
 
     return layout;
@@ -580,7 +603,7 @@ CreateVideoLayout()
     // clang-format on
 
     if (!layout) {
-        dprintf("Failed to create video layout\n");
+        Dprintf("Failed to create video layout\n");
     }
 
     return layout;
@@ -599,7 +622,7 @@ CreateSettingsLayout()
                                            TAG_DONE); // horizontal layout
 
     if (!layout) {
-        dprintf("Failed to create settings layout\n");
+        Dprintf("Failed to create settings layout\n");
     }
 
     return layout;
@@ -608,7 +631,7 @@ CreateSettingsLayout()
 static Object *
 CreateLayout()
 {
-    dprintf("\n");
+    Dprintf("\n");
 
     Object *layout = IIntuition->NewObject(LayoutClass, NULL,
                                            LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
@@ -619,7 +642,7 @@ CreateLayout()
                                            TAG_DONE); // vertical main layout
 
     if (!layout) {
-        dprintf("Failed to create layout object\n");
+        Dprintf("Failed to create layout object\n");
     }
 
     return layout;
@@ -638,10 +661,10 @@ HasImagePath(void)
     BPTR lock = IDOS->Lock("TBIMAGES:", SHARED_LOCK);
     if (lock) {
         IDOS->UnLock(lock);
-        dprintf("TBIMAGES: locked\n");
+        Dprintf("TBIMAGES: locked\n");
         hasImagePath = TRUE;
     } else {
-        dprintf("Failed to lock TBIMAGES: %ld\n", IDOS->IoErr());
+        Dprintf("Failed to lock TBIMAGES: %ld\n", IDOS->IoErr());
     }
 
     imagePathChecked = TRUE;
@@ -661,7 +684,7 @@ ReadMenuImageSize(int16 defaultSize)
         size = intSize;
     }
 
-    dprintf("Menu image size set to %d\n", size);
+    Dprintf("Menu image size set to %d\n", size);
 
     return size;
 }
@@ -670,7 +693,7 @@ static struct Image *
 CreateMenuImage(CONST_STRPTR name)
 {
     if (!HasImagePath()) {
-        dprintf("No image path\n");
+        Dprintf("No image path\n");
         return NULL;
     }
 
@@ -682,12 +705,12 @@ CreateMenuImage(CONST_STRPTR name)
 
     struct Screen *screen = window->WScreen;
 
-    dprintf("window %p, screen %p\n", window, screen);
+    Dprintf("window %p, screen %p\n", window, screen);
 
     snprintf(nameSelect, sizeof(nameSelect), "%s_s", name);
     snprintf(nameDisabled, sizeof(nameDisabled), "%s_g", name);
 
-    dprintf("nameSelect '%s', nameDisabled '%s'\n", nameSelect, nameDisabled);
+    Dprintf("nameSelect '%s', nameDisabled '%s'\n", nameSelect, nameDisabled);
 
     struct Image *image = (struct Image *)IIntuition->NewObject(BitMapClass, NULL,
                                                                 BITMAP_SourceFile, name,
@@ -701,7 +724,7 @@ CreateMenuImage(CONST_STRPTR name)
                                                                 TAG_DONE);
 
     if (!image) {
-        dprintf("Failed to open '%s'\n", name);
+        Dprintf("Failed to open '%s'\n", name);
     }
 
     return image;
@@ -749,7 +772,7 @@ CreateMenu(Object *windowObject)
     if (menuObject) {
         IIntuition->SetAttrs(windowObject, WA_MenuStrip, menuObject, TAG_DONE);
     } else {
-        dprintf("Failed to create menu object\n");
+        Dprintf("Failed to create menu object\n");
     }
 
     return menuObject;
@@ -758,16 +781,16 @@ CreateMenu(Object *windowObject)
 static char *
 GetApplicationName()
 {
-    dprintf("\n");
+    Dprintf("\n");
 
     static char pathBuffer[MAX_PATH_LEN];
 
     if (!IDOS->GetCliProgramName(pathBuffer, sizeof(pathBuffer) - 1)) {
-        // dprintf("Failed to get CLI program name, checking task node");
+        // Dprintf("Failed to get CLI program name, checking task node");
         snprintf(pathBuffer, sizeof(pathBuffer), "%s", ((struct Node *)IExec->FindTask(NULL))->ln_Name);
     }
 
-    dprintf("Application name '%s'\n", pathBuffer);
+    Dprintf("Application name '%s'\n", pathBuffer);
 
     return pathBuffer;
 }
@@ -775,7 +798,7 @@ GetApplicationName()
 static struct DiskObject *
 MyGetDiskObject()
 {
-    dprintf("\n");
+    Dprintf("\n");
 
     BPTR oldDir = IDOS->SetCurrentDir(IDOS->GetProgramDir());
     struct DiskObject *diskObject = IIcon->GetDiskObject(GetApplicationName());
@@ -793,7 +816,7 @@ MyGetDiskObject()
 static Object *
 CreateWindow(struct MsgPort *appPort)
 {
-    dprintf("appPort %p\n", appPort);
+    Dprintf("appPort %p\n", appPort);
 
     Object *w = IIntuition->NewObject(WindowClass, NULL,
                                       WA_Activate, TRUE,
@@ -813,7 +836,7 @@ CreateWindow(struct MsgPort *appPort)
                                       TAG_DONE);
 
     if (!w) {
-        dprintf("Failed to create window object\n");
+        Dprintf("Failed to create window object\n");
     }
 
     return w;
@@ -822,7 +845,7 @@ CreateWindow(struct MsgPort *appPort)
 static void
 HandleIconify(Object *windowObject)
 {
-    dprintf("\n");
+    Dprintf("\n");
     window = NULL;
     IIntuition->IDoMethod(windowObject, WM_ICONIFY);
 }
@@ -830,12 +853,12 @@ HandleIconify(Object *windowObject)
 static void
 HandleUniconify(Object *windowObject)
 {
-    dprintf("\n");
+    Dprintf("\n");
 
     window = (struct Window *)IIntuition->IDoMethod(windowObject, WM_OPEN);
 
     if (!window) {
-        dprintf("Failed to reopen window\n");
+        Dprintf("Failed to reopen window\n");
     }
 }
 
@@ -851,7 +874,7 @@ ShowAboutWindow()
              GetString(MSG_PREFS_ABOUT_AUTHOR),
              GetString(MSG_PREFS_ABOUT_TRANSLATOR));
 
-    dprintf("\n");
+    Dprintf("\n");
 
     Object *object = IIntuition->NewObject(RequesterClass, NULL,
                                            REQ_TitleText, GetString(MSG_PREFS_ABOUT_WINDOW),
@@ -867,7 +890,7 @@ ShowAboutWindow()
         IIntuition->SetWindowPointer(window, TAG_DONE);
         IIntuition->DisposeObject(object);
     } else {
-        dprintf("Failed to create requester object\n");
+        Dprintf("Failed to create requester object\n");
     }
 }
 
@@ -879,7 +902,7 @@ HandleMenuPick(Object *windowObject)
     uint32 id = NO_MENU_ID;
 
     while (window && (id = IIntuition->IDoMethod((Object *)window->MenuStrip, MM_NEXTSELECT, 0, id)) != NO_MENU_ID) {
-        dprintf("menu id %lu\n", id);
+        Dprintf("menu id %lu\n", id);
         switch (id) {
         case MID_About:
             ShowAboutWindow();
@@ -891,7 +914,7 @@ HandleMenuPick(Object *windowObject)
             HandleIconify(windowObject);
             break;
         default:
-            dprintf("Unknown menu item %lu\n", id);
+            Dprintf("Unknown menu item %lu\n", id);
             break;
         }
     }
@@ -907,7 +930,7 @@ ReadSelection(struct Variable *var)
     const ULONG result = IIntuition->GetAttrs(var->object, CHOOSER_Selected, &selected, TAG_DONE);
 
     if (!result) {
-        dprintf("Failed to get radiobutton selection\n");
+        Dprintf("Failed to get radiobutton selection\n");
     }
 
     var->index = selected;
@@ -925,7 +948,7 @@ HandleGadgets(enum EGadgetID gid)
 {
     BOOL running = TRUE;
 
-    dprintf("gid %d\n", gid);
+    Dprintf("gid %d\n", gid);
 
     switch (gid) {
     case GID_DriverList:
@@ -950,7 +973,7 @@ HandleGadgets(enum EGadgetID gid)
         running = FALSE;
         break;
     default:
-        dprintf("Unhandled gadget %d\n", gid);
+        Dprintf("Unhandled gadget %d\n", gid);
         break;
     }
 
@@ -964,13 +987,13 @@ HandleEvents(Object *windowObject)
 
     uint32 winSig = 0;
     if (!IIntuition->GetAttr(WINDOW_SigMask, windowObject, &winSig)) {
-        dprintf("GetAttr failed\n");
+        Dprintf("GetAttr failed\n");
     }
 
     const ULONG signals = IExec->Wait(winSig | SIGBREAKF_CTRL_C);
-    // dprintf("signals %lu\n", signals);
+    // Dprintf("signals %lu\n", signals);
     if (signals & SIGBREAKF_CTRL_C) {
-        dprintf("Control-C\n");
+        Dprintf("Control-C\n");
         running = FALSE;
     }
 
@@ -999,7 +1022,7 @@ HandleEvents(Object *windowObject)
             }
             break;
         default:
-            // dprintf("Unhandled event result %lx, code %x\n", result, code);
+            // Dprintf("Unhandled event result %lx, code %x\n", result, code);
             break;
         }
     }
@@ -1026,7 +1049,7 @@ int main(int argc, char **argv)
                 do {
                 } while (HandleEvents(windowObject));
             } else {
-                dprintf("Failed to open window\n");
+                Dprintf("Failed to open window\n");
             }
 
             IIntuition->DisposeObject(windowObject);
