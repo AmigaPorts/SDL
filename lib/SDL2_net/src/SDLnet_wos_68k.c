@@ -31,6 +31,18 @@ typedef union WOSNET_Address
 } WOSNET_Address;
 
 WOSNET_HUNK0
+static LONG WOSNET_AskSignal(struct Library *SocketBase, ULONG tag, ULONG mask)
+{
+    struct TagItem tags[2];
+
+    tags[0].ti_Tag  = tag;
+    tags[0].ti_Data = mask;
+    tags[1].ti_Tag  = TAG_DONE;
+    tags[1].ti_Data = 0;
+    return SocketBaseTagList(tags) == 0;
+}
+
+WOSNET_HUNK0
 static struct Library *WOSNET_Base(WOSNET_State *st)
 {
     struct ExecBase *SysBase = *(struct ExecBase **)4L;
@@ -43,16 +55,14 @@ static struct Library *WOSNET_Base(WOSNET_State *st)
 
             st->base   = SocketBase;
             st->mask   = 0;
+            st->events = 0;
             st->sigbit = bit;
             if (bit >= 0) {
-                struct TagItem tags[2];
-
-                tags[0].ti_Tag  = SBTM_SETVAL(SBTC_SIGEVENTMASK);
-                tags[0].ti_Data = 1UL << bit;
-                tags[1].ti_Tag  = TAG_DONE;
-                tags[1].ti_Data = 0;
-                if (SocketBaseTagList(tags) == 0) {
+                if (WOSNET_AskSignal(SocketBase, SBTM_SETVAL(SBTC_SIGIOMASK), 1UL << bit)) {
                     st->mask = 1UL << bit;
+                } else if (WOSNET_AskSignal(SocketBase, SBTM_SETVAL(SBTC_SIGEVENTMASK), 1UL << bit)) {
+                    st->mask   = 1UL << bit;
+                    st->events = 1;
                 }
             }
         }
@@ -63,7 +73,9 @@ static struct Library *WOSNET_Base(WOSNET_State *st)
 WOSNET_HUNK0
 static void WOSNET_Watch(WOSNET_State *st, struct Library *SocketBase, LONG fd, LONG events)
 {
-    if (st->mask && setsockopt(fd, SOL_SOCKET, SO_EVENTMASK, (void *)&events, sizeof(events)) != 0) {
+    LONG yes = 1;
+
+    if (st->mask && (st->events ? setsockopt(fd, SOL_SOCKET, SO_EVENTMASK, (void *)&events, sizeof(events)) : IoctlSocket(fd, FIOASYNC, (void *)&yes)) != 0) {
         st->mask = 0;
     }
 }
@@ -234,7 +246,11 @@ WOSNET_CODE(WOSNET_SendTCP68k)
     LONG sent = 0;
 
     (void)p2;
-    (void)n2;
+    if (SocketBase && n2 != WOSNET_KEEP) {
+        LONG at_once = n2 == WOSNET_AT_ONCE;
+
+        setsockopt(n0, IPPROTO_TCP, TCP_NODELAY, (void *)&at_once, sizeof(at_once));
+    }
     while (SocketBase && sent < n1) {
         const LONG n = send(n0, (void *)(data + sent), n1 - sent, 0);
 
@@ -371,7 +387,7 @@ static void WOSNET_FetchClients(WOSNET_State *st, struct Library *SocketBase, WO
     while (s->queued < WOSNET_QUEUE) {
         WOSNET_Address sa;
         socklen_t len = sizeof(sa);
-        LONG no = 0;
+        LONG no = 0, yes = 1;
         const LONG fd = accept(s->fd, (struct sockaddr *)&sa, &len);
 
         if (fd < 0) {
@@ -382,6 +398,7 @@ static void WOSNET_FetchClients(WOSNET_State *st, struct Library *SocketBase, WO
             continue;
         }
         IoctlSocket(fd, FIONBIO, (void *)&no);
+        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (void *)&yes, sizeof(yes));
         WOSNET_Watch(st, SocketBase, fd, WOSNET_DATA_EVENTS);
         s->queue[s->queued].fd   = fd;
         s->queue[s->queued].host = sa.in.sin_addr.s_addr;
@@ -404,17 +421,16 @@ WOSNET_CODE(WOSNET_Fetch68k)
 
     (void)p1;
     (void)p2;
-    (void)n1;
     (void)n2;
     if (!SocketBase) {
         return -1;
     }
-    if (st->mask) {
+    if (st->mask && n1) {
         ULONG events;
         LONG left = 256;
 
         SetSignal(0, st->mask);
-        while (left-- > 0 && GetSocketEvents((void *)&events) != -1) {
+        while (st->events && left-- > 0 && GetSocketEvents((void *)&events) != -1) {
         }
     }
 
@@ -453,7 +469,7 @@ WOSNET_CODE(WOSNET_Fetch68k)
             }
         }
     }
-    return 0;
+    return 1;
 }
 
 WOSNET_HUNK0

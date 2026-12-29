@@ -19,6 +19,12 @@
 #define WOSNET_UDPBUF   131072
 #define WOSNET_UDPMAX   65535
 
+#define WOSNET_KEEP     0
+#define WOSNET_AT_ONCE  1
+#define WOSNET_HOLD     2
+#define WOSNET_LARGE    2920
+#define WOSNET_BURST    16384
+
 typedef struct WOSNET_Peer
 {
     LONG fd;
@@ -57,6 +63,8 @@ typedef struct WOSNET_Socket
     LONG wr;
     LONG full;
     LONG waiting;
+    LONG hold;
+    LONG burst;
     LONG queued;
     WOSNET_Peer queue[WOSNET_QUEUE];
 } WOSNET_Socket;
@@ -66,6 +74,7 @@ typedef struct WOSNET_State
     struct Library *base;
     const char *name;
     ULONG mask;
+    LONG events;
     LONG sigbit;
     LONG error;
     LONG step;
