@@ -93,6 +93,12 @@ static SDL_VideoDevice *UIKit_CreateDevice(void)
         device->HideWindow = UIKit_HideWindow;
         device->RaiseWindow = UIKit_RaiseWindow;
         device->SetWindowBordered = UIKit_SetWindowBordered;
+        device->GetDisplayForWindow = UIKit_GetDisplayForWindow;
+#if !defined(SDL_PLATFORM_TVOS) && !defined(SDL_PLATFORM_VISIONOS)
+        if (@available(iOS 13.0, *)) {
+            device->SetWindowResizable = UIKit_SetWindowResizable;
+        }
+#endif
         device->SetWindowFullscreen = UIKit_SetWindowFullscreen;
         device->DestroyWindow = UIKit_DestroyWindow;
         device->GetDisplayUsableBounds = UIKit_GetDisplayUsableBounds;
@@ -178,6 +184,7 @@ static void UIKit_VideoQuit(SDL_VideoDevice *_this)
     SDL_QuitGCMouse();
     UIKit_QuitPen(_this);
 
+    UIKit_UnregisterExternalDisplayAccessory();
     UIKit_QuitModes(_this);
 }
 
@@ -323,7 +330,19 @@ static UIWindowScene *UIKit_FindForegroundWindowScene(UIScreen *screen, NSString
 UIWindowScene *UIKit_GetWindowSceneForScreen(UIScreen *screen)
 {
     if (@available(iOS 13.0, tvOS 13.0, *)) {
-        return UIKit_FindForegroundWindowScene(screen, nil);
+        UIWindowScene *foregroundScene = UIKit_FindForegroundWindowScene(screen, nil);
+        if (foregroundScene) {
+            return foregroundScene;
+        }
+
+        // A scene that just connected may not be in the foreground yet,
+        // e.g. an external display scene right after its display was added,
+        // but it's better than one on another screen
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if ([scene isKindOfClass:[UIWindowScene class]] && ((UIWindowScene *)scene).screen == screen) {
+                return (UIWindowScene *)scene;
+            }
+        }
     }
     return nil;
 }

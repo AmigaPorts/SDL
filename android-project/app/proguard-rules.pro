@@ -1,7 +1,5 @@
 # Add project specific ProGuard rules here.
-# By default, the flags in this file are appended to flags specified
-# in [sdk]/tools/proguard/proguard-android.txt
-# You can edit the include path and order by changing the proguardFiles
+# You can change the rules that are applied by changing the proguardFiles
 # directive in build.gradle.
 #
 # For more details, see
@@ -31,6 +29,7 @@
     boolean isAndroidTV();
     boolean isChromebook();
     boolean isDeXMode();
+    boolean isGooglePlayOnPC();
     boolean isTablet();
     void manualBackButton();
     int messageboxShowMessageBox(int, java.lang.String, java.lang.String, int[], int[], java.lang.String[], int[]);
@@ -78,4 +77,5 @@
     void hapticRun(int, float, int);
     void hapticRumble(int, float, float, int);
     void hapticStop(int);
+    void joystickSendPowerInfo(int);
 }

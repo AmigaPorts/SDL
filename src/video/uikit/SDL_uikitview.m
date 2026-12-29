@@ -58,22 +58,25 @@ extern int SDL_AppleTVRemoteOpenedAsJoystick;
 {
     if ((self = [super initWithFrame:frame])) {
 #ifdef SDL_PLATFORM_TVOS
-        // Apple TV Remote touchpad swipe gestures.
-        UISwipeGestureRecognizer *swipeUp = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swipeGesture:)];
-        swipeUp.direction = UISwipeGestureRecognizerDirectionUp;
-        [self addGestureRecognizer:swipeUp];
+        // Apple TV Remote touchpad swipe gestures. These cancel the touches they
+        // recognize, so let apps that handle touch directly turn them off.
+        if (SDL_GetHintBoolean(SDL_HINT_APPLE_TV_REMOTE_SWIPE_GESTURES, true)) {
+            UISwipeGestureRecognizer *swipeUp = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swipeGesture:)];
+            swipeUp.direction = UISwipeGestureRecognizerDirectionUp;
+            [self addGestureRecognizer:swipeUp];
 
-        UISwipeGestureRecognizer *swipeDown = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swipeGesture:)];
-        swipeDown.direction = UISwipeGestureRecognizerDirectionDown;
-        [self addGestureRecognizer:swipeDown];
+            UISwipeGestureRecognizer *swipeDown = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swipeGesture:)];
+            swipeDown.direction = UISwipeGestureRecognizerDirectionDown;
+            [self addGestureRecognizer:swipeDown];
 
-        UISwipeGestureRecognizer *swipeLeft = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swipeGesture:)];
-        swipeLeft.direction = UISwipeGestureRecognizerDirectionLeft;
-        [self addGestureRecognizer:swipeLeft];
+            UISwipeGestureRecognizer *swipeLeft = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swipeGesture:)];
+            swipeLeft.direction = UISwipeGestureRecognizerDirectionLeft;
+            [self addGestureRecognizer:swipeLeft];
 
-        UISwipeGestureRecognizer *swipeRight = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swipeGesture:)];
-        swipeRight.direction = UISwipeGestureRecognizerDirectionRight;
-        [self addGestureRecognizer:swipeRight];
+            UISwipeGestureRecognizer *swipeRight = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(swipeGesture:)];
+            swipeRight.direction = UISwipeGestureRecognizerDirectionRight;
+            [self addGestureRecognizer:swipeRight];
+        }
 #endif
 
 #if !defined(SDL_PLATFORM_TVOS)
@@ -137,8 +140,10 @@ extern int SDL_AppleTVRemoteOpenedAsJoystick;
 
         data.viewcontroller.view = view;
 
-        data.uiwindow.rootViewController = nil;
-        data.uiwindow.rootViewController = data.viewcontroller;
+        if (view && data.uiwindow.rootViewController == data.viewcontroller) {
+            view.frame = data.uiwindow.bounds;
+            [data.uiwindow addSubview:view];
+        }
 
         [data.uiwindow layoutIfNeeded];
     }
@@ -146,29 +151,45 @@ extern int SDL_AppleTVRemoteOpenedAsJoystick;
     sdlwindow = window;
 
     // Add ourself to the new window.
-    if (window) {
-        data = (__bridge SDL_UIKitWindowData *)window->internal;
+    [self bringToFront];
+}
 
-        // Make sure the SDL window has a strong reference to this view.
-        [data.views addObject:self];
-
-        // Replace the view controller's old view with this one.
-        [data.viewcontroller.view removeFromSuperview];
-        data.viewcontroller.view = self;
-
-        /* The root view controller handles rotation and the status bar.
-         * Assigning it also adds the controller's view to the window. We
-         * explicitly re-set it to make sure the view is properly attached to
-         * the window. Just adding the sub-view if the root view controller is
-         * already correct causes orientation issues on iOS 7 and below. */
-        data.uiwindow.rootViewController = nil;
-        data.uiwindow.rootViewController = data.viewcontroller;
-
-        /* The view's bounds may not be correct until the next event cycle. That
-         * might happen after the current dimensions are queried, so we force a
-         * layout now to immediately update the bounds. */
-        [data.uiwindow layoutIfNeeded];
+- (void)bringToFront
+{
+    if (!sdlwindow) {
+        return;
     }
+
+    SDL_UIKitWindowData *data = (__bridge SDL_UIKitWindowData *)sdlwindow->internal;
+    if (data.viewcontroller.view == self) {
+        return;
+    }
+
+    // Make sure the SDL window has a strong reference to this view, and that
+    // it's the newest one, so it's restored if a later view is removed.
+    [data.views removeObject:self];
+    [data.views addObject:self];
+
+    // Replace the view controller's old view with this one.
+    [data.viewcontroller.view removeFromSuperview];
+    data.viewcontroller.view = self;
+
+    // The root view controller handles rotation and the status bar.
+    // Assigning it adds the controller's view to the window, but assigning
+    // the same controller again does nothing, so add the view ourselves.
+    // Don't clear the root view controller to force it, that interrupts its
+    // appearance transition if the window was just shown.
+    if (data.uiwindow.rootViewController != data.viewcontroller) {
+        data.uiwindow.rootViewController = data.viewcontroller;
+    } else {
+        self.frame = data.uiwindow.bounds;
+        [data.uiwindow addSubview:self];
+    }
+
+    /* The view's bounds may not be correct until the next event cycle. That
+     * might happen after the current dimensions are queried, so we force a
+     * layout now to immediately update the bounds. */
+    [data.uiwindow layoutIfNeeded];
 }
 
 - (SDL_Window *)getSDLWindow

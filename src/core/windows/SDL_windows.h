@@ -199,6 +199,9 @@ extern BOOL WIN_IsWindows81OrGreater(void);
 // Returns true if we're running on Windows 10 and newer
 extern BOOL WIN_IsWindows10OrGreater(void);
 
+// Returns true if we're running on Windows 10 version 1607 and newer
+extern BOOL WIN_IsWindows10Version1607OrGreater(void);
+
 // Returns true if we're running on Windows 11 and newer
 extern BOOL WIN_IsWindows11OrGreater(void);
 
@@ -234,12 +237,16 @@ extern char *WIN_GetModulePath(HMODULE handle);
 // Return true if this system has a broken EZFRD64.DLL installed
 extern bool WIN_HasBrokenEZFRD64DLL(void);
 
-// Register for device interface arrival and removal notifications for all interface classes.
+// Register for device interface arrival and removal notifications for an interface class,
+// or for all interface classes if interface_class is NULL.
 // The callback is called on a system thread. Returns NULL if notifications aren't available.
 typedef struct WIN_DeviceInterfaceNotification WIN_DeviceInterfaceNotification;
 typedef void (*WIN_DeviceInterfaceCallback)(void *userdata);
-extern WIN_DeviceInterfaceNotification *WIN_RegisterDeviceInterfaceNotification(WIN_DeviceInterfaceCallback callback, void *userdata);
+extern WIN_DeviceInterfaceNotification *WIN_RegisterDeviceInterfaceNotification(const GUID *interface_class, WIN_DeviceInterfaceCallback callback, void *userdata);
 extern void WIN_UnregisterDeviceInterfaceNotification(WIN_DeviceInterfaceNotification *notification);
+
+// Return true if the guide button isn't being used by the Xbox Game Bar
+extern bool WIN_SystemGuideButtonAvailable(void);
 
 // Ends C function definitions when using C++
 #ifdef __cplusplus

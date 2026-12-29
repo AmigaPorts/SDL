@@ -29,8 +29,12 @@
 // Return the smallest power of 2 greater than or equal to 'x'
 extern int SDL_powerof2(int x);
 
-extern Uint32 SDL_CalculateGCD(Uint32 a, Uint32 b);
+extern Uint64 SDL_CalculateGCD(Uint64 a, Uint64 b);
 extern void SDL_CalculateFraction(float x, int *numerator, int *denominator);
+
+// Reduce a 64-bit fraction so it fits in int, approximating if needed.
+// Returns 0/0 if either input is 0 or the ratio is too large to represent.
+extern void SDL_ReduceFraction(Uint64 numerator, Uint64 denominator, int *out_numerator, int *out_denominator);
 
 extern bool SDL_startswith(const char *string, const char *prefix);
 extern bool SDL_endswith(const char *string, const char *suffix);
@@ -94,6 +98,11 @@ SDL_FORCE_INLINE bool SDL_ObjectValid(void *object, SDL_ObjectType type)
 extern const char *SDL_GetPersistentString(const char *string);
 
 extern char *SDL_CreateDeviceName(Uint16 vendor, Uint16 product, const char *vendor_name, const char *product_name, const char *default_name);
+
+/** Compare two MIME types, and determine if they are functionally identical, taking into account
+ *  case-sensitivity and whitespace rules.
+ */
+extern bool SDL_CompareMIMETypes(const char *mime_type1, const char *mime_type2);
 
 // Log what backend a subsystem chose, if a hint was set to do so. Useful for debugging.
 extern void SDL_DebugLogBackend(const char *subsystem, const char *backend);

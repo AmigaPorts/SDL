@@ -38,6 +38,7 @@
 
 #include "SDL_waylandframebuffer.h"
 #include "SDL_waylandvulkan.h"
+#include "SDL_waylandwgpu.h"
 #include "SDL_waylandwindow.h"
 
 #include <fcntl.h>
@@ -46,18 +47,23 @@
 #include <errno.h>
 #include <xkbcommon/xkbcommon.h>
 
-#include <wayland-util.h>
-
 #include "alpha-modifier-v1-client-protocol.h"
+#include "color-management-v1-client-protocol.h"
+#include "commit-timing-v1-client-protocol.h"
 #include "cursor-shape-v1-client-protocol.h"
+#include "fifo-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "frog-color-management-v1-client-protocol.h"
 #include "idle-inhibit-unstable-v1-client-protocol.h"
 #include "input-timestamps-unstable-v1-client-protocol.h"
 #include "keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h"
 #include "pointer-constraints-unstable-v1-client-protocol.h"
+#include "pointer-gestures-unstable-v1-client-protocol.h"
+#include "pointer-warp-v1-client-protocol.h"
+#include "presentation-time-client-protocol.h"
 #include "primary-selection-unstable-v1-client-protocol.h"
 #include "relative-pointer-unstable-v1-client-protocol.h"
+#include "single-pixel-buffer-v1-client-protocol.h"
 #include "tablet-v2-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
 #include "viewporter-client-protocol.h"
@@ -66,13 +72,9 @@
 #include "xdg-dialog-v1-client-protocol.h"
 #include "xdg-foreign-unstable-v2-client-protocol.h"
 #include "xdg-output-unstable-v1-client-protocol.h"
+#include "xdg-session-management-v1-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
 #include "xdg-toplevel-icon-v1-client-protocol.h"
-#include "color-management-v1-client-protocol.h"
-#include "pointer-warp-v1-client-protocol.h"
-#include "pointer-gestures-unstable-v1-client-protocol.h"
-#include "single-pixel-buffer-v1-client-protocol.h"
-#include "xdg-session-management-v1-client-protocol.h"
 #include "xdg-toplevel-tag-v1-client-protocol.h"
 
 #ifdef HAVE_LIBDECOR_H
@@ -555,7 +557,7 @@ static void wayland_preferred_check_handle_global(void *data, struct wl_registry
 {
     Wayland_PreferredData *d = data;
 
-    if (SDL_strcmp(interface, "wp_fifo_manager_v1") == 0) {
+    if (SDL_strcmp(interface, wp_fifo_manager_v1_interface.name) == 0) {
         d->has_fifo_v1 = true;
     }
 #ifdef SDL_WL_FIXES_VERSION
@@ -727,6 +729,7 @@ static SDL_VideoDevice *CreateWaylandDevice(bool require_preferred_protocols)
     device->SetWindowParent = Wayland_SetWindowParent;
     device->SetWindowModal = Wayland_SetWindowModal;
     device->SetWindowOpacity = Wayland_SetWindowOpacity;
+    device->SetWindowMousePassthrough = Wayland_SetWindowMousePassthrough;
     device->SetWindowTitle = Wayland_SetWindowTitle;
     device->SetWindowIcon = Wayland_SetWindowIcon;
     device->GetWindowSizeInPixels = Wayland_GetWindowSizeInPixels;
@@ -740,6 +743,8 @@ static SDL_VideoDevice *CreateWaylandDevice(bool require_preferred_protocols)
     device->ApplyWindowProgress = DBUS_ApplyWindowProgress;
 #endif // SDL_USE_LIBDBUS
     device->HasScreenKeyboardSupport = Wayland_HasScreenKeyboardSupport;
+    device->ShowScreenKeyboard = Wayland_ShowScreenKeyboard;
+    device->HideScreenKeyboard = Wayland_HideScreenKeyboard;
     device->ShowWindowSystemMenu = Wayland_ShowWindowSystemMenu;
     device->SyncWindow = Wayland_SyncWindow;
     device->SetWindowFocusable = Wayland_SetWindowFocusable;
@@ -772,6 +777,11 @@ static SDL_VideoDevice *CreateWaylandDevice(bool require_preferred_protocols)
     device->Vulkan_CreateSurface = Wayland_Vulkan_CreateSurface;
     device->Vulkan_DestroySurface = Wayland_Vulkan_DestroySurface;
     device->Vulkan_GetPresentationSupport = Wayland_Vulkan_GetPresentationSupport;
+#endif
+
+#ifdef SDL_VIDEO_WEBGPU
+    device->WGPU_CreateSurface = Wayland_WGPU_CreateSurface;
+    device->WGPU_DestroySurface = Wayland_WGPU_DestroySurface;
 #endif
 
     device->free = Wayland_DeleteDevice;
@@ -875,16 +885,29 @@ static const struct zxdg_output_v1_listener xdg_output_listener = {
     handle_xdg_output_description,
 };
 
+static void AddMode(SDL_DisplayData *dispdata, int w, int h)
+{
+    SDL_VideoDisplay *dpy = dispdata->display ? SDL_GetVideoDisplay(dispdata->display) : &dispdata->placeholder;
+    SDL_DisplayMode mode;
+
+    SDL_zero(mode);
+    mode.format = dpy->desktop_mode.format;
+    mode.w = w;
+    mode.h = h;
+    mode.refresh_rate_numerator = dpy->desktop_mode.refresh_rate_numerator;
+    mode.refresh_rate_denominator = dpy->desktop_mode.refresh_rate_denominator;
+
+    SDL_AddFullscreenDisplayMode(dpy, &mode);
+}
+
 static void AddEmulatedModes(SDL_DisplayData *dispdata, int native_width, int native_height)
 {
-    struct EmulatedMode
+    // Resolution lists courtesy of XWayland
+    static const struct
     {
         int w;
         int h;
-    };
-
-    // Resolution lists courtesy of XWayland
-    const struct EmulatedMode mode_list[] = {
+    } mode_list[] = {
         // 16:9 (1.77)
         { 7680, 4320 },
         { 6144, 3160 },
@@ -925,29 +948,56 @@ static void AddEmulatedModes(SDL_DisplayData *dispdata, int native_width, int na
         { 640, 480 }
     };
 
-    SDL_DisplayMode mode;
-    SDL_VideoDisplay *dpy = dispdata->display ? SDL_GetVideoDisplay(dispdata->display) : &dispdata->placeholder;
     const bool rot_90 = native_width < native_height; // Reverse width/height for portrait displays.
 
-    for (int i = 0; i < SDL_arraysize(mode_list); ++i) {
-        SDL_zero(mode);
-        mode.format = dpy->desktop_mode.format;
-        mode.refresh_rate_numerator = dpy->desktop_mode.refresh_rate_numerator;
-        mode.refresh_rate_denominator = dpy->desktop_mode.refresh_rate_denominator;
+    /* Generate smaller variants of the native mode for ultra-wide, high-density, and very high resolution
+     * displays.
+     *
+     * Divisors 1.33, 2.0, and 2.5 generate useful intermediate modes without polluting the mode list with
+     * small increments. Higher integer powers of 2 are only used for ultra-wides and extremely high
+     * resolutions above 8k.
+     */
+    static const double factors[] = { 4.0 / 3.0, 2.0, 2.5 };
+    const double native_aspect = rot_90 ? (double)native_height / (double)native_width : (double)native_width / (double)native_height;
+    const double lower_threshold = 1280.0 * 720.0 * (native_aspect / (1280.0 / 720.0));
+    for (int i = 0;; ++i) {
+        // Stop at 2.0 unless this is an ultra-wide, or the resolution is greater than 8k in some direction.
+        if (i > 1 && native_aspect < 1.8 &&
+            ((!rot_90 && native_width <= 7680 && native_height <= 4320) ||
+             (rot_90 && native_height <= 7680 && native_width <= 4320))) {
+            break;
+        }
 
+        const double divisor = i < SDL_arraysize(factors) ? factors[i] : SDL_pow(2.0, (double)(i - 1));
+        const double w = native_width / divisor;
+        const double h = native_height / divisor;
+
+        // Don't expose uselessly small generated modes below the threshold.
+        if (w * h < lower_threshold) {
+            break;
+        }
+
+        // Only use sizes that are evenly divisible into the native mode.
+        if (SDL_trunc(w) == w && SDL_trunc(h) == h) {
+            AddMode(dispdata, (int)w, (int)h);
+        }
+    }
+
+    for (int i = 0; i < SDL_arraysize(mode_list); ++i) {
+        int w, h;
         if (rot_90) {
-            mode.w = mode_list[i].h;
-            mode.h = mode_list[i].w;
+            w = mode_list[i].h;
+            h = mode_list[i].w;
         } else {
-            mode.w = mode_list[i].w;
-            mode.h = mode_list[i].h;
+            w = mode_list[i].w;
+            h = mode_list[i].h;
         }
 
         // Only add modes that are smaller than the native mode.
-        if ((mode.w < native_width && mode.h < native_height) ||
-            (mode.w < native_width && mode.h == native_height) ||
-            (mode.w == native_width && mode.h < native_height)) {
-            SDL_AddFullscreenDisplayMode(dpy, &mode);
+        if ((w < native_width && h < native_height) ||
+            (w < native_width && h == native_height) ||
+            (w == native_width && h < native_height)) {
+            AddMode(dispdata, w, h);
         }
     }
 }
@@ -1130,6 +1180,9 @@ static void handle_wl_output_done(void *data, struct wl_output *output)
     // Set the desktop display mode.
     SDL_SetDesktopDisplayMode(dpy, &desktop_mode);
 
+    // The desktop mode pixel density is always 1.0 when added as an exclusive fullscreen mode, as the native mode is exposed separately.
+    desktop_mode.pixel_density = 1.0f;
+
     // Expose the unscaled, native resolution if the scale is 1.0 or viewports are available...
     if (internal->scale_factor == 1.0 || video->viewporter) {
         SDL_AddFullscreenDisplayMode(dpy, &native_mode);
@@ -1139,8 +1192,6 @@ static void handle_wl_output_done(void *data, struct wl_output *output)
         }
     } else {
         // ...otherwise expose the integer scaled variants of the desktop resolution down to 1.
-        desktop_mode.pixel_density = 1.0f;
-
         for (int i = (int)internal->scale_factor; i > 0; --i) {
             desktop_mode.w = internal->logical.width * i;
             desktop_mode.h = internal->logical.height * i;
@@ -1440,6 +1491,17 @@ static const struct xdg_wm_base_listener _xdg_wm_base_listener = {
     handle_xdg_wm_base_ping
 };
 
+static void handle_presentation_clock_id(void *data, struct wp_presentation *wp_presentation, uint32_t clk_id)
+{
+    SDL_VideoData *viddata = (SDL_VideoData *)data;
+
+    viddata->presentation_clock_id = clk_id;
+}
+
+static const struct wp_presentation_listener wp_presentation_listener = {
+    handle_presentation_clock_id
+};
+
 #ifdef HAVE_LIBDECOR_H
 static void libdecor_error(struct libdecor *context, enum libdecor_error error, const char *message)
 {
@@ -1480,7 +1542,7 @@ static void handle_registry_global(void *data, struct wl_registry *registry, uin
     } else if (SDL_strcmp(interface, xdg_activation_v1_interface.name) == 0) {
         d->activation_manager = wl_registry_bind(d->registry, id, &xdg_activation_v1_interface, 1);
     } else if (SDL_strcmp(interface, zwp_text_input_manager_v3_interface.name) == 0) {
-        d->text_input_manager = wl_registry_bind(d->registry, id, &zwp_text_input_manager_v3_interface, 1);
+        d->text_input_manager = wl_registry_bind(d->registry, id, &zwp_text_input_manager_v3_interface, SDL_min(2, version));
         Wayland_InitTextInputManager(d);
     } else if (SDL_strcmp(interface, wl_data_device_manager_interface.name) == 0) {
         d->data_device_manager = wl_registry_bind(d->registry, id, &wl_data_device_manager_interface, SDL_min(3, version));
@@ -1531,6 +1593,13 @@ static void handle_registry_global(void *data, struct wl_registry *registry, uin
         d->xdg_session_manager = wl_registry_bind(d->registry, id, &xdg_session_manager_v1_interface, 1);
     } else if (SDL_strcmp(interface, xdg_toplevel_tag_manager_v1_interface.name) == 0) {
         d->xdg_toplevel_tag_manager = wl_registry_bind(d->registry, id, &xdg_toplevel_tag_manager_v1_interface, 1);
+    } else if (SDL_strcmp(interface, wp_fifo_manager_v1_interface.name) == 0) {
+        d->wp_fifo_manager = wl_registry_bind(d->registry, id, &wp_fifo_manager_v1_interface, 1);
+    } else if (SDL_strcmp(interface, wp_commit_timing_manager_v1_interface.name) == 0) {
+        d->wp_commit_timing_manager = wl_registry_bind(d->registry, id, &wp_commit_timing_manager_v1_interface, 1);
+    } else if (SDL_strcmp(interface, wp_presentation_interface.name) == 0) {
+        d->wp_presentation = wl_registry_bind(d->registry, id, &wp_presentation_interface, SDL_min(version, 3));
+        wp_presentation_add_listener(d->wp_presentation, &wp_presentation_listener, d);
     }
 #ifdef SDL_WL_FIXES_VERSION
     else if (SDL_strcmp(interface, wl_fixes_interface.name) == 0) {
@@ -1759,6 +1828,9 @@ bool Wayland_VideoInit(SDL_VideoDevice *_this)
     Wayland_InitMouse(data);
     Wayland_InitKeyboard(_this);
 
+    // Wayland requires the Unix-style mouse emulation mappings for pens.
+    SDL_SetPenUnixMouseButtonMapping(true);
+
     if (data->primary_selection_device_manager) {
         _this->SetPrimarySelectionText = Wayland_SetPrimarySelectionText;
         _this->GetPrimarySelectionText = Wayland_GetPrimarySelectionText;
@@ -1868,7 +1940,7 @@ static void VideoCleanup(SDL_VideoDevice *_this)
     }
 
     if (data->tablet_manager) {
-        zwp_tablet_manager_v2_destroy((struct zwp_tablet_manager_v2 *)data->tablet_manager);
+        zwp_tablet_manager_v2_destroy(data->tablet_manager);
         data->tablet_manager = NULL;
     }
 
@@ -1983,6 +2055,21 @@ static void VideoCleanup(SDL_VideoDevice *_this)
     if (data->xdg_toplevel_tag_manager) {
         xdg_toplevel_tag_manager_v1_destroy(data->xdg_toplevel_tag_manager);
         data->xdg_toplevel_tag_manager = NULL;
+    }
+
+    if (data->wp_fifo_manager) {
+        wp_fifo_manager_v1_destroy(data->wp_fifo_manager);
+        data->wp_fifo_manager = NULL;
+    }
+
+    if (data->wp_commit_timing_manager) {
+        wp_commit_timing_manager_v1_destroy(data->wp_commit_timing_manager);
+        data->wp_commit_timing_manager = NULL;
+    }
+
+    if (data->wp_presentation) {
+        wp_presentation_destroy(data->wp_presentation);
+        data->wp_presentation = NULL;
     }
 
     if (data->subcompositor) {

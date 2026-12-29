@@ -43,6 +43,9 @@ struct joystick_hwdata
     DWORD dwPacketNumber;
 };
 
+// Index of XINPUT_GAMEPAD_GUIDE in s_XInputButtons
+#define SDL_XINPUT_GUIDE_BUTTON 10
+
 // local variables
 static bool s_bXInputEnabled = false;
 
@@ -171,6 +174,9 @@ static SDL_JoystickDevice *CreateXInputDevice(Uint8 userid, BYTE SubType)
     device->guid = SDL_CreateJoystickGUID(SDL_HARDWARE_BUS_USB, vendor, product, version, NULL, name, 'x', SubType);
     device->player_index = userid;
     device->steam_virtual_gamepad_slot = steam_virtual_gamepad_slot;
+
+    // The Xbox Nexus button can be used to open the Xbox Game Bar
+    device->system_guide_button = SDL_XINPUT_GUIDE_BUTTON;
 
     SDL_AddJoystickDeviceMatchXInput(device, userid);
     SDL_AddJoystickDeviceMatchVIDPID(device, vendor, product);
@@ -339,6 +345,9 @@ static bool XINPUT_JoystickOpen(SDL_Joystick *joystick, SDL_JoystickDevice *devi
     joystick->nbuttons = 11;
     joystick->nhats = 1;
 
+    // We don't know whether this controller is wired or wireless
+    joystick->connection_state = SDL_JOYSTICK_CONNECTION_UNKNOWN;
+
     SDL_SetBooleanProperty(SDL_GetJoystickProperties(joystick), SDL_PROP_JOYSTICK_CAP_RUMBLE_BOOLEAN, true);
 
     return true;
@@ -415,6 +424,8 @@ static void XINPUT_JoystickQuit(void)
 SDL_JoystickDriver SDL_XINPUT_JoystickDriver =
 {
     XINPUT_JoystickInit,
+    NULL, // InitUpdates
+    NULL, // QuitUpdates
     XINPUT_JoystickQueryDevices,
     NULL, // DetectDevices
     NULL, // PrepareDevice

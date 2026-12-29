@@ -261,6 +261,28 @@ extern "C" {
 #define SDL_HINT_APPLE_TV_REMOTE_ALLOW_ROTATION "SDL_APPLE_TV_REMOTE_ALLOW_ROTATION"
 
 /**
+ * A variable controlling whether the Apple TV remote's touchpad swipe gesture
+ * recognizers are installed.
+ *
+ * On tvOS SDL installs UISwipeGestureRecognizers so that swipes on the
+ * remote's touchpad generate arrow-key events, which is convenient for apps
+ * that do not process touch directly. These recognizers cancel the underlying
+ * touches when they fire, which interferes with apps that implement their own
+ * handling of the remote touchpad's touch events.
+ *
+ * The variable can be set to the following values:
+ *
+ * - "0": The swipe gesture recognizers are not installed; raw touch events
+ *   are delivered without being cancelled.
+ * - "1": The swipe gesture recognizers are installed. (default)
+ *
+ * This hint should be set before a window is created.
+ *
+ * \since This hint is available since SDL 3.6.0.
+ */
+#define SDL_HINT_APPLE_TV_REMOTE_SWIPE_GESTURES "SDL_APPLE_TV_REMOTE_SWIPE_GESTURES"
+
+/**
  * Specify the default ALSA audio device name.
  *
  * This variable is a specific audio device to open when the "default" audio
@@ -776,6 +798,34 @@ extern "C" {
 #define SDL_HINT_FILE_DIALOG_DRIVER "SDL_FILE_DIALOG_DRIVER"
 
 /**
+ * A variable that controls whether D-Bus portal interfaces are preferred over
+ * non-portal interfaces.
+ *
+ * Some functionality in SDL (screensaver inhibition and notifications) uses
+ * D-Bus interfaces that have both a portal, and non-portal interface. When
+ * not running in a secure sandbox, SDL will first attempt to use the
+ * non-portal interface, then fall back to the portal interface if the former
+ * is unavailable. In a known secure sandbox environment, such as Flatpak or
+ * Snap, SDL will first attempt to use the portal interface. When enabled,
+ * this hint forces SDL to attempt using the portal interface first, even when
+ * not running in a known secure sandbox environment.
+ *
+ * This is intended for debugging, and should not be enabled by default in
+ * shipping applications and games.
+ *
+ * The variable can be set to the following values:
+ *
+ * - "0": The appropriate interface will be auto-detected (default)
+ * - "1": Portal interfaces will be preferred, even when not running in a
+ *   secure sandbox
+ *
+ * This hint should be set before SDL is initialized.
+ *
+ * \since This hint is available since SDL 3.6.0.
+ */
+#define SDL_HINT_DBUS_PREFER_PORTALS "SDL_DBUS_PREFER_PORTALS"
+
+/**
  * Override for SDL_GetDisplayUsableBounds().
  *
  * If set, this hint will override the expected results for
@@ -1066,6 +1116,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT
  */
 #define SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES "SDL_GAMECONTROLLER_IGNORE_DEVICES"
 
@@ -1084,6 +1136,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES
  */
 #define SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT "SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"
 
@@ -1267,6 +1321,8 @@ extern "C" {
  *
  * This hint should be set before the OpenXR loader is loaded. For example,
  * creating an OpenXR GPU device will load the OpenXR loader.
+ *
+ * \since This hint is available since SDL 3.6.0.
  */
 #define SDL_HINT_OPENXR_LIBRARY "SDL_OPENXR_LIBRARY"
 
@@ -1379,6 +1435,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_ARCADESTICK_DEVICES_EXCLUDED
  */
 #define SDL_HINT_JOYSTICK_ARCADESTICK_DEVICES "SDL_JOYSTICK_ARCADESTICK_DEVICES"
 
@@ -1400,8 +1458,52 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_ARCADESTICK_DEVICES
  */
 #define SDL_HINT_JOYSTICK_ARCADESTICK_DEVICES_EXCLUDED "SDL_JOYSTICK_ARCADESTICK_DEVICES_EXCLUDED"
+
+/**
+ * A variable controlling whether a separate thread should be used for
+ * joystick detection and updates.
+ *
+ * If this is enabled, joystick initialization will return immediately.
+ * Connected joysticks and gamepads will not be immediately visible, they will
+ * come in as hotplug events in the background. SDL_UpdateJoysticks() will
+ * also return immediately and joystick state will be updated asynchronously
+ * in the background. Joystick and gamepad events are delivered off the main
+ * thread.
+ *
+ * If you enable this hint, you should not hold the joystick lock while
+ * quitting the joystick subsystem.
+ *
+ * The variable can be set to the following values:
+ *
+ * - "0": A separate thread is not used. (default)
+ * - "1": A separate thread is used for joystick updates.
+ *
+ * This hint should be set before SDL is initialized.
+ *
+ * \since This hint is available since SDL 3.6.0.
+ */
+#define SDL_HINT_JOYSTICK_ASYNC "SDL_JOYSTICK_ASYNC"
+
+/**
+ * A variable controlling the polling interval for asynchronous joystick
+ * updates.
+ *
+ * If this hint is set to "-1" (the default), asynchronous joystick updates
+ * will be triggered when the event loop runs. Otherwise this value is the
+ * polling interval, in milliseconds, for asynchronous joystick updates.
+ *
+ * Regardless of the value of this hint, you can trigger an update at a
+ * specific time using SDL_UpdateJoysticks()
+ *
+ * This hint can be set anytime.
+ *
+ * \since This hint is available since SDL 3.6.0.
+ */
+#define SDL_HINT_JOYSTICK_ASYNC_UPDATE_INTERVAL "SDL_JOYSTICK_ASYNC_UPDATE_INTERVAL"
 
 /**
  * A variable containing a list of devices that should not be considered
@@ -1418,6 +1520,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_BLACKLIST_DEVICES_EXCLUDED
  */
 #define SDL_HINT_JOYSTICK_BLACKLIST_DEVICES "SDL_JOYSTICK_BLACKLIST_DEVICES"
 
@@ -1439,6 +1543,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_BLACKLIST_DEVICES
  */
 #define SDL_HINT_JOYSTICK_BLACKLIST_DEVICES_EXCLUDED "SDL_JOYSTICK_BLACKLIST_DEVICES_EXCLUDED"
 
@@ -1465,7 +1571,7 @@ extern "C" {
  *
  * This hint can be set anytime.
  *
- * \since This hint is available since SDL 3.4.4.
+ * \since This hint is available since SDL 3.6.0.
  */
 #define SDL_HINT_JOYSTICK_DRUM_DEVICES "SDL_JOYSTICK_DRUM_DEVICES"
 
@@ -1508,6 +1614,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_FLIGHTSTICK_DEVICES_EXCLUDED
  */
 #define SDL_HINT_JOYSTICK_FLIGHTSTICK_DEVICES "SDL_JOYSTICK_FLIGHTSTICK_DEVICES"
 
@@ -1529,6 +1637,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_FLIGHTSTICK_DEVICES
  */
 #define SDL_HINT_JOYSTICK_FLIGHTSTICK_DEVICES_EXCLUDED "SDL_JOYSTICK_FLIGHTSTICK_DEVICES_EXCLUDED"
 
@@ -1539,9 +1649,7 @@ extern "C" {
  * The variable can be set to the following values:
  *
  * - "0": GameInput is not used.
- * - "1": GameInput is used.
- *
- * The default is "1" on GDK platforms, and "0" otherwise.
+ * - "1": GameInput is used. (default)
  *
  * This hint should be set before SDL is initialized.
  *
@@ -1559,9 +1667,7 @@ extern "C" {
  * The variable can be set to the following values:
  *
  * - "0": GameInput is not used to handle raw GIP devices.
- * - "1": GameInput is used.
- *
- * The default is "1" when using GameInput 3 or newer, and is "0" otherwise.
+ * - "1": GameInput is used. (default)
  *
  * This hint should be set before SDL is initialized.
  *
@@ -1584,6 +1690,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_GAMECUBE_DEVICES_EXCLUDED
  */
 #define SDL_HINT_JOYSTICK_GAMECUBE_DEVICES "SDL_JOYSTICK_GAMECUBE_DEVICES"
 
@@ -1605,6 +1713,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_GAMECUBE_DEVICES
  */
 #define SDL_HINT_JOYSTICK_GAMECUBE_DEVICES_EXCLUDED "SDL_JOYSTICK_GAMECUBE_DEVICES_EXCLUDED"
 
@@ -1621,7 +1731,7 @@ extern "C" {
  *
  * This hint can be set anytime.
  *
- * \since This hint is available since SDL 3.4.4.
+ * \since This hint is available since SDL 3.6.0.
  */
 #define SDL_HINT_JOYSTICK_GUITAR_DEVICES "SDL_JOYSTICK_GUITAR_DEVICES"
 
@@ -2070,7 +2180,7 @@ extern "C" {
  *
  * This hint should be set before initializing joysticks and gamepads.
  *
- * \since This hint is available since SDL 3.5.0.
+ * \since This hint is available since SDL 3.6.0.
  */
 #define SDL_HINT_JOYSTICK_HIDAPI_GAMESIR "SDL_JOYSTICK_HIDAPI_GAMESIR"
 
@@ -2425,6 +2535,51 @@ extern "C" {
 #define SDL_HINT_JOYSTICK_MFI "SDL_JOYSTICK_MFI"
 
 /**
+ * A variable containing a list of devices that should be listed as joysticks
+ * but not gamepads.
+ *
+ * This would include things like wheel shifters and so on that might show up
+ * with USB Gamepad usage but shouldn't have a gamepad mapping.
+ *
+ * This overrides any gamepad mappings this device would normally get.
+ *
+ * The format of the string is a comma separated list of USB VID/PID pairs in
+ * hexadecimal form, e.g.
+ *
+ * `0xAAAA/0xBBBB,0xCCCC/0xDDDD`
+ *
+ * The variable can also take the form of "@file", in which case the named
+ * file will be loaded and interpreted as the value of the variable.
+ *
+ * This hint can be set anytime.
+ *
+ * \since This hint is available since SDL 3.6.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_ONLY_DEVICES_EXCLUDED
+ */
+#define SDL_HINT_JOYSTICK_ONLY_DEVICES "SDL_JOYSTICK_ONLY_DEVICES"
+
+/**
+ * A variable overriding SDL_HINT_JOYSTICK_ONLY_DEVICES and the built in
+ * device list, allowing them to get gamepad mappings.
+ *
+ * The format of the string is a comma separated list of USB VID/PID pairs in
+ * hexadecimal form, e.g.
+ *
+ * `0xAAAA/0xBBBB,0xCCCC/0xDDDD`
+ *
+ * The variable can also take the form of "@file", in which case the named
+ * file will be loaded and interpreted as the value of the variable.
+ *
+ * This hint can be set anytime.
+ *
+ * \since This hint is available since SDL 3.6.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_ONLY_DEVICES
+ */
+#define SDL_HINT_JOYSTICK_ONLY_DEVICES_EXCLUDED "SDL_JOYSTICK_ONLY_DEVICES_EXCLUDED"
+
+/**
  * A variable controlling whether the ROG Chakram mice should show up as
  * joysticks.
  *
@@ -2453,6 +2608,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_THROTTLE_DEVICES_EXCLUDED
  */
 #define SDL_HINT_JOYSTICK_THROTTLE_DEVICES "SDL_JOYSTICK_THROTTLE_DEVICES"
 
@@ -2474,6 +2631,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_THROTTLE_DEVICES
  */
 #define SDL_HINT_JOYSTICK_THROTTLE_DEVICES_EXCLUDED "SDL_JOYSTICK_THROTTLE_DEVICES_EXCLUDED"
 
@@ -2491,6 +2650,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_WHEEL_DEVICES_EXCLUDED
  */
 #define SDL_HINT_JOYSTICK_WHEEL_DEVICES "SDL_JOYSTICK_WHEEL_DEVICES"
 
@@ -2512,6 +2673,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_WHEEL_DEVICES
  */
 #define SDL_HINT_JOYSTICK_WHEEL_DEVICES_EXCLUDED "SDL_JOYSTICK_WHEEL_DEVICES_EXCLUDED"
 
@@ -2689,9 +2852,14 @@ extern "C" {
  *
  * The variable can be set to the following values:
  *
- * - "0": The application is brought to the foreground when launched.
+ * - "0": The application asks to be brought to the foreground when launched.
  *   (default)
  * - "1": The application may remain in the background when launched.
+ *
+ * On macOS 14 and later, activation is cooperative: if the user has switched
+ * to another application since launching this one, macOS may leave this
+ * application in the background. Applications launched from Finder, the Dock
+ * or `open` are brought to the foreground by the system.
  *
  * This hint needs to be set before SDL_Init().
  *
@@ -2789,8 +2957,8 @@ extern "C" {
  *
  * The variable can be set to the following values:
  *
- * - "0": GCMouse won't be used.
- * - "1": GCMouse will be used if available. (default)
+ * - "0": GCMouse won't be used. (default)
+ * - "1": GCMouse will be used if available.
  *
  * This hint needs to be set before SDL_Init().
  *
@@ -2829,6 +2997,14 @@ extern "C" {
  * hint is set to "waitevent", so apps can have a minimum of activity, perhaps
  * to render an initial image to a window before the user has otherwise
  * interacted with the app.
+ *
+ * In SDL 3.6.0, the "waitevent" option has been extended: you can specify
+ * "waitevent:X" where X is the maximum time to wait in milliseconds (whereas
+ * "waitevent" is an infinite wait for events). If the timeout expires,
+ * SDL_AppIterate will be called once before going back to waiting. This
+ * allows apps to have a fast response when something happens, the ability to
+ * still perform occasional upkeep when nothing happens, and not use CPU time
+ * while otherwise waiting for input.
  *
  * On some platforms, or if you are using SDL_main instead of SDL_AppIterate,
  * this hint is ignored. When the hint can be used, it is allowed to be
@@ -3094,7 +3270,7 @@ extern "C" {
 #define SDL_HINT_MUTE_CONSOLE_KEYBOARD "SDL_MUTE_CONSOLE_KEYBOARD"
 
 /**
- * Tell SDL not to catch the SIGINT or SIGTERM signals on POSIX platforms.
+ * Tell SDL not to catch the SIGINT or SIGTERM signals.
  *
  * The variable can be set to the following values:
  *
@@ -3208,19 +3384,7 @@ extern "C" {
 #define SDL_HINT_OPENGL_FORCE_SRGB_FRAMEBUFFER "SDL_OPENGL_FORCE_SRGB_FRAMEBUFFER"
 
 /**
- * Mechanism to specify openvr_api library location
- *
- * By default, when using the OpenVR driver, it will search for the API
- * library in the current folder. But, if you wish to use a system API you can
- * specify that by using this hint. This should be the full or relative path
- * to a .dll on Windows or .so on Linux.
- *
- * \since This hint is available since SDL 3.2.0.
- */
-#define SDL_HINT_OPENVR_LIBRARY              "SDL_OPENVR_LIBRARY"
-
-/**
- * A variable controlling which orientations are allowed on iOS/Android.
+ * A variable controlling which orientations are allowed on mobile platforms.
  *
  * In some circumstances it is necessary to be able to explicitly control
  * which UI orientations are allowed.
@@ -3232,7 +3396,16 @@ extern "C" {
  * - "Portrait"
  * - "PortraitUpsideDown"
  *
- * This hint should be set before SDL is initialized.
+ * If this hint isn't set, Android uses the orientation from the activity's
+ * android:screenOrientation in the manifest, if any. Otherwise a resizable
+ * window allows all orientations, and a window that isn't resizable is
+ * landscape if it is wider than it is tall, and portrait otherwise.
+ *
+ * On iOS the orientations are limited to those in the application's
+ * Info.plist, and "PortraitUpsideDown" is never allowed on iPhone.
+ *
+ * This hint can be set anytime, and affects existing windows. This hint
+ * should only be set on the main thread.
  *
  * \since This hint is available since SDL 3.2.0.
  */
@@ -3527,6 +3700,8 @@ extern "C" {
  * This hint should be set before SDL is initialized.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_ROG_GAMEPAD_MICE
  */
 #define SDL_HINT_ROG_GAMEPAD_MICE_EXCLUDED "SDL_ROG_GAMEPAD_MICE_EXCLUDED"
 
@@ -3666,6 +3841,24 @@ extern "C" {
  * \since This hint is available since SDL 3.2.0.
  */
 #define SDL_HINT_STORAGE_USER_DRIVER "SDL_STORAGE_USER_DRIVER"
+
+/**
+ * A variable controlling the spacing between the on-screen keyboard and text
+ * input areas.
+ *
+ * This is the space, in window coordinates, to keep between the bottom of the
+ * text input area and the top of the on-screen keyboard when the view is
+ * moved to keep the text input area visible. This defaults to 0.
+ *
+ * This hint sets the default value of
+ * SDL_PROP_TEXTINPUT_KEYBOARD_MARGIN_NUMBER.
+ *
+ * This hint should be set before calling SDL_StartTextInput() or
+ * SDL_StartTextInputWithProperties().
+ *
+ * \since This hint is available since SDL 3.6.0.
+ */
+#define SDL_HINT_TEXTINPUT_KEYBOARD_MARGIN "SDL_TEXTINPUT_KEYBOARD_MARGIN"
 
 /**
  * Specifies whether SDL_THREAD_PRIORITY_TIME_CRITICAL should be treated as
@@ -3898,6 +4091,30 @@ extern "C" {
  * \since This hint is available since SDL 3.2.0.
  */
 #define SDL_HINT_VIDEO_EGL_ALLOW_GETDISPLAY_FALLBACK "SDL_VIDEO_EGL_ALLOW_GETDISPLAY_FALLBACK"
+
+/**
+ * Let EGL use more specific swapinterval hints.
+ *
+ * This hint is only used if the video subsystem is using EGL for OpenGL
+ * context management, and the EGL context supports the
+ * EGL_EXT_swap_tearing_hint extension. This lets the app specify the value
+ * for EGL_SWAP_TEARING_HINT_EXT in addition to the normal swap interval
+ * value.
+ *
+ * Most apps should not set this hint. SDL will do the normal thing with
+ * standard calls to SDL_GL_SetSwapInterval by default.
+ *
+ * The variable can be set to one of the following values:
+ *
+ * - "async": Use EGL_SWAP_TEARING_HINT_ASYNC_EXT.
+ * - "vsync": Use EGL_SWAP_TEARING_HINT_VSYNC_EXT.
+ * - "default": Use EGL_SWAP_TEARING_HINT_DEFAULT_EXT.
+ *
+ * This hint should be set before calling SDL_GL_SetSwapInterval.
+ *
+ * \since This hint is available since SDL 3.6.0.
+ */
+#define SDL_HINT_VIDEO_EGL_SWAP_TEARING_HINT "SDL_VIDEO_EGL_SWAP_TEARING_HINT"
 
 /**
  * A variable controlling whether the OpenGL context should be created with
@@ -4699,6 +4916,9 @@ extern "C" {
 
 /**
  * A variable controlling whether raw keyboard events are used on Windows.
+ *
+ * When raw keyboard events are enabled, Windows prevents keyboard hooks from
+ * running, so keyboard grab can't block Alt-Tab.
  *
  * The variable can be set to the following values:
  *

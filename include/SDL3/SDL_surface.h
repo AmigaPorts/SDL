@@ -122,6 +122,13 @@ typedef enum SDL_FlipMode
  * remaining bytes to reach the pitch are used as padding to reach a desired
  * alignment, and have undefined contents.
  *
+ * Pixel data must be aligned in memory for its pixel format: for formats with
+ * 2 bytes per pixel, the pixels pointer and pitch must be multiples of 2, and
+ * for formats with 4 or more bytes per pixel, they must be multiples of 4.
+ * SDL_PIXELFORMAT_RGB24 and SDL_PIXELFORMAT_BGR24 have no alignment
+ * requirement, but are slower to access. Surfaces created by SDL always meet
+ * these alignment requirements.
+ *
  * When a surface holds YUV format data, the planes are assumed to be
  * contiguous without padding between them, e.g. a 32x32 surface in NV12
  * format with a pitch of 32 would consist of 32x32 bytes of Y plane followed
@@ -170,7 +177,7 @@ typedef struct SDL_Surface SDL_Surface;
  * \sa SDL_CreateSurfaceFrom
  * \sa SDL_DestroySurface
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_CreateSurface(int width, int height, SDL_PixelFormat format);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_CreateSurface(int width, int height, SDL_PixelFormat format);
 
 /**
  * Allocate a new surface with a specific pixel format and existing pixel
@@ -181,6 +188,9 @@ extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_CreateSurface(int width, int heigh
  *
  * Pitch is the offset in bytes from one row of pixels to the next, e.g.
  * `(width * 4)` for `SDL_PIXELFORMAT_RGBA8888`.
+ *
+ * The pixels pointer and pitch must be aligned for the pixel format, see
+ * SDL_Surface for details.
  *
  * You may pass NULL for pixels and 0 for pitch to create a surface that you
  * will fill in with valid values later.
@@ -200,7 +210,7 @@ extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_CreateSurface(int width, int heigh
  * \sa SDL_CreateSurface
  * \sa SDL_DestroySurface
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_CreateSurfaceFrom(int width, int height, SDL_PixelFormat format, void *pixels, int pitch);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_CreateSurfaceFrom(int width, int height, SDL_PixelFormat format, void *pixels, int pitch);
 
 /**
  * Free a surface.
@@ -291,7 +301,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SetSurfaceColorspace(SDL_Surface *surface, 
  *
  * The colorspace defaults to SDL_COLORSPACE_SRGB_LINEAR for floating point
  * formats, SDL_COLORSPACE_HDR10 for 10-bit formats, SDL_COLORSPACE_SRGB for
- * other RGB surfaces and SDL_COLORSPACE_BT709_FULL for YUV textures.
+ * other RGB surfaces, and SDL_COLORSPACE_BT601_LIMITED for YUV surfaces.
  *
  * \param surface the SDL_Surface structure to query.
  * \returns the colorspace used by the surface, or SDL_COLORSPACE_UNKNOWN if
@@ -445,7 +455,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SurfaceHasAlternateImages(SDL_Surface *surf
  * \sa SDL_RemoveSurfaceAlternateImages
  * \sa SDL_SurfaceHasAlternateImages
  */
-extern SDL_DECLSPEC SDL_Surface ** SDLCALL SDL_GetSurfaceImages(SDL_Surface *surface, int *count);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface ** SDLCALL SDL_GetSurfaceImages(SDL_Surface *surface, int *count);
 
 /**
  * Remove all alternate versions of a surface.
@@ -512,6 +522,11 @@ extern SDL_DECLSPEC void SDLCALL SDL_UnlockSurface(SDL_Surface *surface);
 /**
  * Load a BMP, PNG or JPEG image from a seekable SDL data stream.
  *
+ * This is designed as a convenience function for loading images from trusted
+ * sources. Crashes or other issues with invalid content should not be
+ * considered security issues. If you want to load arbitrary images you should
+ * use an image loading library designed with security in mind.
+ *
  * The new surface should be freed with SDL_DestroySurface(). Not doing so
  * will result in a memory leak.
  *
@@ -528,10 +543,15 @@ extern SDL_DECLSPEC void SDLCALL SDL_UnlockSurface(SDL_Surface *surface);
  * \sa SDL_DestroySurface
  * \sa SDL_LoadSurface
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadSurface_IO(SDL_IOStream *src, bool closeio);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadSurface_IO(SDL_IOStream *src, bool closeio);
 
 /**
  * Load a BMP, PNG or JPEG image from a file.
+ *
+ * This is designed as a convenience function for loading images from trusted
+ * sources. Crashes or other issues with invalid content should not be
+ * considered security issues. If you want to load arbitrary images you should
+ * use an image loading library designed with security in mind.
  *
  * The new surface should be freed with SDL_DestroySurface(). Not doing so
  * will result in a memory leak.
@@ -547,10 +567,15 @@ extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadSurface_IO(SDL_IOStream *src, 
  * \sa SDL_DestroySurface
  * \sa SDL_LoadSurface_IO
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadSurface(const char *file);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadSurface(const char *file);
 
 /**
  * Load a BMP image from a seekable SDL data stream.
+ *
+ * This is designed as a convenience function for loading images from trusted
+ * sources. Crashes or other issues with invalid content should not be
+ * considered security issues. If you want to load arbitrary images you should
+ * use an image loading library designed with security in mind.
  *
  * The new surface should be freed with SDL_DestroySurface(). Not doing so
  * will result in a memory leak.
@@ -569,10 +594,15 @@ extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadSurface(const char *file);
  * \sa SDL_LoadBMP
  * \sa SDL_SaveBMP_IO
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadBMP_IO(SDL_IOStream *src, bool closeio);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadBMP_IO(SDL_IOStream *src, bool closeio);
 
 /**
  * Load a BMP image from a file.
+ *
+ * This is designed as a convenience function for loading images from trusted
+ * sources. Crashes or other issues with invalid content should not be
+ * considered security issues. If you want to load arbitrary images you should
+ * use an image loading library designed with security in mind.
  *
  * The new surface should be freed with SDL_DestroySurface(). Not doing so
  * will result in a memory leak.
@@ -589,16 +619,16 @@ extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadBMP_IO(SDL_IOStream *src, bool
  * \sa SDL_LoadBMP_IO
  * \sa SDL_SaveBMP
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadBMP(const char *file);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadBMP(const char *file);
 
 /**
  * Save a surface to a seekable SDL data stream in BMP format.
  *
- * Surfaces with a 24-bit, 32-bit and paletted 8-bit format get saved in the
- * BMP directly. Other RGB formats with 8-bit or higher get converted to a
- * 24-bit surface or, if they have an alpha mask or a colorkey, to a 32-bit
- * surface before they are saved. YUV and paletted 1-bit and 4-bit formats are
- * not supported.
+ * Surfaces with a 24-bit, 32-bit and paletted format get saved in the BMP
+ * directly. Other RGB formats with 8-bit or higher get converted to a 24-bit
+ * surface or, if they have an alpha mask or a colorkey, to a 32-bit surface
+ * before they are saved. YUV and LSB paletted 1-bit and 4-bit formats are not
+ * supported.
  *
  * \param surface the SDL_Surface structure containing the image to be saved.
  * \param dst a data stream to save to.
@@ -620,11 +650,11 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SaveBMP_IO(SDL_Surface *surface, SDL_IOStre
 /**
  * Save a surface to a file in BMP format.
  *
- * Surfaces with a 24-bit, 32-bit and paletted 8-bit format get saved in the
- * BMP directly. Other RGB formats with 8-bit or higher get converted to a
- * 24-bit surface or, if they have an alpha mask or a colorkey, to a 32-bit
- * surface before they are saved. YUV and paletted 1-bit and 4-bit formats are
- * not supported.
+ * Surfaces with a 24-bit, 32-bit, paletted formats get saved in the BMP
+ * directly. Other RGB formats with 8-bit or higher get converted to a 24-bit
+ * surface or, if they have an alpha mask or a colorkey, to a 32-bit surface
+ * before they are saved. YUV and LSB paletted 1-bit and 4-bit formats are not
+ * supported.
  *
  * \param surface the SDL_Surface structure containing the image to be saved.
  * \param file a file to save to.
@@ -644,9 +674,10 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SaveBMP(SDL_Surface *surface, const char *f
 /**
  * Load a PNG image from a seekable SDL data stream.
  *
- * This is intended as a convenience function for loading images from trusted
- * sources. If you want to load arbitrary images you should use libpng or
- * another image loading library designed with security in mind.
+ * This is designed as a convenience function for loading images from trusted
+ * sources. Crashes or other issues with invalid content should not be
+ * considered security issues. If you want to load arbitrary images you should
+ * use libpng or another image loading library designed with security in mind.
  *
  * The new surface should be freed with SDL_DestroySurface(). Not doing so
  * will result in a memory leak.
@@ -665,14 +696,15 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SaveBMP(SDL_Surface *surface, const char *f
  * \sa SDL_LoadPNG
  * \sa SDL_SavePNG_IO
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadPNG_IO(SDL_IOStream *src, bool closeio);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadPNG_IO(SDL_IOStream *src, bool closeio);
 
 /**
  * Load a PNG image from a file.
  *
- * This is intended as a convenience function for loading images from trusted
- * sources. If you want to load arbitrary images you should use libpng or
- * another image loading library designed with security in mind.
+ * This is designed as a convenience function for loading images from trusted
+ * sources. Crashes or other issues with invalid content should not be
+ * considered security issues. If you want to load arbitrary images you should
+ * use libpng or another image loading library designed with security in mind.
  *
  * The new surface should be freed with SDL_DestroySurface(). Not doing so
  * will result in a memory leak.
@@ -689,7 +721,7 @@ extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadPNG_IO(SDL_IOStream *src, bool
  * \sa SDL_LoadPNG_IO
  * \sa SDL_SavePNG
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadPNG(const char *file);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadPNG(const char *file);
 
 /**
  * Save a surface to a seekable SDL data stream in PNG format.
@@ -732,9 +764,11 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SavePNG(SDL_Surface *surface, const char *f
 /**
  * Load a JPEG image from a seekable SDL data stream.
  *
- * This is intended as a convenience function for loading images from trusted
- * sources. If you want to load arbitrary images you should use libjpeg or
- * another image loading library designed with security in mind.
+ * This is designed as a convenience function for loading images from trusted
+ * sources. Crashes or other issues with invalid content should not be
+ * considered security issues. If you want to load arbitrary images you should
+ * use libjpeg or another image loading library designed with security in
+ * mind.
  *
  * The new surface should be freed with SDL_DestroySurface(). Not doing so
  * will result in a memory leak.
@@ -752,14 +786,16 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SavePNG(SDL_Surface *surface, const char *f
  * \sa SDL_DestroySurface
  * \sa SDL_LoadJPG
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadJPG_IO(SDL_IOStream *src, bool closeio);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadJPG_IO(SDL_IOStream *src, bool closeio);
 
 /**
  * Load a JPEG image from a file.
  *
- * This is intended as a convenience function for loading images from trusted
- * sources. If you want to load arbitrary images you should use libjpeg or
- * another image loading library designed with security in mind.
+ * This is designed as a convenience function for loading images from trusted
+ * sources. Crashes or other issues with invalid content should not be
+ * considered security issues. If you want to load arbitrary images you should
+ * use libjpeg or another image loading library designed with security in
+ * mind.
  *
  * The new surface should be freed with SDL_DestroySurface(). Not doing so
  * will result in a memory leak.
@@ -775,7 +811,7 @@ extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadJPG_IO(SDL_IOStream *src, bool
  * \sa SDL_DestroySurface
  * \sa SDL_LoadJPG_IO
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadJPG(const char *file);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadJPG(const char *file);
 
 /**
  * Set the RLE acceleration hint for a surface.
@@ -1114,7 +1150,7 @@ extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_RotateSurface(SDL_Surface *surface
  *
  * \sa SDL_DestroySurface
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_DuplicateSurface(SDL_Surface *surface);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_DuplicateSurface(SDL_Surface *surface);
 
 /**
  * Creates a new surface identical to the existing surface, scaled to the
@@ -1136,7 +1172,7 @@ extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_DuplicateSurface(SDL_Surface *surf
  *
  * \sa SDL_DestroySurface
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ScaleSurface(SDL_Surface *surface, int width, int height, SDL_ScaleMode scaleMode);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ScaleSurface(SDL_Surface *surface, int width, int height, SDL_ScaleMode scaleMode);
 
 /**
  * Copy an existing surface to a new surface of the specified format.
@@ -1165,7 +1201,7 @@ extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ScaleSurface(SDL_Surface *surface,
  * \sa SDL_ConvertSurfaceAndColorspace
  * \sa SDL_DestroySurface
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ConvertSurface(SDL_Surface *surface, SDL_PixelFormat format);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ConvertSurface(SDL_Surface *surface, SDL_PixelFormat format);
 
 /**
  * Copy an existing surface to a new surface of the specified format and
@@ -1194,10 +1230,13 @@ extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ConvertSurface(SDL_Surface *surfac
  * \sa SDL_ConvertSurface
  * \sa SDL_DestroySurface
  */
-extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ConvertSurfaceAndColorspace(SDL_Surface *surface, SDL_PixelFormat format, SDL_Palette *palette, SDL_Colorspace colorspace, SDL_PropertiesID props);
+SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ConvertSurfaceAndColorspace(SDL_Surface *surface, SDL_PixelFormat format, SDL_Palette *palette, SDL_Colorspace colorspace, SDL_PropertiesID props);
 
 /**
  * Copy a block of pixels of one format to another format.
+ *
+ * The source and destination pixels and pitches must be aligned for their
+ * pixel formats, see SDL_Surface for details.
  *
  * \param width the width of the block to copy, in pixels.
  * \param height the height of the block to copy, in pixels.
@@ -1223,6 +1262,9 @@ extern SDL_DECLSPEC bool SDLCALL SDL_ConvertPixels(int width, int height, SDL_Pi
 /**
  * Copy a block of pixels of one format and colorspace to another format and
  * colorspace.
+ *
+ * The source and destination pixels and pitches must be aligned for their
+ * pixel formats, see SDL_Surface for details.
  *
  * \param width the width of the block to copy, in pixels.
  * \param height the height of the block to copy, in pixels.
@@ -1257,6 +1299,9 @@ extern SDL_DECLSPEC bool SDLCALL SDL_ConvertPixelsAndColorspace(int width, int h
  * Premultiply the alpha on a block of pixels.
  *
  * This is safe to use with src == dst, but not for other overlapping areas.
+ *
+ * The source and destination pixels and pitches must be aligned for their
+ * pixel formats, see SDL_Surface for details.
  *
  * \param width the width of the block to convert, in pixels.
  * \param height the height of the block to convert, in pixels.

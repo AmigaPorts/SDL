@@ -2062,7 +2062,7 @@ static int SDLCALL video_getSetWindowState(void *arg)
      */
     if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0 || SDL_strcmp(SDL_GetCurrentVideoDriver(), "x11") == 0) {
         const char *desktop = SDL_GetEnvironmentVariable(SDL_GetEnvironment(), "XDG_CURRENT_DESKTOP");
-        if (SDL_strcmp(desktop, "GNOME") != 0 && SDL_strcmp(desktop, "KDE") != 0) {
+        if (!desktop || (SDL_strcmp(desktop, "GNOME") != 0 && SDL_strcmp(desktop, "KDE") != 0)) {
             SDLTest_Log("Skipping test video_getSetWindowState: desktop environment %s not supported", desktop);
             return TEST_SKIPPED;
         }
@@ -2599,6 +2599,10 @@ static int SDLCALL video_getWindowSurfaceRetry(void *arg)
 
     if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "dummy") == 0) {
         SDLTest_Log("Skipping test: dummy driver has no accelerated renderers");
+        return TEST_SKIPPED;
+    }
+    if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "emscripten") == 0) {
+        SDLTest_Log("Skipping test: emscripten canvas can't switch between WebGL and 2D contexts");
         return TEST_SKIPPED;
     }
 

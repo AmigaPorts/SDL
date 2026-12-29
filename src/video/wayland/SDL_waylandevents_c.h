@@ -120,6 +120,12 @@ typedef struct Wayland_PenTool // a stylus, etc, on a tablet.
     struct wl_list link;
 } Wayland_PenTool;
 
+typedef struct Wayland_Tablet
+{
+    struct zwp_tablet_v2 *wl_tablet;
+    struct wl_list link;
+} Wayland_Tablet;
+
 struct Wayland_Seat
 {
     SDL_VideoData *display;
@@ -188,11 +194,18 @@ struct Wayland_Seat
         struct zwp_locked_pointer_v1 *locked_pointer;
         struct zwp_confined_pointer_v1 *confined_pointer;
         struct zwp_pointer_gesture_pinch_v1 *gesture_pinch;
+        struct zwp_pointer_gesture_hold_v1 *gesture_hold;
 
         SDL_WindowData *focus;
         struct wl_surface *focus_surface;
 
         // According to the spec, a seat can only have one active gesture of any type at a time.
+        enum Wayland_GestureType
+        {
+            WAYLAND_GESTURE_TYPE_NONE = 0,
+            WAYLAND_GESTURE_TYPE_PINCH,
+            WAYLAND_GESTURE_TYPE_HOLD
+        } gesture_type;
         SDL_WindowData *gesture_focus;
 
         Uint64 highres_timestamp_ns;
@@ -237,6 +250,7 @@ struct Wayland_Seat
                 float y;
 
                 SDL_MouseWheelDirection direction;
+                bool have_stop;
             } axis;
 
             struct wl_surface *enter_surface;
@@ -269,6 +283,7 @@ struct Wayland_Seat
     struct
     {
         struct zwp_tablet_seat_v2 *wl_tablet_seat;
+        struct wl_list tablet_list;
         struct wl_list tool_list;
     } tablet;
 };

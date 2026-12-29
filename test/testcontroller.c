@@ -364,7 +364,6 @@ static Controller *controllers;
 static Controller *controller;
 static SDL_JoystickID mapping_controller = 0;
 static int binding_element = SDL_GAMEPAD_ELEMENT_INVALID;
-static int last_binding_element = SDL_GAMEPAD_ELEMENT_INVALID;
 static bool binding_flow = false;
 static int binding_flow_direction = 0;
 static Uint64 binding_advance_time = 0;
@@ -664,9 +663,6 @@ static void SetCurrentBindingElement(int element, bool flow)
 
     if (element == SDL_GAMEPAD_ELEMENT_INVALID) {
         binding_flow_direction = 0;
-        last_binding_element = SDL_GAMEPAD_ELEMENT_INVALID;
-    } else {
-        last_binding_element = binding_element;
     }
     binding_element = element;
     binding_flow = flow || (element == SDL_GAMEPAD_BUTTON_SOUTH);
@@ -1049,6 +1045,14 @@ static void CommitGamepadType(SDL_GamepadType type)
     SetAndFreeGamepadMapping(mapping);
 }
 
+static SDL_GamepadButtonLabel GetBindingButtonLabel(SDL_GamepadButton button)
+{
+    if (controller->gamepad) {
+        return SDL_GetGamepadButtonLabel(controller->gamepad, button);
+    }
+    return SDL_GetGamepadButtonLabelForType(GetGamepadImageType(image), button);
+}
+
 static const char *GetBindingInstruction(void)
 {
     switch (binding_element) {
@@ -1058,7 +1062,7 @@ static const char *GetBindingInstruction(void)
     case SDL_GAMEPAD_BUTTON_EAST:
     case SDL_GAMEPAD_BUTTON_WEST:
     case SDL_GAMEPAD_BUTTON_NORTH:
-        switch (SDL_GetGamepadButtonLabelForType(GetGamepadImageType(image), (SDL_GamepadButton)binding_element)) {
+        switch (GetBindingButtonLabel((SDL_GamepadButton)binding_element)) {
         case SDL_GAMEPAD_BUTTON_LABEL_A:
             return "Press the A button";
         case SDL_GAMEPAD_BUTTON_LABEL_B:
@@ -1899,9 +1903,9 @@ static void DrawGamepadInfo(SDL_Renderer *renderer)
     }
 }
 
-static const char *GetButtonLabel(SDL_GamepadType type, SDL_GamepadButton button)
+static const char *GetButtonLabel(SDL_GamepadButton button)
 {
-    switch (SDL_GetGamepadButtonLabelForType(type, button)) {
+    switch (GetBindingButtonLabel(button)) {
     case SDL_GAMEPAD_BUTTON_LABEL_A:
         return "A";
     case SDL_GAMEPAD_BUTTON_LABEL_B:
@@ -1972,12 +1976,11 @@ static void DrawBindingTips(SDL_Renderer *renderer)
             text = "(press ESC to cancel)";
         } else {
             static char dynamic_text[128];
-            SDL_GamepadType type = GetGamepadImageType(image);
             if (binding_flow && bound_forward && bound_backward) {
                 if (binding_element != action_delete && bound_delete) {
-                    SDL_snprintf(dynamic_text, sizeof(dynamic_text), "(press %s to skip, %s to go back, %s to delete, and ESC to cancel)", GetButtonLabel(type, action_forward), GetButtonLabel(type, action_backward), GetButtonLabel(type, action_delete));
+                    SDL_snprintf(dynamic_text, sizeof(dynamic_text), "(press %s to skip, %s to go back, %s to delete, and ESC to cancel)", GetButtonLabel(action_forward), GetButtonLabel(action_backward), GetButtonLabel(action_delete));
                 } else {
-                    SDL_snprintf(dynamic_text, sizeof(dynamic_text), "(press %s to skip, %s to go back, SPACE to delete, and ESC to cancel)", GetButtonLabel(type, action_forward), GetButtonLabel(type, action_backward));
+                    SDL_snprintf(dynamic_text, sizeof(dynamic_text), "(press %s to skip, %s to go back, SPACE to delete, and ESC to cancel)", GetButtonLabel(action_forward), GetButtonLabel(action_backward));
                 }
                 text = dynamic_text;
             } else {

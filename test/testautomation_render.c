@@ -1376,6 +1376,21 @@ static int SDLCALL render_testClipRect(void *arg)
     compare(referenceSurface, ALLOWABLE_ERROR_OPAQUE);
 
     /*
+     * Verify that a cliprect outside the render target clips all drawing
+     */
+
+    cliprect.x = -TESTRENDER_SCREEN_W;
+    cliprect.y = -TESTRENDER_SCREEN_H;
+    cliprect.w = TESTRENDER_SCREEN_W / 2;
+    cliprect.h = TESTRENDER_SCREEN_H / 2;
+    CHECK_FUNC(SDL_SetRenderClipRect, (renderer, &cliprect))
+    CHECK_FUNC(SDL_SetRenderDrawColor, (renderer, 255, 0, 0, SDL_ALPHA_OPAQUE))
+    CHECK_FUNC(SDL_RenderFillRect, (renderer, NULL))
+    CHECK_FUNC(SDL_SetRenderClipRect, (renderer, NULL))
+
+    compare(referenceSurface, ALLOWABLE_ERROR_OPAQUE);
+
+    /*
      * Verify that clear ignores the cliprect
      */
 
@@ -2055,9 +2070,13 @@ static int SDLCALL render_testTextureState(void *arg)
     dst.y += 1;
 
     /* Step 3: nearest stretch */
+    // Offset by a quarter pixel so the pixel center doesn't sample exactly on the texel boundary,
+    // where the nearest texel chosen varies between implementations.
+    dst.x = -0.25f;
     dst.w = 1;
     SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
     SDL_RenderTexture(renderer, texture, NULL, &dst);
+    dst.x = 0.0f;
     dst.y += 1;
 
     /* Step 4: linear stretch */

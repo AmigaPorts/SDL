@@ -68,12 +68,15 @@ struct SDL_WindowData
     HDC mdc;
     HINSTANCE hinstance;
     HBITMAP hbm;
-    HICON hicon;
+    HICON hicon_small;
+    HICON hicon_large;
     WNDPROC wndproc;
     HHOOK keyboard_hook;
+    bool keyboard_grabbed;
     WPARAM mouse_button_flags;
     LPARAM last_pointer_update;
     WCHAR high_surrogate;
+    float opacity;
     bool initializing;
     bool expected_resize;
     bool in_border_change;
@@ -115,6 +118,7 @@ extern void WIN_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window);
 extern bool WIN_GetWindowBordersSize(SDL_VideoDevice *_this, SDL_Window *window, int *top, int *left, int *bottom, int *right);
 extern void WIN_GetWindowSizeInPixels(SDL_VideoDevice *_this, SDL_Window *window, int *width, int *height);
 extern bool WIN_SetWindowOpacity(SDL_VideoDevice *_this, SDL_Window *window, float opacity);
+extern bool WIN_SetWindowMousePassthrough(SDL_VideoDevice *_this, SDL_Window *window, bool passthrough);
 extern void WIN_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window);
 extern void WIN_HideWindow(SDL_VideoDevice *_this, SDL_Window *window);
 extern void WIN_RaiseWindow(SDL_VideoDevice *_this, SDL_Window *window);
@@ -145,6 +149,8 @@ extern bool WIN_AdjustWindowRect(SDL_Window *window, int *x, int *y, int *width,
 extern bool WIN_AdjustWindowRectForHWND(HWND hwnd, LPRECT lpRect, UINT frame_dpi);
 extern bool WIN_SetWindowParent(SDL_VideoDevice *_this, SDL_Window *window, SDL_Window *parent);
 extern bool WIN_SetWindowModal(SDL_VideoDevice *_this, SDL_Window *window, bool modal);
+extern void WIN_UpdateKeyboardHooks(SDL_VideoDevice *_this);
+extern bool WIN_UsesCompatBorderlessWindowStyle(SDL_Window *window);
 
 // Ends C function definitions when using C++
 #ifdef __cplusplus

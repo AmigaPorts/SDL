@@ -147,6 +147,7 @@ testautomation: testautomation.o \
 		      testautomation_render.o \
 		      testautomation_sdltest.o \
 		      testautomation_stdlib.o \
+		      testautomation_storage.o \
 		      testautomation_subsystems.o \
 		      testautomation_surface.o \
 		      testautomation_time.o \

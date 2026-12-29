@@ -527,4 +527,12 @@ OS4_ThreadGetTimer(void)
     return NULL;
 }
 
+bool SDL_SYS_GetCurrentThreadName(char *buf, int buflen)
+{
+    struct Task *me = IExec->FindTask(NULL);
+    SDL_snprintf(buf, buflen, "%s", ((struct Node *)me)->ln_Name);
+    dprintf("%s\n", buf);
+    return true;
+}
+
 #endif // SDL_THREAD_AMIGAOS4

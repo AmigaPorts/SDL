@@ -759,6 +759,11 @@ SDL_AudioDevice *SDL_AddAudioDevice(bool recording, const char *name, const char
         spec.freq = (inspec->freq != 0) ? inspec->freq : default_freq;
     }
 
+    // We don't support more than 8 channels yet, so clamp that here
+    if (spec.channels > 8) {
+        spec.channels = 8;
+    }
+
     SDL_AudioDevice *device = recording ? CreateAudioRecordingDevice(name, container_id, unique_id, &spec, handle) : CreateAudioPlaybackDevice(name, container_id, unique_id, &spec, handle);
 
     // Add a device add event to the pending list, to be pushed when the event queue is pumped (away from any of our internal threads).
@@ -850,7 +855,7 @@ static void SDLCALL SDL_AudioDeviceDisconnected_OnMainThread(void *userdata)
     ReleaseAudioDevice(device);
 
     if (first_disconnect) {
-        if (pending.next) {  // NULL if event is disabled or disaster struck.
+        if (pending.next) {  // NULL if event is disabled or disaster struck.  !!! FIXME: this isn't checking if the event is disabled atm.
             SDL_LockRWLockForWriting(current_audio.subsystem_rwlock);
             SDL_assert(current_audio.pending_events_tail != NULL);
             SDL_assert(current_audio.pending_events_tail->next == NULL);
@@ -888,6 +893,7 @@ void SDL_AudioDeviceDisconnected(SDL_AudioDevice *device)
 
 static void SDL_AudioThreadDeinit_Default(SDL_AudioDevice *device) { /* no-op. */ }
 static bool SDL_AudioWaitDevice_Default(SDL_AudioDevice *device) { return true; /* no-op. */ }
+static void SDL_AudioUnblockWaitDevice_Default(SDL_AudioDevice *device) { /* no-op. */ }
 static bool SDL_AudioPlayDevice_Default(SDL_AudioDevice *device, const Uint8 *buffer, int buffer_size) { return true; /* no-op. */ }
 static bool SDL_AudioWaitRecordingDevice_Default(SDL_AudioDevice *device) { return true; /* no-op. */ }
 static void SDL_AudioFlushRecording_Default(SDL_AudioDevice *device) { /* no-op. */ }
@@ -945,6 +951,7 @@ static void CompleteAudioEntryPoints(void)
     FILL_STUB(ThreadInit);
     FILL_STUB(ThreadDeinit);
     FILL_STUB(WaitDevice);
+    FILL_STUB(UnblockWaitDevice);
     FILL_STUB(PlayDevice);
     FILL_STUB(GetDeviceBuf);
     FILL_STUB(WaitRecordingDevice);
@@ -1769,6 +1776,10 @@ static void ClosePhysicalAudioDevice(SDL_AudioDevice *device)
     }
 
     SDL_SetAtomicInt(&device->shutdown, 1);
+    if (device->thread) {
+        // Only a running device thread can be blocked in WaitDevice
+        device->UnblockWaitDevice(device);
+    }
 
     // YOU MUST PROTECT KEY POINTS WITH SerializePhysicalDeviceClose() WHILE THE THREAD JOINS
     SDL_UnlockMutex(device->lock);
@@ -1946,6 +1957,7 @@ static bool OpenPhysicalAudioDevice(SDL_AudioDevice *device, const SDL_AudioSpec
 
     // These start with the backend's implementation, but we might swap them out with zombie versions later.
     device->WaitDevice = current_audio.impl.WaitDevice;
+    device->UnblockWaitDevice = current_audio.impl.UnblockWaitDevice;
     device->PlayDevice = current_audio.impl.PlayDevice;
     device->GetDeviceBuf = current_audio.impl.GetDeviceBuf;
     device->WaitRecordingDevice = current_audio.impl.WaitRecordingDevice;

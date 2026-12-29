@@ -89,15 +89,7 @@ static SDL_Cursor *Android_CreateDefaultCursor(void)
 
 static SDL_Cursor *Android_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y)
 {
-    int custom_cursor;
-    SDL_Surface *converted;
-
-    converted = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ARGB8888);
-    if (!converted) {
-        return NULL;
-    }
-    custom_cursor = Android_JNI_CreateCustomCursor(converted, hot_x, hot_y);
-    SDL_DestroySurface(converted);
+    int custom_cursor = Android_JNI_CreateCustomCursor(surface, hot_x, hot_y);
     if (!custom_cursor) {
         SDL_Unsupported();
         return NULL;
@@ -223,6 +215,11 @@ void Android_OnMouse(SDL_Window *window, int state, int action, float x, float y
     if (!window) {
         return;
     }
+
+    // We don't get mouse hotplug notifications, so register the mouse the
+    // first time we see input from it. This makes the mouse ID reported in
+    // relative mode valid for SDL_GetMouseNameForID() and SDL_GetMice().
+    SDL_AddMouse(SDL_DEFAULT_MOUSE_ID, NULL);
 
     switch (action) {
     case ACTION_MOVE:

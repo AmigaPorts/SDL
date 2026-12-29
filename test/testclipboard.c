@@ -21,6 +21,7 @@ static SDL_Renderer *renderer = NULL;
 
 static const char *mime_types[] = {
     "text/plain",
+    "text/html",
     "image/png",
 };
 
@@ -35,6 +36,10 @@ static const void *ClipboardDataCallback(void *userdata, const char *mime_type, 
         const char *text = "Hello world!";
         *size = SDL_strlen(text);
         return text;
+    } else if (SDL_strcmp(mime_type, "text/html") == 0) {
+        const char *html = "<b>Hello</b> <i>world!</i>";
+        *size = SDL_strlen(html);
+        return html;
     } else if (SDL_strcmp(mime_type, "image/png") == 0) {
         *size = icon_png_len;
         return icon_png;
@@ -168,17 +173,13 @@ static float PrintClipboardImage(float x, float y, const char *mime_type)
             bool rendered = false;
             SDL_IOStream *stream = SDL_IOFromConstMem(data, size);
             if (stream) {
-                SDL_Surface *surface = SDL_LoadSurface_IO(stream, false);
-                if (surface) {
-                    SDL_Texture *texture = SDL_CreateTextureFromSurface(renderer, surface);
-                    if (texture) {
-                        SDL_GetTextureSize(texture, &w, &h);
+                SDL_Texture *texture = SDL_LoadTexture_IO(renderer, stream, false);
+                if (texture) {
+                    SDL_GetTextureSize(texture, &w, &h);
 
-                        SDL_FRect dst = { x, y, w, h };
-                        rendered = SDL_RenderTexture(renderer, texture, NULL, &dst);
-                        SDL_DestroyTexture(texture);
-                    }
-                    SDL_DestroySurface(surface);
+                    SDL_FRect dst = { x, y, w, h };
+                    rendered = SDL_RenderTexture(renderer, texture, NULL, &dst);
+                    SDL_DestroyTexture(texture);
                 }
                 SDL_CloseIO(stream);
             }

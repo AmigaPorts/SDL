@@ -5,19 +5,13 @@ if(NOT DEFINED CMAKE_BUILD_TYPE)
 endif()
 
 # See docs/release_checklist.md
-project(SDL3 LANGUAGES C VERSION "3.5.0")
+project(SDL3 LANGUAGES C VERSION "3.5.3")
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
   set(SDL3_MAINPROJECT ON)
 else()
   set(SDL3_MAINPROJECT OFF)
 endif()
-
-# Add UTF-8 encoding support for MSVC compiler.
-# This ensures that the MSVC compiler interprets source files as UTF-8 encoded,
-# which is useful for projects containing non-ASCII characters in source files.
-add_compile_options("$<$<C_COMPILER_ID:MSVC>:/utf-8>")
-add_compile_options("$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
 
 # By default, configure SDL3 in RelWithDebInfo configuration
 if(SDL3_MAINPROJECT)
@@ -294,6 +288,11 @@ endif()
 
 set(SDL_VULKAN_DEFAULT ON)
 
+set(SDL_WGPU_DEFAULT OFF)
+if(EMSCRIPTEN)
+  set(SDL_WGPU_DEFAULT ON)
+endif()
+
 set(SDL_X11_XRANDR_DEFAULT ON)
 if(SOLARIS)
   set(SDL_VULKAN_DEFAULT OFF)
@@ -334,6 +333,7 @@ set_option(SDL_LIBICONV            "Prefer iconv() from libiconv, if available, 
 set_option(SDL_GCC_ATOMICS         "Use gcc builtin atomics" ${SDL_GCC_ATOMICS_DEFAULT})
 dep_option(SDL_DBUS                "Enable D-Bus support" ON "${UNIX_SYS}" OFF)
 dep_option(SDL_LIBURING            "Enable liburing support" ON "${UNIX_SYS}" OFF)
+dep_option(SDL_LIBURING_SHARED     "Dynamically load liburing support" ON "SDL_LIBURING;SDL_DEPS_SHARED" OFF)
 dep_option(SDL_DISKAUDIO           "Support the disk writer audio driver" ON "SDL_AUDIO" OFF)
 dep_option(SDL_DUMMYAUDIO          "Support the dummy audio driver" ON "SDL_AUDIO" OFF)
 dep_option(SDL_DUMMYVIDEO          "Use dummy video driver" ON "SDL_VIDEO" OFF)
@@ -387,9 +387,10 @@ dep_option(SDL_RENDER_METAL        "Enable the Metal render driver" ON "SDL_REND
 dep_option(SDL_RENDER_GPU          "Enable the SDL_GPU render driver" ON "SDL_RENDER;SDL_GPU" OFF)
 dep_option(SDL_VIVANTE             "Use Vivante EGL video driver" ON "${UNIX_SYS};SDL_CPU_ARM32" OFF)
 dep_option(SDL_VULKAN              "Enable Vulkan support" "${SDL_VULKAN_DEFAULT}" "SDL_VIDEO;ANDROID OR APPLE OR LINUX OR FREEBSD OR OPENBSD OR WINDOWS OR CYGWIN OR OHOS" OFF)
+dep_option(SDL_WEBGPU              "Enable experimental WebGPU support" "${SDL_WGPU_DEFAULT}" "SDL_GPU;WINDOWS OR UNIX OR EMSCRIPTEN;NOT APPLE" OFF)
+dep_option(SDL_WEBGPU_EMSCRIPTEN   "Allow SDL to automatically link with Emscripten's WebGPU implementation" ON "SDL_WEBGPU;EMSCRIPTEN" OFF)
 dep_option(SDL_RENDER_VULKAN       "Enable the Vulkan render driver" ON "SDL_RENDER;SDL_VULKAN" OFF)
 dep_option(SDL_METAL               "Enable Metal support" ON "APPLE" OFF)
-set_option(SDL_OPENVR              "Use OpenVR video driver" OFF)
 dep_option(SDL_KMSDRM              "Use KMS DRM video driver" ${UNIX_SYS} "SDL_VIDEO" OFF)
 dep_option(SDL_KMSDRM_SHARED       "Dynamically load KMS DRM support" ON "SDL_KMSDRM;SDL_DEPS_SHARED" OFF)
 set_option(SDL_OFFSCREEN           "Use offscreen video driver" ON)
@@ -415,9 +416,9 @@ endif()
 
 set(SDL_VENDOR_INFO "" CACHE STRING "Vendor name and/or version to add to SDL_REVISION")
 
-if(DEFINED CACHE{SDL_SHARED} OR DEFINED CACHE{SDL_STATIC})
-  cmake_dependent_option(SDL_SHARED "Build a shared version of the library" ${SDL_SHARED_DEFAULT} SDL_SHARED_AVAILABLE OFF)
-  cmake_dependent_option(SDL_STATIC "Build a static version of the library" ${SDL_STATIC_DEFAULT} SDL_STATIC_AVAILABLE OFF)
+if(SDL3_MAINPROJECT OR DEFINED CACHE{SDL_SHARED} OR DEFINED CACHE{SDL_STATIC})
+  cmake_dependent_option(SDL_SHARED "Build a shared version of the library" ${SDL_SHARED_DEFAULT} "${SDL_SHARED_AVAILABLE}" OFF)
+  cmake_dependent_option(SDL_STATIC "Build a static version of the library" ${SDL_STATIC_DEFAULT} "${SDL_STATIC_AVAILABLE}" OFF)
 else()
   if(NOT DEFINED SDL_SHARED)
     set(SDL_SHARED ${SDL_SHARED_DEFAULT})
@@ -506,6 +507,8 @@ if(MSVC)
     endforeach(flag_var)
   endif()
 endif()
+
+set(SDL_LINKER_LANGUAGE_CXX FALSE)
 
 if(SDL_SHARED)
   add_library(SDL3-shared SHARED)
@@ -1113,16 +1116,13 @@ if(SDL_LIBC)
   set(headers_to_check
     float.h
     iconv.h
-    inttypes.h
     limits.h
     malloc.h
     math.h
     memory.h
     signal.h
     stdarg.h
-    stdbool.h
     stddef.h
-    stdint.h
     stdio.h
     stdlib.h
     string.h
@@ -1176,6 +1176,9 @@ if(SDL_LIBC)
   if(HAVE_LIBM)
     sdl_link_dependency(math LIBS m)
     list(APPEND CMAKE_REQUIRED_LIBRARIES m)
+  endif()
+  if(UNIX)
+    list(APPEND CMAKE_REQUIRED_DEFINITIONS -D_LARGEFILE64_SOURCE=1)
   endif()
   foreach(_FN IN LISTS symbols_to_check)
     string(TOUPPER ${_FN} _UPPER)
@@ -1487,6 +1490,7 @@ endif()
 
 # Platform-specific options and settings
 if(ANDROID)
+  set(SDL_LINKER_LANGUAGE_CXX TRUE)
   list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake/android")
 
   sdl_glob_sources(
@@ -1894,6 +1898,7 @@ elseif(EMSCRIPTEN)
   # project. Uncomment at will for verbose cross-compiling -I/../ path info.
   sdl_compile_options(PRIVATE "-Wno-warn-absolute-paths")
 
+  CheckWebGPU()
   if(NOT SDL_EMSCRIPTEN_PERSISTENT_PATH STREQUAL "")
     set(SDL_EMSCRIPTEN_PERSISTENT_PATH_STRING "${SDL_EMSCRIPTEN_PERSISTENT_PATH}")
     sdl_link_dependency(idbfs LIBS idbfs.js)
@@ -2087,10 +2092,10 @@ elseif(UNIX AND NOT (APPLE OR RISCOS OR HAIKU OR CYGWIN))
     CheckOpenGL()
     CheckOpenGLES()
     CheckWayland()
-    CheckOpenVR()
     CheckVivante()
     CheckVulkan()
     CheckQNXScreen()
+    CheckWebGPU()
   endif()
 
   if(SDL_TRAY)
@@ -2220,15 +2225,8 @@ elseif(UNIX AND NOT (APPLE OR RISCOS OR HAIKU OR CYGWIN))
         set(SDL_USE_IME 1)
       endif()
 
-      if(SDL_LIBURING)
-        pkg_search_module(LIBURING liburing-ffi)
-        find_path(HAVE_LIBURING_H NAMES liburing.h)
-        if(LIBURING_FOUND AND HAVE_LIBURING_H)
-          set(HAVE_LIBURING_LIBURING_H TRUE)
-          sdl_include_directories(PRIVATE SYSTEM ${LIBURING_INCLUDE_DIRS})
-          set(HAVE_LIBURING TRUE)
-        endif()
-      endif()
+      CheckLiburing()
+
       if((FREEBSD OR NETBSD) AND NOT HAVE_INOTIFY)
         set(LibInotify_PKG_CONFIG_SPEC libinotify)
         pkg_check_modules(PC_LIBINOTIFY IMPORTED_TARGET ${LibInotify_PKG_CONFIG_SPEC})
@@ -2531,6 +2529,10 @@ elseif(WINDOWS OR CYGWIN)
       set_property(SOURCE "${SDL3_SOURCE_DIR}/src/core/windows/gameinput/gameinput.cpp" APPEND PROPERTY COMPILE_OPTIONS "-fno-exceptions")
       set_property(SOURCE "${SDL3_SOURCE_DIR}/src/core/windows/gameinput/gameinput.cpp" PROPERTY SKIP_PRECOMPILE_HEADERS 1)
     endif()
+  elseif(MSVC AND NOT SDL_LIBC)
+    # Disable C++ EH to avoid dependency on `__CxxFrameHandler4`
+    set_property(SOURCE "${SDL3_SOURCE_DIR}/src/core/windows/gameinput/gameinput.cpp" APPEND PROPERTY COMPILE_OPTIONS "-EHs-c-")
+    set_property(SOURCE "${SDL3_SOURCE_DIR}/src/core/windows/gameinput/gameinput.cpp" PROPERTY SKIP_PRECOMPILE_HEADERS 1)
   endif()
   set(SDL_GAMEINPUT_DYNAMIC 0)
 
@@ -2581,8 +2583,6 @@ elseif(WINDOWS OR CYGWIN)
       "${SDL3_SOURCE_DIR}/src/video/windows/*.cpp"
       "${SDL3_SOURCE_DIR}/src/video/windows/*.h"
     )
-
-    CheckOpenVR()
 
     if(SDL_RENDER_D3D AND HAVE_D3D9_H)
       set(SDL_VIDEO_RENDER_D3D 1)
@@ -2694,6 +2694,10 @@ elseif(WINDOWS OR CYGWIN)
         set(HAVE_RENDER_VULKAN TRUE)
       endif()
     endif()
+
+    if(SDL_WEBGPU)
+      CheckWebGPU()
+    endif()
   endif()
 
   if(SDL_TRAY)
@@ -2764,6 +2768,7 @@ elseif(APPLE)
   if(MACOS)
     sdl_glob_sources(
       "${SDL3_SOURCE_DIR}/src/core/macos/*.c"
+      "${SDL3_SOURCE_DIR}/src/core/macos/*.m"
       "${SDL3_SOURCE_DIR}/src/core/macos/*.h"
     )
   endif()
@@ -3117,6 +3122,7 @@ elseif(APPLE)
   endif()
 
 elseif(HAIKU)
+  set(SDL_LINKER_LANGUAGE_CXX TRUE)
   enable_language(CXX)
   if(SDL_AUDIO)
     set(SDL_AUDIO_DRIVER_HAIKU 1)
@@ -3760,6 +3766,9 @@ if (SDL_DIALOG)
   if(ANDROID)
     sdl_sources(${SDL3_SOURCE_DIR}/src/dialog/android/SDL_androiddialog.c)
     set(HAVE_SDL_DIALOG TRUE)
+  elseif(EMSCRIPTEN)
+    sdl_sources(${SDL3_SOURCE_DIR}/src/dialog/emscripten/SDL_emscriptendialog.c)
+    set(HAVE_SDL_DIALOG TRUE)
   elseif(UNIX AND NOT (APPLE OR RISCOS OR HAIKU OR CYGWIN))
     sdl_sources(${SDL3_SOURCE_DIR}/src/dialog/unix/SDL_unixdialog.c)
     sdl_sources(${SDL3_SOURCE_DIR}/src/dialog/unix/SDL_portaldialog.c)
@@ -3872,6 +3881,14 @@ if(SDL_GPU)
       "${SDL3_SOURCE_DIR}/src/gpu/vulkan/*.h"
     )
     set(SDL_GPU_VULKAN 1)
+    set(HAVE_SDL_GPU TRUE)
+  endif()
+  if(SDL_VIDEO_WEBGPU)
+    sdl_glob_sources(
+      "${SDL3_SOURCE_DIR}/src/gpu/webgpu/*.c"
+      "${SDL3_SOURCE_DIR}/src/gpu/webgpu/*.h"
+    )
+    set(SDL_GPU_WEBGPU 1)
     set(HAVE_SDL_GPU TRUE)
   endif()
   if(SDL_VIDEO_METAL)

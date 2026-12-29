@@ -134,8 +134,10 @@ struct SDL_WindowData
         struct wl_event_queue *queue;
         struct wl_surface *surface_wrapper;
         struct wl_callback *frame_callback;
+        struct wp_commit_timer_v1 *commit_timer;
+        struct wp_fifo_v1 *fifo;
         SDL_AtomicInt swap_interval_ready;
-        bool vsync;
+        int vsync;
     } presentation;
 
     SDL_DisplayData **outputs;
@@ -228,6 +230,7 @@ struct SDL_WindowData
         int hint;
         int purpose;
         bool active;
+        bool enable_panel;
     } text_input_props;
 
     SDL_Rect explicit_geometry;
@@ -235,11 +238,10 @@ struct SDL_WindowData
     int pending_state_deadline_count;
     Uint64 last_focus_event_time_ns;
     Uint64 last_resize_event_time_ns;
-    int icc_fd;
+    void *icc_data;
     Uint32 icc_size;
     bool floating;
     bool suspended;
-    bool resizing;
     bool active;
     bool pending_state_commit;
     bool limits_changed;
@@ -249,7 +251,6 @@ struct SDL_WindowData
     bool showing_window;
     bool fullscreen_was_positioned;
     bool show_hide_sync_required;
-    bool updating_size;
     bool scale_to_display;
     bool reparenting_required;
     bool double_buffer;
@@ -284,6 +285,7 @@ extern SDL_DisplayID Wayland_GetDisplayForWindow(SDL_VideoDevice *_this, SDL_Win
 extern bool Wayland_SetWindowParent(SDL_VideoDevice *_this, SDL_Window *window, SDL_Window *parent_window);
 extern bool Wayland_SetWindowModal(SDL_VideoDevice *_this, SDL_Window *window, bool modal);
 extern bool Wayland_SetWindowOpacity(SDL_VideoDevice *_this, SDL_Window *window, float opacity);
+extern bool Wayland_SetWindowMousePassthrough(SDL_VideoDevice *_this, SDL_Window *window, bool passthrough);
 extern void Wayland_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window *window);
 extern void Wayland_ShowWindowSystemMenu(SDL_Window *window, int x, int y);
 extern void Wayland_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window);

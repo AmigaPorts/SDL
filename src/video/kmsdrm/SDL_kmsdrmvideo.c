@@ -179,20 +179,23 @@ static int get_driindex(void)
 
 static void CalculateRefreshRate(drmModeModeInfo *mode, int *numerator, int *denominator)
 {
-    *numerator = mode->clock * 1000;
-    *denominator = mode->htotal * mode->vtotal;
+    // The clock is in kHz, so the pixel clock in Hz can exceed INT_MAX for high bandwidth modes (e.g. 4K at 240 Hz)
+    Uint64 num = (Uint64)mode->clock * 1000;
+    Uint64 den = (Uint64)mode->htotal * mode->vtotal;
 
     if (mode->flags & DRM_MODE_FLAG_INTERLACE) {
-        *numerator *= 2;
+        num *= 2;
     }
 
     if (mode->flags & DRM_MODE_FLAG_DBLSCAN) {
-        *denominator *= 2;
+        den *= 2;
     }
 
     if (mode->vscan > 1) {
-        *denominator *= mode->vscan;
+        den *= mode->vscan;
     }
+
+    SDL_ReduceFraction(num, den, numerator, denominator);
 }
 
 
@@ -343,16 +346,15 @@ static void get_planes_info(SDL_VideoDevice *_this, SDL_DisplayData *dispdata)
 }
 #endif
 
-/* Get the plane_id of a plane that is of the specified plane type (primary,
-   overlay, cursor...) and can use specified CRTC. */
-static int get_plane_id(SDL_VideoDevice *_this, unsigned int crtc_id, uint32_t plane_type)
+// Get the plane_id of a plane that is of the specified plane type (primary, overlay, cursor...)
+// and can use specified CRTC, or 0 if one can't be found.
+static uint32_t get_plane_id(SDL_VideoDevice *_this, unsigned int crtc_id, uint32_t plane_type)
 {
     drmModeRes *resources = NULL;
     drmModePlaneResPtr plane_resources = NULL;
     uint32_t i, j;
     unsigned int crtc_index = 0;
-    int ret = -EINVAL;
-    int found = 0;
+    uint32_t result = 0;
 
     SDL_VideoData *viddata = ((SDL_VideoData *)_this->internal);
 
@@ -369,11 +371,12 @@ static int get_plane_id(SDL_VideoDevice *_this, unsigned int crtc_id, uint32_t p
 
     plane_resources = KMSDRM_drmModeGetPlaneResources(viddata->drm_fd);
     if (!plane_resources) {
-        return SDL_SetError("drmModeGetPlaneResources failed.");
+        KMSDRM_drmModeFreeResources(resources);
+        return 0;
     }
 
     /* Iterate on all the available planes. */
-    for (i = 0; (i < plane_resources->count_planes) && !found; i++) {
+    for (i = 0; (i < plane_resources->count_planes) && !result; i++) {
 
         uint32_t plane_id = plane_resources->planes[i];
 
@@ -387,18 +390,16 @@ static int get_plane_id(SDL_VideoDevice *_this, unsigned int crtc_id, uint32_t p
 
             drmModeObjectPropertiesPtr props = KMSDRM_drmModeObjectGetProperties(
                 viddata->drm_fd, plane_id, DRM_MODE_OBJECT_PLANE);
-            ret = plane_id;
 
             /* Iterate on the plane props to find the type of the plane,
                to see if it's of the type we want. */
-            for (j = 0; j < props->count_props; j++) {
+            for (j = 0; j < props->count_props && !result; j++) {
 
-                drmModePropertyPtr p = KMSDRM_drmModeGetProperty(viddata->drm_fd,
-                    props->props[j]);
+                drmModePropertyPtr p = KMSDRM_drmModeGetProperty(viddata->drm_fd, props->props[j]);
 
                 if ((SDL_strcmp(p->name, "type") == 0) && (props->prop_values[j] == plane_type)) {
                     /* found our plane, use that: */
-                    found = 1;
+                    result = plane_id;
                 }
 
                 KMSDRM_drmModeFreeProperty(p);
@@ -413,7 +414,7 @@ static int get_plane_id(SDL_VideoDevice *_this, unsigned int crtc_id, uint32_t p
     KMSDRM_drmModeFreePlaneResources(plane_resources);
     KMSDRM_drmModeFreeResources(resources);
 
-    return ret;
+    return result;
 }
 
 /* Setup a plane and it's props. */
@@ -431,7 +432,6 @@ bool setup_plane(SDL_VideoDevice *_this, SDL_DisplayData *dispdata, KMSDRM_plane
 
     /* Get plane ID for a given CRTC and plane type. */
     plane_id = get_plane_id(_this, dispdata->crtc.crtc->crtc_id, plane_type);
-
     if (!plane_id) {
         ret = SDL_SetError("Invalid Plane ID");
         goto cleanup;
@@ -684,6 +684,7 @@ static SDL_VideoDevice *KMSDRM_CreateDevice(void)
     device->RestoreWindow = KMSDRM_RestoreWindow;
     device->DestroyWindow = KMSDRM_DestroyWindow;
     device->SetWindowFocusable = KMSDRM_SetWindowFocusable;
+    device->ReconfigureWindow = KMSDRM_ReconfigureWindow;
 
     device->GL_LoadLibrary = KMSDRM_GLES_LoadLibrary;
     device->GL_GetProcAddress = KMSDRM_GLES_GetProcAddress;
@@ -706,6 +707,9 @@ static SDL_VideoDevice *KMSDRM_CreateDevice(void)
 
     device->PumpEvents = KMSDRM_PumpEvents;
     device->free = KMSDRM_DeleteDevice;
+
+    // The window covers the whole display and the mouse can't leave it
+    device->device_caps = VIDEO_DEVICE_CAPS_WINDOWS_CANT_LOSE_FOCUS;
 
     return device;
 
@@ -1545,6 +1549,10 @@ static bool KMSDRM_GBMInit(SDL_VideoDevice *_this, SDL_DisplayData *dispdata)
     }
 
     viddata->is_atomic = set_client_atomic_caps(viddata->drm_fd);
+    if (!viddata->is_atomic) {
+        // Set DRM_CLIENT_CAP_UNIVERSAL_PLANES so we can check plane formats
+        KMSDRM_drmSetClientCap(viddata->drm_fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1);
+    }
 
     // Set the FD as current DRM master.
     KMSDRM_drmSetMaster(viddata->drm_fd);
@@ -1558,7 +1566,12 @@ static bool KMSDRM_GBMInit(SDL_VideoDevice *_this, SDL_DisplayData *dispdata)
         // crtc and connector, because these are used in this function.
         result = setup_plane(_this, dispdata, &dispdata->display_plane, DRM_PLANE_TYPE_PRIMARY);
         if (!result) {
-            SDL_SetError("can't find suitable display plane.");
+            if (viddata->is_atomic) {
+                SDL_SetError("can't find suitable display plane.");
+            } else {
+                // We couldn't select the plane format, but continue with whatever we can get
+                result = true;
+            }
         }
     }
 
@@ -1574,9 +1587,6 @@ static void KMSDRM_GBMDeinit(SDL_VideoDevice *_this, SDL_DisplayData *dispdata)
 
     // Free display plane
     free_plane(&dispdata->display_plane);
-
-    // Free cursor plane (if still not freed)
-    free_plane(&dispdata->cursor_plane);
 
     /* Destroy GBM device. GBM surface is destroyed by DestroySurfaces(),
        already called when we get here. */
@@ -1735,11 +1745,17 @@ static void KMSDRM_GetModeToSet(SDL_Window *window, drmModeModeInfo *out_mode)
 {
     SDL_VideoDisplay *display = SDL_GetVideoDisplayForWindow(window);
     SDL_DisplayData *dispdata = display->internal;
+    SDL_WindowData *windata = window->internal;
 
     if (window->fullscreen_exclusive) {
         *out_mode = dispdata->fullscreen_mode;
+    } else if (windata->fullscreen) {
+        // Fullscreen desktop windows keep the desktop mode, whatever their windowed size is
+        *out_mode = dispdata->original_mode;
     } else {
-        drmModeModeInfo *mode = KMSDRM_GetClosestDisplayMode(display, window->windowed.w, window->windowed.h);
+        const int w = window->last_size_pending ? window->pending.w : window->windowed.w;
+        const int h = window->last_size_pending ? window->pending.h : window->windowed.h;
+        drmModeModeInfo *mode = KMSDRM_GetClosestDisplayMode(display, w, h);
         if (mode) {
             *out_mode = *mode;
         } else {
@@ -1764,25 +1780,39 @@ static void KMSDRM_DirtySurfaces(SDL_Window *window)
     SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, mode.hdisplay, mode.vdisplay);
 }
 
+static bool KMSDRM_PlaneSupportsFormat(const KMSDRM_plane *plane, uint32_t format)
+{
+    if (!plane || !plane->plane) {
+        // We don't know, try this format anyway
+        return true;
+    }
+
+    for (uint32_t i = 0; i < plane->plane->count_formats; i++) {
+        if (plane->plane->formats[i] == format) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* This determines the size of the fb, which comes from the GBM surface
    that we create here. */
 bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
 {
     static const struct { uint32_t fmt; const char *name; int r; int g; int b; int a; } gbm_formats[] = {
-        // !!! FIXME: I have no idea if this is a good preferred order for this list.
         #define FMT(name, r, g, b, a) { GBM_FORMAT_##name, #name, r, g, b, a }
         FMT(ARGB8888, 8, 8, 8, 8),
         FMT(ABGR8888, 8, 8, 8, 8),
         FMT(BGRA8888, 8, 8, 8, 8),
         FMT(RGBA8888, 8, 8, 8, 8),
-        FMT(BGRX8888, 8, 8, 8, 0),
-        FMT(RGBX8888, 8, 8, 8, 0),
         FMT(XRGB8888, 8, 8, 8, 0),
         FMT(XBGR8888, 8, 8, 8, 0),
-        FMT(RGBA1010102, 10, 10, 10, 2),
-        FMT(BGRA1010102, 10, 10, 10, 2),
+        FMT(BGRX8888, 8, 8, 8, 0),
+        FMT(RGBX8888, 8, 8, 8, 0),
         FMT(ARGB2101010, 10, 10, 10, 2),
         FMT(ABGR2101010, 10, 10, 10, 2),
+        FMT(RGBA1010102, 10, 10, 10, 2),
+        FMT(BGRA1010102, 10, 10, 10, 2),
         FMT(XRGB2101010, 10, 10, 10, 0),
         FMT(XBGR2101010, 10, 10, 10, 0),
         FMT(RGBX1010102, 10, 10, 10, 0),
@@ -1817,10 +1847,14 @@ bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
     for (int i = 0; i < SDL_arraysize(gbm_formats); i++) {
         const uint32_t surface_fmt = gbm_formats[i].fmt;
 
-        SDL_Log("KMSDRM: Trying format GBM_FORMAT_%s", gbm_formats[i].name);
+        //SDL_Log("KMSDRM: Trying format GBM_FORMAT_%s", gbm_formats[i].name);
 
         if (!KMSDRM_gbm_device_is_format_supported(viddata->gbm_dev, surface_fmt, surface_flags)) {
-            SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: GBM_FORMAT_%s is not supported.", gbm_formats[i].name);
+            //SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: GBM_FORMAT_%s is not supported.", gbm_formats[i].name);
+            continue;  // try the next one.
+        }
+
+        if (!KMSDRM_PlaneSupportsFormat(dispdata->display_plane, surface_fmt)) {
             continue;  // try the next one.
         }
 
@@ -1889,6 +1923,24 @@ bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
     }
 
     return result;
+}
+
+// Called from SwapWindow when the surfaces have been marked dirty.
+// Returns true if the surfaces were recreated and a modeset is needed.
+bool KMSDRM_UpdateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    SDL_WindowData *windata = window->internal;
+    SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
+    drmModeModeInfo mode;
+
+    KMSDRM_GetModeToSet(window, &mode);
+    if (windata->gs && SDL_memcmp(&mode, &dispdata->mode, sizeof(mode)) == 0) {
+        windata->egl_surface_dirty = false;
+        return false;
+    }
+
+    KMSDRM_CreateSurfaces(_this, window);
+    return true;
 }
 
 #ifdef SDL_INPUT_LINUXEV
@@ -2036,25 +2088,13 @@ bool KMSDRM_SetDisplayMode(SDL_VideoDevice *_this, SDL_VideoDisplay *display, SD
     return true;
 }
 
-void KMSDRM_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
+static void DestroyWindowGPUState(SDL_VideoDevice *_this, SDL_Window *window, SDL_DisplayData *dispdata)
 {
     SDL_WindowData *windata = window->internal;
-    SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
-    SDL_VideoData *viddata;
-    bool is_vulkan = window->flags & SDL_WINDOW_VULKAN; // Is this a VK window?
-    unsigned int i, j;
-
-    if (!windata) {
-        return;
-    }
-
-    // restore vrr state
-    KMSDRM_CrtcSetVrr(windata->viddata->drm_fd, dispdata->crtc.crtc->crtc_id, dispdata->saved_vrr);
-
-    viddata = windata->viddata;
+    SDL_VideoData *viddata = windata->viddata;
+    const bool is_vulkan = window->flags & SDL_WINDOW_VULKAN; // Is this a VK window?
 
     if (!is_vulkan && viddata->gbm_init) {
-
         // Destroy cursor GBM BO of the display of this window.
         KMSDRM_DestroyCursorBO(_this, SDL_GetVideoDisplayForWindow(window));
 
@@ -2079,25 +2119,39 @@ void KMSDRM_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
         }
 
     } else {
-
         // If we were in Vulkan mode, get out of it.
         if (viddata->vulkan_mode) {
             viddata->vulkan_mode = false;
         }
     }
+}
+
+void KMSDRM_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    SDL_WindowData *windata = window->internal;
+    if (!windata) {
+        return;
+    }
+
+    SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
+    SDL_VideoData *viddata = windata->viddata;
+
+    // restore vrr state
+    KMSDRM_CrtcSetVrr(viddata->drm_fd, dispdata->crtc.crtc->crtc_id, dispdata->saved_vrr);
+
+    DestroyWindowGPUState(_this, window, dispdata);
 
     /********************************************/
     // Remove from the internal SDL window list
     /********************************************/
 
-    for (i = 0; i < viddata->num_windows; i++) {
+    for (unsigned int i = 0; i < viddata->num_windows; i++) {
         if (viddata->windows[i] == window) {
             viddata->num_windows--;
 
-            for (j = i; j < viddata->num_windows; j++) {
+            for (unsigned int j = i; j < viddata->num_windows; j++) {
                 viddata->windows[j] = viddata->windows[j + 1];
             }
-
             break;
         }
     }
@@ -2118,12 +2172,7 @@ bool KMSDRM_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Propert
 {
     SDL_WindowData *windata = NULL;
     SDL_VideoData *viddata = _this->internal;
-    SDL_VideoDisplay *display = SDL_GetVideoDisplayForWindow(window);
-    SDL_DisplayData *dispdata = display->internal;
-    bool is_vulkan = window->flags & SDL_WINDOW_VULKAN; // Is this a VK window?
-    bool vulkan_mode = viddata->vulkan_mode;            // Do we have any Vulkan windows?
-    NativeDisplayType egl_display;
-    drmModeModeInfo *mode;
+    const bool is_vulkan = window->flags & SDL_WINDOW_VULKAN; // Is this a VK window?
     bool result = true;
 
     // Allocate window internal data
@@ -2142,82 +2191,8 @@ bool KMSDRM_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Propert
         windata->double_buffer = true;
     }
 
-    if (!is_vulkan && !vulkan_mode) { // NON-Vulkan block.
-
-        /* Maybe you didn't ask for an OPENGL window, but that's what you will get.
-           See following comments on why. */
-        window->flags |= SDL_WINDOW_OPENGL;
-
-        if (!(viddata->gbm_init)) {
-
-            /* After SDL_CreateWindow, most SDL programs will do SDL_CreateRenderer(),
-               which will in turn call GL_CreateRenderer() or GLES2_CreateRenderer().
-               In order for the GL_CreateRenderer() or GLES2_CreateRenderer() call to
-               succeed without an unnecessary window re-creation, we must:
-               -Mark the window as being OPENGL
-               -Load the GL library (which can't be done until the GBM device has been
-                created, so we have to do it here instead of doing it on VideoInit())
-                and mark it as loaded by setting gl_config.driver_loaded to 1.
-               So if you ever see KMSDRM_CreateWindow() to be called two times in tests,
-               don't be shy to debug GL_CreateRenderer() or GLES2_CreateRenderer()
-               to find out why!
-             */
-
-            /* Reopen FD, create gbm dev, setup display plane, etc,.
-               but only when we come here for the first time,
-               and only if it's not a VK window. */
-            if (!KMSDRM_GBMInit(_this, dispdata)) {
-                return SDL_SetError("Can't init GBM on window creation.");
-            }
-        }
-
-        /* Manually load the GL library. KMSDRM_EGL_LoadLibrary() has already
-           been called by SDL_CreateWindow() but we don't do anything there,
-           our KMSDRM_EGL_LoadLibrary() is a dummy precisely to be able to load it here.
-           If we let SDL_CreateWindow() load the lib, it would be loaded
-           before we call KMSDRM_GBMInit(), causing all GLES programs to fail. */
-        if (!_this->egl_data) {
-            egl_display = (NativeDisplayType)_this->internal->gbm_dev;
-            if (!SDL_EGL_LoadLibrary(_this, NULL, egl_display)) {
-                // Try again with OpenGL ES 2.0
-                _this->gl_config.profile_mask = SDL_GL_CONTEXT_PROFILE_ES;
-                _this->gl_config.major_version = 2;
-                _this->gl_config.minor_version = 0;
-                if (!SDL_EGL_LoadLibrary(_this, NULL, egl_display)) {
-                    return SDL_SetError("Can't load EGL/GL library on window creation.");
-                }
-            }
-
-            _this->gl_config.driver_loaded = 1;
-        }
-
-        /* Create the cursor BO for the display of this window,
-           now that we know this is not a VK window. */
-        KMSDRM_CreateCursorBO(display);
-
-        /* Create and set the default cursor for the display
-           of this window, now that we know this is not a VK window. */
-        KMSDRM_InitMouse(_this, display);
-
-        /* The FULLSCREEN flags are cut out from window->flags at this point,
-           so we can't know if a window is fullscreen or not, hence all windows
-           are considered "windowed" at this point of their life.
-           If a window is fullscreen, SDL internals will call
-           KMSDRM_SetWindowFullscreen() to reconfigure it if necessary. */
-        mode = KMSDRM_GetClosestDisplayMode(display, window->windowed.w, window->windowed.h);
-
-        if (mode) {
-            dispdata->fullscreen_mode = *mode;
-        } else {
-            dispdata->fullscreen_mode = dispdata->original_mode;
-        }
-
-        /* Create the window surfaces with the size we have just chosen.
-           Needs the window driverdata in place. */
-        if (!KMSDRM_CreateSurfaces(_this, window)) {
-            return false;
-        }
-    } // NON-Vulkan block ends.
+    // set up initial OpenGL/Vulkan state, if the window requested it.
+    KMSDRM_ReconfigureWindow(_this, window, window->flags);
 
     /* Add window to the internal list of tracked windows. Note, while it may
        seem odd to support multiple fullscreen windows, some apps create an
@@ -2262,6 +2237,80 @@ bool KMSDRM_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Propert
     return result;
 }
 
+bool KMSDRM_ReconfigureWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_WindowFlags flags)
+{
+    SDL_VideoData *viddata = _this->internal;
+    SDL_VideoDisplay *display = SDL_GetVideoDisplayForWindow(window);
+    SDL_DisplayData *dispdata = display->internal;
+
+    if ( (((flags & SDL_WINDOW_OPENGL) == 0) && viddata->gbm_init) ||
+         (((flags & SDL_WINDOW_VULKAN) == 0) && viddata->vulkan_mode) ) {
+        DestroyWindowGPUState(_this, window, dispdata);
+    }
+
+    if (flags & SDL_WINDOW_OPENGL) {
+        if (!(viddata->gbm_init)) {
+            /* Reopen FD, create gbm dev, setup display plane, etc,.
+               but only when we come here for the first time,
+               and only if it's not a VK window. */
+            if (!KMSDRM_GBMInit(_this, dispdata)) {
+                return SDL_SetError("Can't init GBM on window creation.");
+            }
+        }
+
+        /* Manually load the GL library. KMSDRM_EGL_LoadLibrary() has already
+           been called by SDL_CreateWindow() but we don't do anything there,
+           our KMSDRM_EGL_LoadLibrary() is a dummy precisely to be able to load it here.
+           If we let SDL_CreateWindow() load the lib, it would be loaded
+           before we call KMSDRM_GBMInit(), causing all GLES programs to fail. */
+        if (!_this->egl_data) {
+            NativeDisplayType egl_display = (NativeDisplayType)_this->internal->gbm_dev;
+            if (!SDL_EGL_LoadLibrary(_this, NULL, egl_display)) {
+                // Try again with OpenGL ES 2.0
+                _this->gl_config.profile_mask = SDL_GL_CONTEXT_PROFILE_ES;
+                _this->gl_config.major_version = 2;
+                _this->gl_config.minor_version = 0;
+                if (!SDL_EGL_LoadLibrary(_this, NULL, egl_display)) {
+                    return SDL_SetError("Can't load EGL/GL library on window creation.");
+                }
+            }
+
+            _this->gl_config.driver_loaded = 1;
+        }
+
+        /* Create the cursor BO for the display of this window,
+           now that we know this is not a VK window. */
+        KMSDRM_CreateCursorBO(display);
+
+        /* Create and set the default cursor for the display
+           of this window, now that we know this is not a VK window. */
+        KMSDRM_InitMouse(_this, display);
+
+        /* The FULLSCREEN flags are cut out from window->flags at this point,
+           so we can't know if a window is fullscreen or not, hence all windows
+           are considered "windowed" at this point of their life.
+           If a window is fullscreen, SDL internals will call
+           KMSDRM_SetWindowFullscreen() to reconfigure it if necessary. */
+        drmModeModeInfo *mode = KMSDRM_GetClosestDisplayMode(display, window->windowed.w, window->windowed.h);
+        if (mode) {
+            dispdata->fullscreen_mode = *mode;
+        } else {
+            dispdata->fullscreen_mode = dispdata->original_mode;
+        }
+
+        /* Create the window surfaces with the size we have just chosen.
+           Needs the window driverdata in place. */
+        if (!KMSDRM_CreateSurfaces(_this, window)) {
+            return false;
+        }
+    } else if (flags & SDL_WINDOW_VULKAN) {
+        viddata->vulkan_mode = true;
+    }
+
+    return true;
+}
+
+
 void KMSDRM_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window *window)
 {
 }
@@ -2279,6 +2328,15 @@ void KMSDRM_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window)
 SDL_FullscreenResult KMSDRM_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window *window, SDL_VideoDisplay *display, SDL_FullscreenOp fullscreen)
 {
     SDL_VideoData *viddata = _this->internal;
+    SDL_WindowData *windata = window->internal;
+
+    // The window flags aren't updated until this returns, so remember the state for KMSDRM_GetModeToSet()
+    if (fullscreen == SDL_FULLSCREEN_OP_LEAVE) {
+        windata->fullscreen = false;
+    } else {
+        windata->fullscreen = true;
+    }
+
     if (!viddata->vulkan_mode) {
         KMSDRM_DirtySurfaces(window);
     }

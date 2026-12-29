@@ -180,12 +180,17 @@ static bool AAUDIO_WaitDevice(SDL_AudioDevice *device)
 {
     while (!SDL_GetAtomicInt(&device->shutdown)) {
         // this semaphore won't fire when the app is in the background (AAUDIO_PauseDevices was called).
-        if (SDL_WaitSemaphoreTimeout(device->hidden->semaphore, 100)) {
+        if (SDL_WaitSemaphoreTimeout(device->hidden->semaphore, -1)) {
             return true;  // semaphore was signaled, let's go!
         }
         // Still waiting on the semaphore (or the system), check other things then wait again.
     }
     return true;
+}
+
+static void AAUDIO_UnblockWaitDevice(SDL_AudioDevice *device)
+{
+    SDL_SignalSemaphore(device->hidden->semaphore);
 }
 
 static bool BuildAAudioStream(SDL_AudioDevice *device);
@@ -264,6 +269,9 @@ static int AAUDIO_RecordDevice(SDL_AudioDevice *device, void *buffer, int buflen
         if (!RecoverAAudioDevice(device)) {
             return -1;  // oh well, we went down hard.
         }
+
+        // There's nothing to read after device recovery
+        return 0;
     }
 
     SDL_assert(buflen == device->buffer_size);  // If this isn't true, we need to change semaphore trigger logic and account for wrapping copies here
@@ -623,6 +631,7 @@ static bool AAUDIO_Init(SDL_AudioDriverImpl *impl)
     impl->OpenDevice = AAUDIO_OpenDevice;
     impl->CloseDevice = AAUDIO_CloseDevice;
     impl->WaitDevice = AAUDIO_WaitDevice;
+    impl->UnblockWaitDevice = AAUDIO_UnblockWaitDevice;
     impl->PlayDevice = AAUDIO_PlayDevice;
     impl->GetDeviceBuf = AAUDIO_GetDeviceBuf;
     impl->WaitRecordingDevice = AAUDIO_WaitDevice;

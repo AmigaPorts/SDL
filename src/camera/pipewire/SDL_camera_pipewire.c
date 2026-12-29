@@ -100,6 +100,7 @@ static void (*PIPEWIRE_pw_stream_add_listener)(struct pw_stream *stream, struct 
 static void (*PIPEWIRE_pw_stream_destroy)(struct pw_stream *);
 static int (*PIPEWIRE_pw_stream_connect)(struct pw_stream *, enum pw_direction, uint32_t, enum pw_stream_flags,
                                          const struct spa_pod **, uint32_t);
+static int (*PIPEWIRE_pw_stream_update_params)(struct pw_stream *, const struct spa_pod **, uint32_t);
 static enum pw_stream_state (*PIPEWIRE_pw_stream_get_state)(struct pw_stream *stream, const char **error);
 static struct pw_buffer *(*PIPEWIRE_pw_stream_dequeue_buffer)(struct pw_stream *);
 static int (*PIPEWIRE_pw_stream_queue_buffer)(struct pw_stream *, struct pw_buffer *);
@@ -205,6 +206,7 @@ static bool load_pipewire_syms(void)
     SDL_PIPEWIRE_SYM(pw_stream_add_listener);
     SDL_PIPEWIRE_SYM(pw_stream_destroy);
     SDL_PIPEWIRE_SYM(pw_stream_connect);
+    SDL_PIPEWIRE_SYM(pw_stream_update_params);
     SDL_PIPEWIRE_SYM(pw_stream_get_state);
     SDL_PIPEWIRE_SYM(pw_stream_dequeue_buffer);
     SDL_PIPEWIRE_SYM(pw_stream_queue_buffer);
@@ -392,13 +394,13 @@ static struct sdl_video_format {
     { SDL_PIXELFORMAT_ABGR32, SDL_COLORSPACE_SRGB, SPA_VIDEO_FORMAT_ABGR },
     { SDL_PIXELFORMAT_RGB24, SDL_COLORSPACE_SRGB, SPA_VIDEO_FORMAT_RGB },
     { SDL_PIXELFORMAT_BGR24, SDL_COLORSPACE_SRGB, SPA_VIDEO_FORMAT_BGR },
-    { SDL_PIXELFORMAT_YV12, SDL_COLORSPACE_BT709_LIMITED, SPA_VIDEO_FORMAT_YV12 },
-    { SDL_PIXELFORMAT_IYUV, SDL_COLORSPACE_BT709_LIMITED, SPA_VIDEO_FORMAT_I420 },
-    { SDL_PIXELFORMAT_YUY2, SDL_COLORSPACE_BT709_LIMITED, SPA_VIDEO_FORMAT_YUY2 },
-    { SDL_PIXELFORMAT_UYVY, SDL_COLORSPACE_BT709_LIMITED, SPA_VIDEO_FORMAT_UYVY },
-    { SDL_PIXELFORMAT_YVYU, SDL_COLORSPACE_BT709_LIMITED, SPA_VIDEO_FORMAT_YVYU },
-    { SDL_PIXELFORMAT_NV12, SDL_COLORSPACE_BT709_LIMITED, SPA_VIDEO_FORMAT_NV12 },
-    { SDL_PIXELFORMAT_NV21, SDL_COLORSPACE_BT709_LIMITED, SPA_VIDEO_FORMAT_NV21 }
+    { SDL_PIXELFORMAT_YV12, SDL_COLORSPACE_BT601_LIMITED, SPA_VIDEO_FORMAT_YV12 },
+    { SDL_PIXELFORMAT_IYUV, SDL_COLORSPACE_BT601_LIMITED, SPA_VIDEO_FORMAT_I420 },
+    { SDL_PIXELFORMAT_YUY2, SDL_COLORSPACE_BT601_LIMITED, SPA_VIDEO_FORMAT_YUY2 },
+    { SDL_PIXELFORMAT_UYVY, SDL_COLORSPACE_BT601_LIMITED, SPA_VIDEO_FORMAT_UYVY },
+    { SDL_PIXELFORMAT_YVYU, SDL_COLORSPACE_BT601_LIMITED, SPA_VIDEO_FORMAT_YVYU },
+    { SDL_PIXELFORMAT_NV12, SDL_COLORSPACE_BT601_LIMITED, SPA_VIDEO_FORMAT_NV12 },
+    { SDL_PIXELFORMAT_NV21, SDL_COLORSPACE_BT601_LIMITED, SPA_VIDEO_FORMAT_NV21 }
 };
 
 static uint32_t sdl_format_to_id(SDL_PixelFormat format)
@@ -429,6 +431,7 @@ struct SDL_PrivateCameraData
 {
     struct pw_stream *stream;
     struct spa_hook stream_listener;
+    SDL_AtomicInt permission_result;  // 1 success, -1 failed, 0 no change
 
     struct pw_array buffers;
 };
@@ -441,12 +444,21 @@ static void on_process(void *data)
 static void on_stream_state_changed(void *data, enum pw_stream_state old,
                 enum pw_stream_state state, const char *error)
 {
+    // Note that we can't call SDL_CameraPermissionOutcome() here.
+    // We're holding the loop lock and would lock the device->lock,
+    // while the camera thread holds device->lock while locking the loop lock,
+    // so we'll note the result and update from WaitDevice() instead.
     SDL_Camera *device = data;
     switch (state) {
     case PW_STREAM_STATE_UNCONNECTED:
         break;
     case PW_STREAM_STATE_STREAMING:
-        SDL_CameraPermissionOutcome(device, true);
+        SDL_SetAtomicInt(&device->hidden->permission_result, 1);
+        PIPEWIRE_pw_thread_loop_signal(hotplug.loop, false);
+        break;
+    case PW_STREAM_STATE_ERROR:
+        SDL_SetAtomicInt(&device->hidden->permission_result, -1);
+        PIPEWIRE_pw_thread_loop_signal(hotplug.loop, false);
         break;
     default:
         break;
@@ -455,6 +467,28 @@ static void on_stream_state_changed(void *data, enum pw_stream_state old,
 
 static void on_stream_param_changed(void *data, uint32_t id, const struct spa_pod *param)
 {
+    SDL_Camera *device = data;
+    const struct spa_pod *params[1];
+    uint8_t buffer[PW_POD_BUFFER_LENGTH];
+    struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
+
+    if (param == NULL || id != SPA_PARAM_Format) {
+        return;
+    }
+
+    // Once the format is negotiated, we have to answer with the buffer layout we accept,
+    // otherwise some producers (e.g. PipeWire's V4L2 source) fail buffer negotiation and
+    // the stream never starts. We read the buffer memory directly, so only accept memory
+    // that can be mapped into our address space.
+    params[0] = spa_pod_builder_add_object(&b,
+                    SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers,
+                    SPA_PARAM_BUFFERS_buffers, SPA_POD_CHOICE_RANGE_Int(8, 2, 64),
+                    SPA_PARAM_BUFFERS_blocks, SPA_POD_Int(1),
+                    SPA_PARAM_BUFFERS_size, SPA_POD_CHOICE_RANGE_Int(0, 0, INT32_MAX),
+                    SPA_PARAM_BUFFERS_stride, SPA_POD_CHOICE_RANGE_Int(0, 0, INT32_MAX),
+                    SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int((1 << SPA_DATA_MemPtr) | (1 << SPA_DATA_MemFd)));
+
+    PIPEWIRE_pw_stream_update_params(device->hidden->stream, params, 1);
 }
 
 static void on_add_buffer(void *data, struct pw_buffer *buffer)
@@ -484,7 +518,7 @@ static const struct pw_stream_events stream_events = {
     .process = on_process,
 };
 
-static bool PIPEWIRECAMERA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
+static bool PIPEWIRECAMERA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 {
     struct pw_properties *props;
     const struct spa_pod *params[3];
@@ -509,11 +543,13 @@ static bool PIPEWIRECAMERA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *
                     PW_KEY_TARGET_OBJECT, device->name,
                     NULL);
     if (props == NULL) {
+        PIPEWIRE_pw_thread_loop_unlock(hotplug.loop);
         return false;
     }
 
     device->hidden->stream = PIPEWIRE_pw_stream_new(hotplug.core, "SDL PipeWire Camera", props);
     if (device->hidden->stream == NULL) {
+        PIPEWIRE_pw_thread_loop_unlock(hotplug.loop);
         return false;
     }
 
@@ -546,6 +582,7 @@ static bool PIPEWIRECAMERA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *
                                     PW_STREAM_FLAG_AUTOCONNECT |
                                     PW_STREAM_FLAG_MAP_BUFFERS,
                                     params, n_params)) < 0) {
+        PIPEWIRE_pw_thread_loop_unlock(hotplug.loop);
         return false;
     }
 
@@ -576,6 +613,16 @@ static bool PIPEWIRECAMERA_WaitDevice(SDL_Camera *device)
     PIPEWIRE_pw_thread_loop_lock(hotplug.loop);
     PIPEWIRE_pw_thread_loop_timed_wait(hotplug.loop, 1);  // if this hangs for a full second and still doesn't have a frame, we will return SDL_CAMERA_FRAME_SKIP and that's that, but we won't hang forever if no events ever arrive.
     PIPEWIRE_pw_thread_loop_unlock(hotplug.loop);
+
+    int permission_result = SDL_SetAtomicInt(&device->hidden->permission_result, 0);
+    if (permission_result != 0) {
+        if (permission_result > 0) {
+            SDL_CameraPermissionOutcome(device, true);
+        } else {
+            // There was an error, pretend permission was denied so the application knows it won't be getting frames
+            SDL_CameraPermissionOutcome(device, false);
+        }
+    }
     return true;
 }
 
@@ -692,6 +739,59 @@ static void collect_size(CameraFormatAddData *data, struct param *p, SDL_PixelFo
     }
 }
 
+static bool get_param_id(struct param *p, uint32_t key, uint32_t *id)
+{
+    const struct spa_pod_prop *prop = spa_pod_find_prop(p->param, NULL, key);
+    if (!prop) {
+        return false;
+    }
+
+    uint32_t n_vals, choice;
+    const struct spa_pod *values = spa_pod_get_values(&prop->value, &n_vals, &choice);
+    if (values->type != SPA_TYPE_Id || n_vals == 0) {
+        return false;
+    }
+
+    *id = *(const uint32_t *)SPA_POD_BODY_CONST(values);
+    return true;
+}
+
+static SDL_Colorspace get_param_colorspace(struct param *p, SDL_PixelFormat format, SDL_Colorspace default_colorspace)
+{
+    if (!SDL_ISPIXELFORMAT_FOURCC(format) || format == SDL_PIXELFORMAT_MJPG) {
+        return default_colorspace;  // the colorspace only describes raw YUV data
+    }
+
+    uint32_t matrix, range;
+    if (!get_param_id(p, SPA_FORMAT_VIDEO_colorMatrix, &matrix)) {
+        return default_colorspace;
+    }
+    if (!get_param_id(p, SPA_FORMAT_VIDEO_colorRange, &range)) {
+        range = SPA_VIDEO_COLOR_RANGE_UNKNOWN;
+    }
+
+    const bool full_range = (range == SPA_VIDEO_COLOR_RANGE_0_255);
+
+    switch (matrix) {
+    case SPA_VIDEO_COLOR_MATRIX_BT601:
+        if (full_range) {
+            return SDL_COLORSPACE_BT601_FULL;
+        } else {
+            return SDL_COLORSPACE_BT601_LIMITED;
+        }
+    case SPA_VIDEO_COLOR_MATRIX_BT709:
+        if (full_range) {
+            return SDL_COLORSPACE_BT709_FULL;
+        } else {
+            return SDL_COLORSPACE_BT709_LIMITED;
+        }
+    default:
+        // SDL's BT2020 colorspaces are HDR10, and we can't tell what the transfer function is
+        break;
+    }
+    return default_colorspace;
+}
+
 static void collect_raw(CameraFormatAddData *data, struct param *p)
 {
     const struct spa_pod_prop *prop;
@@ -719,6 +819,7 @@ static void collect_raw(CameraFormatAddData *data, struct param *p)
             if (sdlfmt == SDL_PIXELFORMAT_UNKNOWN) {
                 continue;
             }
+            colorspace = get_param_colorspace(p, sdlfmt, colorspace);
             collect_size(data, p, sdlfmt, colorspace);
         }
         break;

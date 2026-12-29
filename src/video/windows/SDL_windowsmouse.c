@@ -93,8 +93,8 @@ struct SDL_CursorData
 
 typedef struct
 {
-    Uint64 xs[5];
-    Uint64 ys[5];
+    Sint64 xs[5];
+    Sint64 ys[5];
     Sint64 residual[2];
     Uint32 dpiscale;
     Uint32 dpidenom;
@@ -148,21 +148,9 @@ static SDL_Cursor *WIN_CreateAnimatedCursorAndData(SDL_CursorFrameInfo *frames, 
     data->hot_y = hot_y;
     data->num_frames = frame_count;
     for (int i = 0; i < frame_count; ++i) {
+        // The surfaces are copies owned by SDL, so we can keep a reference to them
         SDL_Surface *surface = frames[i].surface;
-        if (surface->flags & SDL_SURFACE_PREALLOCATED) {
-            surface = SDL_DuplicateSurface(surface);
-            if (!surface) {
-                while (i > 0) {
-                    --i;
-                    SDL_DestroySurface(data->frames[i].surface);
-                }
-                SDL_free(data);
-                SDL_free(cursor);
-                return NULL;
-            }
-        } else {
-            ++surface->refcount;
-        }
+        ++surface->refcount;
         data->frames[i].surface = surface;
         data->frames[i].duration = frames[i].duration;
     }
@@ -187,11 +175,15 @@ static bool SaveChunkSize(SDL_IOStream* dst, Sint64 offset)
     return SDL_SeekIO(dst, here, SDL_IO_SEEK_SET);
 }
 
-static bool FillIconEntry(CURSORICONFILEDIRENTRY *entry, SDL_Surface *surface, int hot_x, int hot_y, DWORD dwImageSize, DWORD dwImageOffset)
+static bool FillIconEntry(CURSORICONFILEDIRENTRY *entry, SDL_Surface *surface, int base_w, int base_h, int hot_x, int hot_y, DWORD dwImageSize, DWORD dwImageOffset)
 {
-    if (surface->props) {
+    if (surface->props && SDL_HasProperty(surface->props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER)) {
         hot_x = (int)SDL_GetNumberProperty(surface->props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER, hot_x);
         hot_y = (int)SDL_GetNumberProperty(surface->props, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER, hot_y);
+    } else if (surface->w != base_w || surface->h != base_h) {
+        // The hot spot is in base image coordinates, scale it to this image
+        hot_x = (int)((Sint64)hot_x * surface->w / base_w);
+        hot_y = (int)((Sint64)hot_y * surface->h / base_h);
     }
     hot_x = SDL_clamp(hot_x, 0, surface->w - 1);
     hot_y = SDL_clamp(hot_y, 0, surface->h - 1);
@@ -256,16 +248,6 @@ static void *CreateIconMask(SDL_Surface *surface, bool monochrome, size_t *mask_
 
 static bool WriteIconSurface(SDL_IOStream *dst, SDL_Surface *surface)
 {
-    SDL_Surface *temp = NULL;
-
-    if (surface->format != SDL_PIXELFORMAT_ARGB8888) {
-        temp = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ARGB8888);
-        if (!temp) {
-            return false;
-        }
-        surface = temp;
-    }
-
     // Cursor data is double height (DIB and mask), stored bottom-up
     bool monochrome = SDL_GetBooleanProperty(surface->props, SDL_PROP_SURFACE_MONOCHROME_CURSOR_BOOLEAN, false);
     bool ok = true;
@@ -302,23 +284,44 @@ static bool WriteIconSurface(SDL_IOStream *dst, SDL_Surface *surface)
         bmih.biSizeImage = (DWORD)(surface->h * row_size + mask_size);
         ok &= (SDL_WriteIO(dst, &bmih, sizeof(bmih)) == sizeof(bmih));
 
+        // If every pixel has zero alpha, Windows treats the image as having no
+        // alpha channel and falls back to the AND/XOR masks, so the color of
+        // transparent pixels gets XORed onto the screen. We'll write transparent
+        // pixels as 0 so they're a no-op in that case.
+        Uint32 *row = (Uint32 *)SDL_malloc(row_size);
+        if (!row) {
+            ok = false;
+            goto done;
+        }
+
         const Uint8 *pix = surface->pixels;
         pix += (surface->h - 1) * surface->pitch;
         for (int i = 0; i < surface->h; ++i) {
-            ok &= (SDL_WriteIO(dst, pix, row_size) == row_size);
+            const Uint32 *src = (const Uint32 *)pix;
+            for (int x = 0; x < surface->w; ++x) {
+                if ((src[x] & 0xFF000000) != 0) {
+                    row[x] = src[x];
+                } else {
+                    row[x] = 0;
+                }
+            }
+            ok &= (SDL_WriteIO(dst, row, row_size) == row_size);
             pix -= surface->pitch;
         }
+        SDL_free(row);
     }
     ok &= (SDL_WriteIO(dst, mask, mask_size) == mask_size);
 
 done:
     SDL_free(mask);
-    SDL_DestroySurface(temp);
     return ok;
 }
 
 static bool WriteIconFrame(SDL_IOStream *dst, SDL_Surface *surface, int hot_x, int hot_y, float scale)
 {
+    const int base_w = surface->w;
+    const int base_h = surface->h;
+
 #ifdef SAVE_MULTIPLE_ICONS
     int count = 0;
     SDL_Surface **surfaces = SDL_GetSurfaceImages(surface, &count);
@@ -365,7 +368,7 @@ static bool WriteIconFrame(SDL_IOStream *dst, SDL_Surface *surface, int hot_x, i
         DWORD dwImageSize = (DWORD)(next_offset - image_offset);
         DWORD dwImageOffset = (DWORD)(image_offset - base_offset);
 
-        ok &= FillIconEntry(&entries[i], surfaces[i], hot_x, hot_y, dwImageSize, dwImageOffset);
+        ok &= FillIconEntry(&entries[i], surfaces[i], base_w, base_h, hot_x, hot_y, dwImageSize, dwImageOffset);
 
         image_offset = next_offset;
     }
@@ -740,6 +743,11 @@ static SDL_MouseButtonFlags WIN_GetGlobalMouseState(float *x, float *y)
     return result;
 }
 
+static SDL_INLINE Sint64 abs64(Sint64 x)
+{
+    return x < 0 ? -x : x;
+}
+
 static void WIN_ApplySystemScale(void *internal, Uint64 timestamp, SDL_Window *window, SDL_MouseID mouseID, float *x, float *y)
 {
     if (!internal) {
@@ -772,11 +780,11 @@ static void WIN_ApplySystemScale(void *internal, Uint64 timestamp, SDL_Window *w
         return;
     }
 
-    Uint64 *xs = data->xs;
-    Uint64 *ys = data->ys;
-    Uint64 absx = SDL_abs(ix);
-    Uint64 absy = SDL_abs(iy);
-    Uint64 speed = SDL_min(absx, absy) + (SDL_max(absx, absy) << 1); // super cursed approximation used by Windows
+    Sint64 *xs = data->xs;
+    Sint64 *ys = data->ys;
+    Sint64 absx = abs64(ix);
+    Sint64 absy = abs64(iy);
+    Sint64 speed = SDL_min(absx, absy) + (SDL_max(absx, absy) << 1); // super cursed approximation used by Windows
     if (speed == 0) {
         return;
     }
@@ -784,7 +792,7 @@ static void WIN_ApplySystemScale(void *internal, Uint64 timestamp, SDL_Window *w
     int i, j, k;
     for (i = 1; i < 5; i++) {
         j = i;
-        if (speed < xs[j]) {
+        if (speed <= xs[j]) {
             break;
         }
     }
@@ -861,7 +869,7 @@ void WIN_QuitMouse(SDL_VideoDevice *_this)
     }
 }
 
-static void ReadMouseCurve(int v, Uint64 xs[5], Uint64 ys[5])
+static void ReadMouseCurve(int v, Sint64 xs[5], Sint64 ys[5])
 {
     bool win8 = WIN_IsWindows8OrGreater();
     DWORD xbuff[10] = {
@@ -890,8 +898,8 @@ static void ReadMouseCurve(int v, Uint64 xs[5], Uint64 ys[5])
     ys[0] = 0; // first node must always be origin
     int i;
     for (i = 1; i < 5; i++) {
-        xs[i] = (7 * (Uint64)xbuff[i * 2]);
-        ys[i] = (v * (Uint64)ybuff[i * 2]) << 17;
+        xs[i] = (7 * (Sint64)xbuff[i * 2]);
+        ys[i] = (v * (Sint64)ybuff[i * 2]) << 17;
     }
 }
 

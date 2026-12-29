@@ -385,6 +385,30 @@ API_AVAILABLE(ios(13.0))
     }
 
     if (UIKit_IsExternalDisplayScene(scene)) {
+#ifndef SDL_PLATFORM_VISIONOS
+        if (UIKit_HasExternalDisplayAccessory()) {
+            UIWindowScene *windowScene = (UIWindowScene *)scene;
+            SDL_VideoDisplay *display = UIKit_GetVideoDisplayForScreen(windowScene.screen);
+            if (display) {
+                // The new scene is replacing an earlier one on the same display, so move windows over to it
+                SDL_Window **windows = SDL_GetWindows(NULL);
+                if (windows) {
+                    for (int i = 0; windows[i]; ++i) {
+                        SDL_Window *window = windows[i];
+                        SDL_UIKitWindowData *data = (__bridge SDL_UIKitWindowData *)window->internal;
+                        if (data && window->displayID == display->id && data.uiwindow.windowScene != windowScene) {
+                            data.uiwindow.windowScene = windowScene;
+                        }
+                    }
+                    SDL_free(windows);
+                }
+            } else {
+                UIKit_AddDisplay(windowScene.screen, true);
+            }
+            return;
+        }
+#endif // !SDL_PLATFORM_VISIONOS
+
         // Leave external display scenes alone, so the system can mirror the display
         return;
     }
@@ -470,7 +494,12 @@ API_AVAILABLE(ios(13.0))
 {
     if (@available(iOS 27.0, *)) {
         const bool orientationchanged = (windowScene.effectiveGeometry.interfaceOrientation != previousEffectiveGeometry.interfaceOrientation);
-        if (orientationchanged) {
+        bool sizechanged = false;
+        if (!CGSizeEqualToSize(windowScene.effectiveGeometry.coordinateSpace.bounds.size, previousEffectiveGeometry.coordinateSpace.bounds.size)) {
+            // The scene may have moved to another screen, e.g. when an iPhone Duo is opened
+            sizechanged = true;
+        }
+        if (orientationchanged || sizechanged) {
             SDL_OnApplicationDidChangeStatusBarOrientation();
         }
     }
@@ -482,6 +511,13 @@ API_AVAILABLE(ios(13.0))
 {
     for (UIOpenURLContext *context in URLContexts) {
         [self handleURL:context.URL];
+    }
+}
+
+- (void)scene:(UIScene *)scene continueUserActivity:(NSUserActivity *)userActivity
+{
+    if (userActivity.webpageURL) {
+        [self handleURL:userActivity.webpageURL];
     }
 }
 
@@ -750,6 +786,15 @@ API_AVAILABLE(ios(13.0))
     // TODO: Handle options
     [self sendDropFileForURL:url fromSourceApplication:NULL];
     return YES;
+}
+
+- (BOOL)application:(UIApplication *)application continueUserActivity:(NSUserActivity *)userActivity restorationHandler:(void (^)(NSArray<id<UIUserActivityRestoring>> *restorableObjects))restorationHandler
+{
+    if (userActivity.webpageURL) {
+        [self sendDropFileForURL:userActivity.webpageURL fromSourceApplication:NULL];
+        return YES;
+    }
+    return NO;
 }
 
 @end // SDLUIKitDelegate

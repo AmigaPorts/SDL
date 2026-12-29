@@ -33,6 +33,7 @@
 #include "SDL_x11mouse.h"
 #include "SDL_x11xinput2.h"
 #include "SDL_x11xfixes.h"
+#include "SDL_x11shape.h"
 
 #ifdef SDL_VIDEO_OPENGL_EGL
 #include "SDL_x11opengles.h"
@@ -366,6 +367,22 @@ SDL_WindowFlags X11_GetNetWMState(SDL_VideoDevice *_this, SDL_Window *window, Wi
     return flags;
 }
 
+static bool X11_WindowUsesEGL(SDL_VideoDevice *_this, SDL_Window *window)
+{
+#if defined(SDL_VIDEO_OPENGL_ES) || defined(SDL_VIDEO_OPENGL_ES2) || defined(SDL_VIDEO_OPENGL_EGL)
+    if ((window->flags & SDL_WINDOW_OPENGL) &&
+        ((_this->gl_config.profile_mask == SDL_GL_CONTEXT_PROFILE_ES) ||
+         SDL_GetHintBoolean(SDL_HINT_VIDEO_FORCE_EGL, false))
+#ifdef SDL_VIDEO_OPENGL_GLX
+        && (!_this->gl_data || X11_GL_UseEGL(_this))
+#endif
+    ) {
+        return true;
+    }
+#endif
+    return false;
+}
+
 static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, Window w)
 {
     SDL_VideoData *videodata = _this->internal;
@@ -446,14 +463,7 @@ static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, Window w
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, data->xwindow);
 
 
-#if defined(SDL_VIDEO_OPENGL_ES) || defined(SDL_VIDEO_OPENGL_ES2) || defined(SDL_VIDEO_OPENGL_EGL)
-    if ((window->flags & SDL_WINDOW_OPENGL) &&
-        ((_this->gl_config.profile_mask == SDL_GL_CONTEXT_PROFILE_ES) ||
-         SDL_GetHintBoolean(SDL_HINT_VIDEO_FORCE_EGL, false))
-#ifdef SDL_VIDEO_OPENGL_GLX
-        && (!_this->gl_data || X11_GL_UseEGL(_this))
-#endif
-    ) {
+    if (X11_WindowUsesEGL(_this, window)) {
 #ifdef SDL_VIDEO_OPENGL_EGL
         if (!_this->egl_data) {
             goto error_cleanup;
@@ -471,7 +481,6 @@ static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, Window w
         goto error_cleanup;
 #endif // SDL_VIDEO_OPENGL_EGL
     }
-#endif
 
     // All done!
     window->internal = data;
@@ -653,13 +662,6 @@ bool X11_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properties
     xattr.border_pixel = 0;
 
     if (visual->class == DirectColor) {
-        XColor *colorcells;
-        int i;
-        int ncolors;
-        int rmax, gmax, bmax;
-        int rmask, gmask, bmask;
-        int rshift, gshift, bshift;
-
         xattr.colormap =
             X11_XCreateColormap(display, RootWindow(display, screen),
                                 visual, AllocAll);
@@ -670,38 +672,30 @@ bool X11_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properties
         }
 
         // OK, we got a colormap, now fill it in as best as we can
-        colorcells = SDL_malloc(visual->map_entries * sizeof(XColor));
+        XColor *colorcells = SDL_malloc(visual->map_entries * sizeof(XColor));
         if (!colorcells) {
             return false;
         }
-        ncolors = visual->map_entries;
-        rmax = 0xffff;
-        gmax = 0xffff;
-        bmax = 0xffff;
 
-        rshift = 0;
-        rmask = visual->red_mask;
-        while (0 == (rmask & 1)) {
-            rshift++;
-            rmask >>= 1;
-        }
+        int ncolors = visual->map_entries;
+        int rmax = 0xffff;
+        int gmax = 0xffff;
+        int bmax = 0xffff;
 
-        gshift = 0;
-        gmask = visual->green_mask;
-        while (0 == (gmask & 1)) {
-            gshift++;
-            gmask >>= 1;
+#define CALC_MASK_AND_SHIFT(shiftvar, maskvar, origmask) \
+        int shiftvar = 0; \
+        Uint32 maskvar = (Uint32) origmask; \
+        while (0 == (maskvar & 1)) { \
+            shiftvar++; \
+            maskvar >>= 1; \
         }
-
-        bshift = 0;
-        bmask = visual->blue_mask;
-        while (0 == (bmask & 1)) {
-            bshift++;
-            bmask >>= 1;
-        }
+        CALC_MASK_AND_SHIFT(rshift, rmask, visual->red_mask);
+        CALC_MASK_AND_SHIFT(gshift, gmask, visual->green_mask);
+        CALC_MASK_AND_SHIFT(bshift, bmask, visual->blue_mask);
+#undef CALC_MASK_AND_SHIFT
 
         // build the color table pixel values
-        for (i = 0; i < ncolors; i++) {
+        for (int i = 0; i < ncolors; i++) {
             Uint32 red = (rmax * i) / (ncolors - 1);
             Uint32 green = (gmax * i) / (ncolors - 1);
             Uint32 blue = (bmax * i) / (ncolors - 1);
@@ -1098,43 +1092,54 @@ bool X11_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *
     bool result = true;
 
     if (icon) {
-        int x, y;
-        int propsize;
-        long *propdata;
-        Uint32 *src;
-        long *dst;
+        int image_count = 0;
+        SDL_Surface **images = SDL_GetSurfaceImages(icon, &image_count);
+        if (!images) {
+            return false;
+        }
 
-        // Set the _NET_WM_ICON property
-        SDL_assert(icon->format == SDL_PIXELFORMAT_ARGB8888);
-        propsize = 2 + (icon->w * icon->h);
-        propdata = SDL_malloc(propsize * sizeof(long));
+        // The _NET_WM_ICON property is a list of width, height, pixels blocks, one per image
+        size_t propsize = 0;
+        for (int i = 0; i < image_count; ++i) {
+            SDL_assert(images[i]->format == SDL_PIXELFORMAT_ARGB8888);
+            propsize += 2 + ((size_t)images[i]->w * images[i]->h);
+        }
 
+        long *propdata = (long *)SDL_malloc(propsize * sizeof(long));
         if (!propdata) {
+            SDL_free(images);
             return false;
         }
 
         X11_XSync(display, False);
         prevHandler = X11_XSetErrorHandler(X11_CatchAnyError);
 
-        propdata[0] = icon->w;
-        propdata[1] = icon->h;
-        dst = &propdata[2];
+        long *dst = propdata;
+        for (int i = 0; i < image_count; ++i) {
+            SDL_Surface *image = images[i];
 
-        for (y = 0; y < icon->h; ++y) {
-            src = (Uint32 *)((Uint8 *)icon->pixels + y * icon->pitch);
-            for (x = 0; x < icon->w; ++x) {
-                *dst++ = *src++;
+            *dst++ = image->w;
+            *dst++ = image->h;
+            for (int y = 0; y < image->h; ++y) {
+                const Uint32 *src = (Uint32 *)((Uint8 *)image->pixels + y * image->pitch);
+                for (int x = 0; x < image->w; ++x) {
+                    *dst++ = *src++;
+                }
             }
         }
+        SDL_free(images);
 
         X11_XChangeProperty(display, data->xwindow, _NET_WM_ICON, XA_CARDINAL,
                             32, PropModeReplace, (unsigned char *)propdata,
-                            propsize);
+                            (int)propsize);
         SDL_free(propdata);
 
         if (caught_x11_error) {
             result = SDL_SetError("An error occurred while trying to set the window's icon");
         }
+    } else {
+        // Let the window manager use the default icon
+        X11_XDeleteProperty(display, data->xwindow, _NET_WM_ICON);
     }
 
     X11_XFlush(display);
@@ -1383,6 +1388,13 @@ bool X11_SetWindowOpacity(SDL_VideoDevice *_this, SDL_Window *window, float opac
     }
 
     return true;
+}
+
+bool X11_SetWindowMousePassthrough(SDL_VideoDevice *_this, SDL_Window *window, bool passthrough)
+{
+    // Update the shape to take mouse passthrough and the window shape into account
+    SDL_Surface *shape = (SDL_Surface *)SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_SHAPE_POINTER, NULL);
+    return X11_UpdateWindowShape(_this, window, shape);
 }
 
 bool X11_SetWindowParent(SDL_VideoDevice *_this, SDL_Window *window, SDL_Window *parent)
@@ -1789,7 +1801,7 @@ void X11_MinimizeWindow(SDL_VideoDevice *_this, SDL_Window *window)
     SDL_DisplayData *displaydata = SDL_GetDisplayDriverDataForWindow(window);
     Display *display = data->videodata->display;
 
-    if (data->pending_operation & SDL_WINDOW_FULLSCREEN) {
+    if (data->pending_operation & X11_PENDING_OP_FULLSCREEN) {
         SDL_SyncWindow(window);
     }
 
@@ -2001,6 +2013,13 @@ static SDL_FullscreenResult X11_SetWindowFullscreenLegacy(SDL_VideoDevice *_this
         X11_XResizeWindow(display, data->xwindow, rect.w, rect.h);
         X11_XRaiseWindow(display, data->xwindow);
     } else {
+        // Use the position set while fullscreen, if any.
+        if (data->fs_repositioned) {
+            window->floating.x = window->windowed.x = window->pending.x;
+            window->floating.y = window->windowed.y = window->pending.y;
+            data->fs_repositioned = false;
+        }
+
         data->pending_operation |= X11_PENDING_OP_MOVE | X11_PENDING_OP_RESIZE;
         data->expected.x = window->windowed.x;
         data->expected.y = window->windowed.y;
@@ -2140,7 +2159,6 @@ bool X11_SetWindowMouseGrab(SDL_VideoDevice *_this, SDL_Window *window, bool gra
          */
         if (data->xinput2_mouse_enabled && SDL_GetMouseState(NULL, NULL)) {
             data->pending_grab = true;
-            return true;
         }
 
         // Try to grab the mouse
@@ -2149,13 +2167,20 @@ bool X11_SetWindowMouseGrab(SDL_VideoDevice *_this, SDL_Window *window, bool gra
             int attempts;
             int result = 0;
 
-            // Try for up to 5000ms (5s) to grab. If it still fails, stop trying.
+            /* Try for up to 5000ms (5s) to grab. If it still fails, stop trying.
+             * If XInput2 has an implicit capture from a button press, just try once.
+             * If it fails, the grab will be attempted again when a button is released.
+             */
             for (attempts = 0; attempts < 100; attempts++) {
                 result = X11_XGrabPointer(display, data->xwindow, False, mask, GrabModeAsync,
                                           GrabModeAsync, data->xwindow, None, CurrentTime);
                 if (result == GrabSuccess) {
                     data->mouse_grabbed = true;
+                    data->pending_grab = false;
                     break;
+                } else if (result == AlreadyGrabbed && data->pending_grab) {
+                    // Try again when a button is released.
+                    return true;
                 }
                 SDL_Delay(50);
             }
@@ -2239,6 +2264,44 @@ bool X11_SetWindowKeyboardGrab(SDL_VideoDevice *_this, SDL_Window *window, bool 
     return true;
 }
 
+bool X11_ReconfigureWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_WindowFlags flags)
+{
+    // Internal windows may need a different visual, so they have to be recreated.
+    if (!(window->flags & SDL_WINDOW_EXTERNAL)) {
+        return false;
+    }
+
+    SDL_WindowData *data = window->internal;
+
+#ifdef SDL_VIDEO_OPENGL_EGL
+    if (data->egl_surface != EGL_NO_SURFACE) {
+        SDL_EGL_DestroySurface(_this, data->egl_surface);
+        data->egl_surface = EGL_NO_SURFACE;
+    }
+#endif
+
+    const SDL_WindowFlags old_flags = window->flags;
+    window->flags = (window->flags & ~(SDL_WINDOW_OPENGL | SDL_WINDOW_METAL | SDL_WINDOW_VULKAN)) | flags;
+    const bool use_egl = X11_WindowUsesEGL(_this, window);
+    window->flags = old_flags;
+
+    if (use_egl) {
+#ifdef SDL_VIDEO_OPENGL_EGL
+        if (!_this->egl_data) {
+            return false;
+        }
+        data->egl_surface = SDL_EGL_CreateSurface(_this, window, (NativeWindowType)data->xwindow);
+        if (data->egl_surface == EGL_NO_SURFACE) {
+            return SDL_SetError("Could not create GLES window surface");
+        }
+#else
+        return SDL_SetError("Could not create GLES window surface (EGL support not configured)");
+#endif
+    }
+
+    return true;
+}
+
 void X11_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
 {
     SDL_WindowData *data = window->internal;
@@ -2269,8 +2332,8 @@ void X11_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
 
         if (!(window->flags & SDL_WINDOW_EXTERNAL)) {
             X11_XDestroyWindow(display, data->xwindow);
-            X11_XFlush(display);
         }
+        X11_XSync(display, False);
         SDL_free(data);
 
 #ifdef SDL_VIDEO_DRIVER_X11_XFIXES
@@ -2470,6 +2533,22 @@ bool X11_SetWindowFocusable(SDL_VideoDevice *_this, SDL_Window *window, bool foc
     }
 
     return true;
+}
+
+bool X11_IsWindowResizing(SDL_Window *window)
+{
+    SDL_WindowData *data = window->internal;
+
+    if (!data->last_resize_time) {
+        return false;
+    }
+
+    const int RESIZING_LIKELY_MS = 250;
+    if ((SDL_GetTicks() - data->last_resize_time) <= RESIZING_LIKELY_MS) {
+        return true;
+    }
+    data->last_resize_time = 0;
+    return false;
 }
 
 #endif // SDL_VIDEO_DRIVER_X11

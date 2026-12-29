@@ -31,13 +31,17 @@
 #include "../../SDL_hints_c.h"
 #include "../../core/macos/SDL_ioreg.h"
 #include <IOKit/IOKitLib.h>
-
-#define SDL_JOYSTICK_RUNLOOP_MODE CFSTR("SDLJoystick")
+#include <mach/mach.h>
 
 #define CONVERT_MAGNITUDE(x) (((x)*10000) / 0x7FFF)
 
-// The base object of the HID Manager API
-static IOHIDManagerRef hidman = NULL;
+/* Device notifications are polled from the notification port's mach port, rather than
+ * delivered on a run loop, so detection works from whatever thread runs joystick updates.
+ */
+static IONotificationPortRef gNotificationPort = NULL;
+static mach_port_t gNotificationMach = MACH_PORT_NULL;
+static io_iterator_t gAddedIterators[3];
+static io_iterator_t gRemovedIterator = IO_OBJECT_NULL;
 
 // Linked list of all available devices
 static recDevice *gpDeviceList = NULL;
@@ -45,7 +49,7 @@ static recDevice *gpDeviceList = NULL;
 // Hashtable of devices seen by IOKit, indexed by product string, used to identify MFi controllers
 typedef struct
 {
-    IOHIDDeviceRef deviceRef; // Not retained, only used to identify the device when it's removed
+    Uint64 entry_id;
     Uint16 bus;
     Uint16 vendor_id;
     Uint16 product_id;
@@ -92,7 +96,7 @@ static void SDLCALL DARWIN_DestroyKnownDevice(void *unused, const void *key, con
     SDL_free(entry);
 }
 
-static void DARWIN_AddKnownDevice(IOHIDDeviceRef hidDevice)
+static void DARWIN_AddKnownDevice(IOHIDDeviceRef hidDevice, Uint64 entry_id)
 {
     char manufacturer_string[256];
     char product_string[256];
@@ -125,7 +129,7 @@ static void DARWIN_AddKnownDevice(IOHIDDeviceRef hidDevice)
         SDL_free(value);
         return;
     }
-    value->deviceRef = hidDevice;
+    value->entry_id = entry_id;
     value->bus = GetDeviceBus(hidDevice);
     value->vendor_id = vendor;
     value->product_id = product;
@@ -135,7 +139,7 @@ static void DARWIN_AddKnownDevice(IOHIDDeviceRef hidDevice)
 
 typedef struct
 {
-    IOHIDDeviceRef deviceRef;
+    Uint64 entry_id;
     const char *key;
 } KnownDeviceSearch;
 
@@ -144,36 +148,74 @@ static bool SDLCALL DARWIN_FindKnownDevice(void *userdata, const SDL_HashTable *
     KnownDeviceSearch *search = (KnownDeviceSearch *)userdata;
     const KnownDevice *entry = (const KnownDevice *)value;
 
-    if (entry->deviceRef == search->deviceRef) {
+    if (entry->entry_id == search->entry_id) {
         search->key = (const char *)key;
         return false;
     }
     return true;
 }
 
-static void DARWIN_RemoveKnownDevice(IOHIDDeviceRef hidDevice)
+static void DARWIN_RemoveKnownDevice(Uint64 entry_id)
 {
     if (!gKnownDevices) {
         return;
     }
 
     // If another device with the same product string replaced this entry, it won't be found and is left alone
-    KnownDeviceSearch search = { hidDevice, NULL };
+    KnownDeviceSearch search = { entry_id, NULL };
     SDL_IterateHashTable(gKnownDevices, DARWIN_FindKnownDevice, &search);
     if (search.key) {
         SDL_RemoveFromHashTable(gKnownDevices, search.key);
     }
 }
 
+typedef struct
+{
+    const char *name;
+    size_t length;
+    const KnownDevice *entry;
+} KnownDevicePrefixSearch;
+
+static bool SDLCALL DARWIN_FindKnownDeviceByPrefix(void *userdata, const SDL_HashTable *table, const void *key, const void *value)
+{
+    KnownDevicePrefixSearch *search = (KnownDevicePrefixSearch *)userdata;
+    const char *product_string = (const char *)key;
+
+    if (SDL_strncmp(product_string, search->name, search->length) == 0 &&
+        product_string[search->length] == ' ') {
+        search->entry = (const KnownDevice *)value;
+        return false;
+    }
+    return true;
+}
+
 // Returns the bus, VID/PID and a copy of the joystick name, which should be freed with SDL_free()
 bool DARWIN_GetKnownDevice(const char *product_string, Uint16 *bus, Uint16 *vendor_id, Uint16 *product_id, char **name)
 {
+    const KnownDevice *entry;
     const void *value;
-    if (!gKnownDevices || !SDL_FindInHashTable(gKnownDevices, product_string, &value)) {
+
+    if (!gKnownDevices || !*product_string) {
         return false;
     }
 
-    const KnownDevice *entry = (const KnownDevice *)value;
+    if (SDL_FindInHashTable(gKnownDevices, product_string, &value)) {
+        entry = (const KnownDevice *)value;
+    } else {
+        // GameController may drop a trailing word from the HID product string,
+        // e.g. "8BitDo M30" for "8BitDo M30 gamepad", so allow a prefix match.
+        KnownDevicePrefixSearch search;
+        SDL_zero(search);
+        search.name = product_string;
+        search.length = SDL_strlen(product_string);
+        SDL_IterateHashTable(gKnownDevices, DARWIN_FindKnownDeviceByPrefix, &search);
+        if (search.entry) {
+            entry = search.entry;
+        } else {
+            return false;
+        }
+    }
+
     *name = SDL_strdup(entry->name);
     if (!*name) {
         return false;
@@ -256,23 +298,23 @@ static void FreeElementList(recElement *pElement)
     }
 }
 
+static void ReleaseDeviceRef(recDevice *device)
+{
+    if (device->deviceRef) {
+        if (device->opened) {
+            IOHIDDeviceClose(device->deviceRef, kIOHIDOptionsTypeNone);
+            device->opened = false;
+        }
+        CFRelease(device->deviceRef);
+        device->deviceRef = NULL;
+    }
+}
+
 static recDevice *FreeDevice(recDevice *removeDevice)
 {
     recDevice *pDeviceNext = NULL;
     if (removeDevice) {
-        if (removeDevice->deviceRef) {
-            if (removeDevice->runLoopAttached) {
-                /* Calling IOHIDDeviceUnscheduleFromRunLoop without a prior,
-                 * paired call to IOHIDDeviceScheduleWithRunLoop can lead
-                 * to crashes in MacOS 10.14.x and earlier.  This doesn't
-                 * appear to be a problem in MacOS 10.15.x, but we'll
-                 * do it anyways.  (Part-of fix for Bug 5034)
-                 */
-                IOHIDDeviceUnscheduleFromRunLoop(removeDevice->deviceRef, CFRunLoopGetCurrent(), SDL_JOYSTICK_RUNLOOP_MODE);
-            }
-            CFRelease(removeDevice->deviceRef);
-            removeDevice->deviceRef = NULL;
-        }
+        ReleaseDeviceRef(removeDevice);
 
         /* clear out any reference to removeDevice from an associated,
          * live instance of SDL_Joystick  (Part-of fix for Bug 5034)
@@ -319,6 +361,9 @@ static bool GetHIDElementState(recDevice *pDevice, recElement *pElement, SInt32 
         IOHIDValueRef valueRef;
         if (IOHIDDeviceGetValue(pDevice->deviceRef, pElement->elementRef, &valueRef) == kIOReturnSuccess) {
             value = (SInt32)IOHIDValueGetIntegerValue(valueRef);
+            if (pElement->unsignedMask) {
+                value = (SInt32)((Uint32)value & pElement->unsignedMask);
+            }
 
             // record min and max for auto calibration
             if (value < pElement->minReport) {
@@ -351,49 +396,42 @@ static bool GetHIDScaledCalibratedState(recDevice *pDevice, recElement *pElement
     return result;
 }
 
-static bool GetHIDScaledCalibratedState_NACON_Revolution_X_Unlimited(recDevice *pDevice, recElement *pElement, SInt32 min, SInt32 max, SInt32 *pValue)
+static Uint64 GetServiceEntryID(io_service_t service)
 {
-    if (pElement->minReport == 0 && pElement->maxReport == 255) {
-        return GetHIDScaledCalibratedState(pDevice, pElement, min, max, pValue);
+    uint64_t entry_id = 0;
+    if (IORegistryEntryGetRegistryEntryID(service, &entry_id) != KERN_SUCCESS) {
+        return 0;
     }
-
-    // This device thumbstick axes have an unusual axis range that
-    // doesn't work with GetHIDScaledCalibratedState() above.
-    //
-    // See https://github.com/libsdl-org/SDL/issues/13143 for details
-    if (GetHIDElementState(pDevice, pElement, pValue)) {
-        if (*pValue >= 0) {
-            // Negative axis values range from 32767 (at rest) to 0 (minimum)
-            *pValue = -32767 + *pValue;
-        } else if (*pValue < 0) {
-            // Positive axis values range from -32768 (at rest) to 0 (maximum)
-            *pValue = 32768 + *pValue;
-        }
-        return true;
-    }
-    return false;
+    return entry_id;
 }
 
-static void JoystickDeviceWasRemovedCallback(void *ctx, IOReturn result, void *sender, IOHIDDeviceRef ioHIDDeviceObject)
+static void JoystickDeviceWasRemovedEntry(recDevice *device);
+
+static void JoystickDeviceWasRemoved(io_service_t service)
 {
     recDevice *device;
+    Uint64 entry_id = GetServiceEntryID(service);
 
-    DARWIN_RemoveKnownDevice(ioHIDDeviceObject);
-
-    for (device = gpDeviceList; device; device = device->pNext) {
-        if (!device->removed && device->deviceRef == ioHIDDeviceObject) {
-            break;
-        }
-    }
-    if (!device) {
+    if (!entry_id) {
         return;
     }
-    device->removed = true;
-    if (device->deviceRef) {
-        // deviceRef was invalidated due to the remove
-        CFRelease(device->deviceRef);
-        device->deviceRef = NULL;
+
+    DARWIN_RemoveKnownDevice(entry_id);
+
+    // A device with several controller collections has one recDevice per collection
+    for (device = gpDeviceList; device; device = device->pNext) {
+        if (!device->removed && device->entry_id == entry_id) {
+            JoystickDeviceWasRemovedEntry(device);
+        }
     }
+}
+
+static void JoystickDeviceWasRemovedEntry(recDevice *device)
+{
+    device->removed = true;
+
+    ReleaseDeviceRef(device);
+
     if (device->ffeffect_ref) {
         FFDeviceReleaseEffect(device->ffdevice, device->ffeffect_ref);
         device->ffeffect_ref = NULL;
@@ -410,6 +448,15 @@ static void JoystickDeviceWasRemovedCallback(void *ctx, IOReturn result, void *s
 #ifdef SDL_HAPTIC_IOKIT
     MacHaptic_MaybeRemoveDevice(device->ffservice);
 #endif
+}
+
+static void JoystickDevicesWereRemoved(void *refcon, io_iterator_t iterator)
+{
+    io_service_t service;
+    while ((service = IOIteratorNext(iterator)) != IO_OBJECT_NULL) {
+        JoystickDeviceWasRemoved(service);
+        IOObjectRelease(service);
+    }
 }
 
 static void AddHIDElement(const void *value, void *parameter);
@@ -568,11 +615,89 @@ static void AddHIDElement(const void *value, void *parameter)
 
             element->minReport = element->min = (SInt32)IOHIDElementGetLogicalMin(refElement);
             element->maxReport = element->max = (SInt32)IOHIDElementGetLogicalMax(refElement);
+            if ((element->max < element->min && element->min >= 0) ||
+                (element->min == -1 && element->max == 0)) {
+                // Some controllers declare an unsigned range with a logical maximum
+                // that is negative when read as signed, e.g. 0..0xFFFF in a 2-byte item.
+                // IOKit sorts the range, reporting it as -1..0, and sign extends the
+                // values, so treat them as unsigned instead.
+                const uint32_t size = IOHIDElementGetReportSize(refElement);
+                if (size > 1 && size < 32) {
+                    const SInt32 declaredMax = (element->max < element->min) ? element->max : element->min;
+                    element->unsignedMask = (1u << size) - 1;
+                    element->minReport = element->min = 0;
+                    element->maxReport = element->max = (SInt32)((Uint32)declaredMax & element->unsignedMask);
+                }
+            }
             element->cookie = IOHIDElementGetCookie(refElement);
 
             pDevice->elements++;
         }
     }
+}
+
+static bool IsControllerCollection(IOHIDElementRef element)
+{
+    if (IOHIDElementGetType(element) != kIOHIDElementTypeCollection ||
+        IOHIDElementGetCollectionType(element) != kIOHIDElementCollectionTypeApplication ||
+        IOHIDElementGetUsagePage(element) != kHIDPage_GenericDesktop) {
+        return false;
+    }
+
+    const uint32_t usage = IOHIDElementGetUsage(element);
+    return (usage == kHIDUsage_GD_Joystick ||
+            usage == kHIDUsage_GD_GamePad ||
+            usage == kHIDUsage_GD_MultiAxisController);
+}
+
+// Find the controller collection at the given index, skipping any nested inside another one
+static IOHIDElementRef GetControllerCollection(CFArrayRef elements, int index, int *count)
+{
+    const CFIndex num_elements = CFArrayGetCount(elements);
+    int num_collections = 0;
+
+    for (CFIndex i = 0; i < num_elements; ++i) {
+        IOHIDElementRef element = (IOHIDElementRef)CFArrayGetValueAtIndex(elements, i);
+        if (!element || CFGetTypeID(element) != IOHIDElementGetTypeID() || !IsControllerCollection(element)) {
+            continue;
+        }
+
+        bool nested = false;
+        for (IOHIDElementRef parent = IOHIDElementGetParent(element); parent; parent = IOHIDElementGetParent(parent)) {
+            if (IsControllerCollection(parent)) {
+                nested = true;
+                break;
+            }
+        }
+        if (nested) {
+            continue;
+        }
+
+        if (num_collections == index) {
+            return element;
+        }
+        ++num_collections;
+    }
+
+    if (count) {
+        *count = num_collections;
+    }
+    return NULL;
+}
+
+// Multi-port adapters like the Mayflash DolphinBar report each controller as a separate
+// top level collection in a single HID device. Other platforms split these into separate
+// devices, so do the same here, otherwise all the controllers are merged together.
+static int GetControllerCollectionCount(IOHIDDeviceRef hidDevice)
+{
+    int count = 0;
+
+    CFArrayRef elements = IOHIDDeviceCopyMatchingElements(hidDevice, NULL, kIOHIDOptionsTypeNone);
+    if (elements) {
+        GetControllerCollection(elements, -1, &count);
+        CFRelease(elements);
+    }
+    return count;
 }
 
 static int GetSteamVirtualGamepadSlot(Uint16 vendor_id, Uint16 product_id, const char *product_string)
@@ -598,7 +723,8 @@ static bool IsControlledBy360ControllerDriver(IOHIDDeviceRef hidDevice)
     return controlled_by_360controller;
 }
 
-static bool GetDeviceInfo(IOHIDDeviceRef hidDevice, recDevice *pDevice)
+// collection is the controller collection to use, or -1 to use the whole device
+static bool GetDeviceInfo(IOHIDDeviceRef hidDevice, recDevice *pDevice, int collection)
 {
     Sint32 vendor = 0;
     Sint32 product = 0;
@@ -672,72 +798,74 @@ static bool GetDeviceInfo(IOHIDDeviceRef hidDevice, recDevice *pDevice)
     pDevice->guid = SDL_CreateJoystickGUID(bus, (Uint16)vendor, (Uint16)product, (Uint16)version, manufacturer_string, product_string, 0, 0);
     pDevice->steam_virtual_gamepad_slot = GetSteamVirtualGamepadSlot((Uint16)vendor, (Uint16)product, product_string);
 
-    if (vendor == USB_VENDOR_NACON_ALT &&
-        product == USB_PRODUCT_NACON_REVOLUTION_X_UNLIMITED_BT) {
-        pDevice->nacon_revolution_x_unlimited = true;
-    }
-
     array = IOHIDDeviceCopyMatchingElements(hidDevice, NULL, kIOHIDOptionsTypeNone);
     if (array) {
-        AddHIDElements(array, pDevice);
+        if (collection < 0) {
+            AddHIDElements(array, pDevice);
+        } else {
+            IOHIDElementRef element = GetControllerCollection(array, collection, NULL);
+            if (element) {
+                CFArrayRef children = IOHIDElementGetChildren(element);
+                if (children) {
+                    AddHIDElements(children, pDevice);
+                }
+            }
+        }
         CFRelease(array);
     }
 
+    if (collection >= 0 && pDevice->elements == 0) {
+        return false;
+    }
     return true;
 }
 
-static bool JoystickAlreadyKnown(IOHIDDeviceRef ioHIDDeviceObject)
+static bool JoystickHandledByMFi(IOHIDDeviceRef ioHIDDeviceObject)
 {
-    recDevice *i;
-
 #ifdef SDL_JOYSTICK_MFI
     extern bool GCController_SupportedHIDDevice(IOHIDDeviceRef device);
+
+#ifdef SDL_PLATFORM_MACOS
+    // If the main loop isn't being pumped then GCControllers won't be handled
+    if (!SDL_WasInit(SDL_INIT_VIDEO) ||
+        SDL_strcmp(SDL_GetCurrentVideoDriver(), "cocoa") != 0) {
+        return false;
+    }
+#endif
     if (!IsControlledBy360ControllerDriver(ioHIDDeviceObject) &&
         GCController_SupportedHIDDevice(ioHIDDeviceObject)) {
         return true;
     }
 #endif
-
-    for (i = gpDeviceList; i; i = i->pNext) {
-        if (i->deviceRef == ioHIDDeviceObject) {
-            return true;
-        }
-    }
     return false;
 }
 
-static void JoystickDeviceWasAddedCallback(void *ctx, IOReturn res, void *sender, IOHIDDeviceRef ioHIDDeviceObject)
+static void AddJoystickDevice(IOHIDDeviceRef ioHIDDeviceObject, Uint64 entry_id, int collection)
 {
-    recDevice *device;
-    io_service_t ioservice;
-
-    if (res != kIOReturnSuccess) {
-        return;
-    }
-
-    DARWIN_AddKnownDevice(ioHIDDeviceObject);
-
-    if (JoystickAlreadyKnown(ioHIDDeviceObject)) {
-        return; // IOKit sent us a duplicate.
-    }
-
-    device = (recDevice *)SDL_calloc(1, sizeof(recDevice));
+    recDevice *device = (recDevice *)SDL_calloc(1, sizeof(recDevice));
     if (!device) {
         return;
     }
+    device->entry_id = entry_id;
 
-    if (!GetDeviceInfo(ioHIDDeviceObject, device)) {
+    // GetDeviceInfo() retains the device if it's one we care about
+    if (!GetDeviceInfo(ioHIDDeviceObject, device, collection)) {
         FreeDevice(device);
         return; // not a device we care about, probably.
     }
 
-    IOHIDDeviceScheduleWithRunLoop(ioHIDDeviceObject, CFRunLoopGetCurrent(), SDL_JOYSTICK_RUNLOOP_MODE);
-    device->runLoopAttached = true;
+    if (IOHIDDeviceOpen(device->deviceRef, kIOHIDOptionsTypeNone) != kIOReturnSuccess) {
+        FreeDevice(device);
+        return;
+    }
+    device->opened = true;
 
     // We have to do some storage of the io_service_t for SDL_OpenHapticFromJoystick
-    ioservice = IOHIDDeviceGetService(ioHIDDeviceObject);
-    if ((ioservice) && (FFIsForceFeedback(ioservice) == FF_OK)) {
-        device->ffservice = ioservice;
+    if (collection <= 0) {
+        io_service_t ioservice = IOHIDDeviceGetService(device->deviceRef);
+        if ((ioservice) && (FFIsForceFeedback(ioservice) == FF_OK)) {
+            device->ffservice = ioservice;
+        }
     }
 
     // Add device to the end of the list
@@ -754,85 +882,127 @@ static void JoystickDeviceWasAddedCallback(void *ctx, IOReturn res, void *sender
     }
 }
 
-static bool ConfigHIDManager(CFArrayRef matchingArray)
+static void JoystickDeviceWasAdded(io_service_t service)
 {
-    CFRunLoopRef runloop = CFRunLoopGetCurrent();
+    recDevice *device;
+    IOHIDDeviceRef ioHIDDeviceObject;
+    Uint64 entry_id = GetServiceEntryID(service);
 
-    if (IOHIDManagerOpen(hidman, kIOHIDOptionsTypeNone) != kIOReturnSuccess) {
-        return false;
+    if (!entry_id) {
+        return;
     }
 
-    IOHIDManagerSetDeviceMatchingMultiple(hidman, matchingArray);
-    IOHIDManagerRegisterDeviceMatchingCallback(hidman, JoystickDeviceWasAddedCallback, NULL);
-
-    // Get notified when devices are disconnected. This is registered on the manager rather
-    // than the device so we don't miss devices that are removed while we're adding them.
-    IOHIDManagerRegisterDeviceRemovalCallback(hidman, JoystickDeviceWasRemovedCallback, NULL);
-    IOHIDManagerScheduleWithRunLoop(hidman, runloop, SDL_JOYSTICK_RUNLOOP_MODE);
-
-    while (CFRunLoopRunInMode(SDL_JOYSTICK_RUNLOOP_MODE, 0, TRUE) == kCFRunLoopRunHandledSource) {
-        // no-op. Callback fires once per existing device.
+    // A device that matches more than one usage is reported once per matching notification
+    for (device = gpDeviceList; device; device = device->pNext) {
+        if (!device->removed && device->entry_id == entry_id) {
+            return;
+        }
     }
 
-    // future hotplug events will come through SDL_JOYSTICK_RUNLOOP_MODE now.
+    ioHIDDeviceObject = IOHIDDeviceCreate(kCFAllocatorDefault, service);
+    if (!ioHIDDeviceObject) {
+        return;
+    }
 
-    return true; // good to go.
+    DARWIN_AddKnownDevice(ioHIDDeviceObject, entry_id);
+
+    if (JoystickHandledByMFi(ioHIDDeviceObject)) {
+        CFRelease(ioHIDDeviceObject);
+        return;
+    }
+
+    const int num_collections = GetControllerCollectionCount(ioHIDDeviceObject);
+    if (num_collections > 1) {
+        // Each controller gets its own device object, so it can be opened and closed independently
+        AddJoystickDevice(ioHIDDeviceObject, entry_id, 0);
+        CFRelease(ioHIDDeviceObject);
+
+        for (int i = 1; i < num_collections; ++i) {
+            ioHIDDeviceObject = IOHIDDeviceCreate(kCFAllocatorDefault, service);
+            if (ioHIDDeviceObject) {
+                AddJoystickDevice(ioHIDDeviceObject, entry_id, i);
+                CFRelease(ioHIDDeviceObject);
+            }
+        }
+    } else {
+        AddJoystickDevice(ioHIDDeviceObject, entry_id, -1);
+        CFRelease(ioHIDDeviceObject);
+    }
 }
 
-static CFDictionaryRef CreateHIDDeviceMatchDictionary(const UInt32 page, const UInt32 usage, int *okay)
+static void JoystickDevicesWereAdded(void *refcon, io_iterator_t iterator)
 {
-    CFDictionaryRef result = NULL;
-    CFNumberRef pageNumRef = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &page);
-    CFNumberRef usageNumRef = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &usage);
-    const void *keys[2] = { (void *)CFSTR(kIOHIDDeviceUsagePageKey), (void *)CFSTR(kIOHIDDeviceUsageKey) };
-    const void *vals[2] = { (void *)pageNumRef, (void *)usageNumRef };
+    io_service_t service;
+    while ((service = IOIteratorNext(iterator)) != IO_OBJECT_NULL) {
+        JoystickDeviceWasAdded(service);
+        IOObjectRelease(service);
+    }
+}
 
-    if (pageNumRef && usageNumRef) {
-        result = CFDictionaryCreate(kCFAllocatorDefault, keys, vals, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+static CFMutableDictionaryRef CreateHIDDeviceMatchDictionary(UInt32 page, UInt32 usage)
+{
+    CFMutableDictionaryRef matching = IOServiceMatching(kIOHIDDeviceKey);
+    if (!matching) {
+        return NULL;
     }
 
+    // IOHIDDevice matches these against all of the device's usage pairs, like IOHIDManager does
+    CFNumberRef pageNumRef = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &page);
+    CFNumberRef usageNumRef = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &usage);
+    if (pageNumRef && usageNumRef) {
+        CFDictionarySetValue(matching, CFSTR(kIOHIDDeviceUsagePageKey), pageNumRef);
+        CFDictionarySetValue(matching, CFSTR(kIOHIDDeviceUsageKey), usageNumRef);
+    } else {
+        CFRelease(matching);
+        matching = NULL;
+    }
     if (pageNumRef) {
         CFRelease(pageNumRef);
     }
     if (usageNumRef) {
         CFRelease(usageNumRef);
     }
-
-    if (!result) {
-        *okay = 0;
-    }
-
-    return result;
+    return matching;
 }
 
-static bool CreateHIDManager(void)
+static void DARWIN_JoystickQuit(void);
+
+static bool CreateNotifications(void)
 {
-    bool result = false;
-    int okay = 1;
-    const void *vals[] = {
-        (void *)CreateHIDDeviceMatchDictionary(kHIDPage_GenericDesktop, kHIDUsage_GD_Joystick, &okay),
-        (void *)CreateHIDDeviceMatchDictionary(kHIDPage_GenericDesktop, kHIDUsage_GD_GamePad, &okay),
-        (void *)CreateHIDDeviceMatchDictionary(kHIDPage_GenericDesktop, kHIDUsage_GD_MultiAxisController, &okay),
+    const UInt32 usages[] = {
+        kHIDUsage_GD_Joystick,
+        kHIDUsage_GD_GamePad,
+        kHIDUsage_GD_MultiAxisController,
     };
-    const size_t numElements = SDL_arraysize(vals);
-    CFArrayRef array = okay ? CFArrayCreate(kCFAllocatorDefault, vals, numElements, &kCFTypeArrayCallBacks) : NULL;
-    size_t i;
+    SDL_COMPILE_TIME_ASSERT(usages, SDL_arraysize(usages) == SDL_arraysize(gAddedIterators));
 
-    for (i = 0; i < numElements; i++) {
-        if (vals[i]) {
-            CFRelease((CFTypeRef)vals[i]);
+    gNotificationPort = IONotificationPortCreate(kIOMainPortDefault);
+    if (!gNotificationPort) {
+        return false;
+    }
+
+    for (int i = 0; i < SDL_arraysize(usages); ++i) {
+        CFMutableDictionaryRef matching = CreateHIDDeviceMatchDictionary(kHIDPage_GenericDesktop, usages[i]);
+        if (!matching) {
+            return false;
+        }
+
+        if (IOServiceAddMatchingNotification(gNotificationPort, kIOFirstMatchNotification, matching, JoystickDevicesWereAdded, NULL, &gAddedIterators[i]) != KERN_SUCCESS) {
+            return false;
         }
     }
 
-    if (array) {
-        hidman = IOHIDManagerCreate(kCFAllocatorDefault, kIOHIDOptionsTypeNone);
-        if (hidman != NULL) {
-            result = ConfigHIDManager(array);
-        }
-        CFRelease(array);
+    CFMutableDictionaryRef matching = IOServiceMatching(kIOHIDDeviceKey);
+    if (!matching) {
+        return false;
     }
 
-    return result;
+    if (IOServiceAddMatchingNotification(gNotificationPort, kIOTerminatedNotification, matching, JoystickDevicesWereRemoved, NULL, &gRemovedIterator) != KERN_SUCCESS) {
+        return false;
+    }
+
+    gNotificationMach = IONotificationPortGetMachPort(gNotificationPort);
+    return true;
 }
 
 static bool DARWIN_JoystickInit(void)
@@ -841,8 +1011,9 @@ static bool DARWIN_JoystickInit(void)
         return true;
     }
 
-    if (!CreateHIDManager()) {
-        return SDL_SetError("Joystick: Couldn't initialize HID Manager");
+    if (!CreateNotifications()) {
+        DARWIN_JoystickQuit();
+        return SDL_SetError("Joystick: Couldn't create IOKit device notifications");
     }
 
     return true;
@@ -895,9 +1066,22 @@ static SDL_JoystickDevice *DARWIN_JoystickQueryDevices(void)
 
     FreeRemovedDevices();
 
-    if (hidman) {
-        while (CFRunLoopRunInMode(SDL_JOYSTICK_RUNLOOP_MODE, 0, TRUE) == kCFRunLoopRunHandledSource) {
-            // no-op. Pending callbacks will fire in CFRunLoopRunInMode().
+    if (gNotificationPort) {
+        struct
+        {
+            mach_msg_header_t hdr;
+            char payload[4096];
+        } msg;
+
+        // Consume any pending notifications, this calls the notification callbacks
+        while (mach_msg(&msg.hdr, MACH_RCV_MSG | MACH_RCV_TIMEOUT, 0, sizeof(msg), gNotificationMach, 0, MACH_PORT_NULL) == KERN_SUCCESS) {
+            IODispatchCalloutFromMessage(NULL, &msg.hdr, gNotificationPort);
+        }
+
+        // Drain the iterators directly as well, this picks up the initial devices and arms the notifications
+        JoystickDevicesWereRemoved(NULL, gRemovedIterator);
+        for (int i = 0; i < SDL_arraysize(gAddedIterators); ++i) {
+            JoystickDevicesWereAdded(NULL, gAddedIterators[i]);
         }
     }
 
@@ -1112,11 +1296,7 @@ static void DARWIN_JoystickUpdate(SDL_Joystick *joystick)
     i = 0;
 
     while (element) {
-        if (device->nacon_revolution_x_unlimited) {
-            goodRead = GetHIDScaledCalibratedState_NACON_Revolution_X_Unlimited(device, element, -32768, 32767, &value);
-        } else {
-            goodRead = GetHIDScaledCalibratedState(device, element, -32768, 32767, &value);
-        }
+        goodRead = GetHIDScaledCalibratedState(device, element, -32768, 32767, &value);
         if (goodRead) {
             SDL_SendJoystickAxis(timestamp, joystick, i, value);
         }
@@ -1208,12 +1388,21 @@ static void DARWIN_JoystickQuit(void)
         // spin
     }
 
-    if (hidman) {
-        IOHIDManagerUnscheduleFromRunLoop(hidman, CFRunLoopGetCurrent(), SDL_JOYSTICK_RUNLOOP_MODE);
-        IOHIDManagerClose(hidman, kIOHIDOptionsTypeNone);
-        CFRelease(hidman);
-        hidman = NULL;
+    for (int i = 0; i < SDL_arraysize(gAddedIterators); ++i) {
+        if (gAddedIterators[i]) {
+            IOObjectRelease(gAddedIterators[i]);
+            gAddedIterators[i] = IO_OBJECT_NULL;
+        }
     }
+    if (gRemovedIterator) {
+        IOObjectRelease(gRemovedIterator);
+        gRemovedIterator = IO_OBJECT_NULL;
+    }
+    if (gNotificationPort) {
+        IONotificationPortDestroy(gNotificationPort);
+        gNotificationPort = NULL;
+    }
+    gNotificationMach = MACH_PORT_NULL;
 
     DARWIN_DestroyKnownDevices();
 }

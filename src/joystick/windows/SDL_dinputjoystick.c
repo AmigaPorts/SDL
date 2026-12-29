@@ -55,6 +55,7 @@
 // local variables
 static bool coinitialized = false;
 static LPDIRECTINPUT8 dinput = NULL;
+static HMODULE dinput_module = NULL;
 static bool DINPUT_handle_xinput = false;
 
 typedef struct DINPUT_CachedDevice
@@ -254,8 +255,6 @@ const DIDATAFORMAT SDL_c_dfDIJoystick2 = {
     dfDIJoystick2
 };
 
-static void DINPUT_JoystickQuit(void);
-
 // Convert a DirectInput return code to a text message
 static bool SetDIerror(const char *function, HRESULT code)
 {
@@ -309,7 +308,7 @@ static bool QueryDevicePath(LPDIRECTINPUTDEVICE8 device, char **device_path)
     return true;
 }
 
-static bool QueryDeviceInfo(LPDIRECTINPUTDEVICE8 device, Uint16 *vendor_id, Uint16 *product_id)
+static bool QueryDeviceInfo(LPDIRECTINPUTDEVICE8 device, const char *hidPath, Uint16 *vendor_id, Uint16 *product_id)
 {
     DIPROPDWORD dipdw;
 
@@ -327,9 +326,25 @@ static bool QueryDeviceInfo(LPDIRECTINPUTDEVICE8 device, Uint16 *vendor_id, Uint
         return false;
     }
 
-    *vendor_id = LOWORD(dipdw.dwData);
-    *product_id = HIWORD(dipdw.dwData);
-
+    if (dipdw.dwData) {
+        *vendor_id = LOWORD(dipdw.dwData);
+        *product_id = HIWORD(dipdw.dwData);
+    } else {
+        // Look for the VID/PID in the HID path
+        // This is correct even if the device returned 0 above (e.g. a PS4 controller in rest mode)
+        const char *vid = SDL_strstr(hidPath, "VID_");
+        const char *pid = SDL_strstr(hidPath, "PID_");
+        unsigned int vid_value, pid_value;
+        if (vid && pid &&
+            SDL_sscanf(vid, "VID_%4x", &vid_value) == 1 &&
+            SDL_sscanf(pid, "PID_%4x", &pid_value) == 1) {
+            *vendor_id = (Uint16)vid_value;
+            *product_id = (Uint16)pid_value;
+        } else {
+            *vendor_id = 0;
+            *product_id = 0;
+        }
+    }
     return true;
 }
 
@@ -408,9 +423,11 @@ static BOOL CALLBACK EnumJoystickDetectCallback(LPCDIDEVICEINSTANCE pDeviceInsta
 
     // We are only supporting HID devices.
     CHECK(pDeviceInstance->dwDevType & DIDEVTYPE_HID);
+    CHECK(pDeviceInstance->wUsagePage != USB_USAGEPAGE_POWER_DEVICE &&
+          pDeviceInstance->wUsagePage != USB_USAGEPAGE_BATTERY_SYSTEM);
     CHECK(SUCCEEDED(IDirectInput8_CreateDevice(dinput, &pDeviceInstance->guidInstance, &dxdevice, NULL)));
     CHECK(QueryDevicePath(dxdevice, &hidPath));
-    CHECK(QueryDeviceInfo(dxdevice, &vendor, &product));
+    CHECK(QueryDeviceInfo(dxdevice, hidPath, &vendor, &product));
     CHECK(QueryDeviceName(dxdevice, &product_string));
     CHECK(DINPUT_handle_xinput || !SDL_IsXInputDevice(vendor, product, hidPath));
 
@@ -821,43 +838,6 @@ static void UpdateDINPUTJoystickState_Buffered(SDL_Joystick *joystick)
 
 static bool DINPUT_JoystickInit(void)
 {
-    HRESULT result;
-    HINSTANCE instance;
-
-    if (!SDL_GetHintBoolean(SDL_HINT_JOYSTICK_DIRECTINPUT, true)) {
-        // In some environments, IDirectInput8_Initialize / _EnumDevices can take a minute even with no controllers.
-        dinput = NULL;
-        return true;
-    }
-
-    result = WIN_CoInitialize();
-    if (FAILED(result)) {
-        DINPUT_JoystickQuit();
-        return SetDIerror("CoInitialize", result);
-    }
-    coinitialized = true;
-
-    result = CoCreateInstance(&CLSID_DirectInput8, NULL, CLSCTX_INPROC_SERVER,
-                              &IID_IDirectInput8, (LPVOID *)&dinput);
-
-    if (FAILED(result)) {
-        DINPUT_JoystickQuit();
-        return SetDIerror("CoCreateInstance", result);
-    }
-
-    // Because we used CoCreateInstance, we need to Initialize it, first.
-    instance = GetModuleHandle(NULL);
-    if (!instance) {
-        DINPUT_JoystickQuit();
-        return SDL_SetError("GetModuleHandle() failed with error code %" SDL_PRIuULONG ".", GetLastError());
-    }
-    result = IDirectInput8_Initialize(dinput, instance, DIRECTINPUT_VERSION);
-
-    if (FAILED(result)) {
-        DINPUT_JoystickQuit();
-        return SetDIerror("IDirectInput::Initialize", result);
-    }
-
     // Check to see whether DirectInput should handle XInput devices
     // Normally XInput or GameInput drivers will handle them
     if (SDL_XINPUT_Enabled() ||
@@ -903,6 +883,69 @@ static void UpdateCachedDevices(void)
     SDL_free(DINPUT_cached_interfaces);
     DINPUT_cached_interfaces = HID_interfaces;
     DINPUT_cached_interfaces_length = HID_interfaces_length;
+}
+
+static void DINPUT_JoystickQuitUpdates(void)
+{
+    if (dinput != NULL) {
+        IDirectInput8_Release(dinput);
+        dinput = NULL;
+    }
+
+    if (coinitialized) {
+        WIN_CoUninitialize();
+        coinitialized = false;
+    }
+}
+
+// DirectInput initialization can take a long time, so it's done on the update thread
+static void DINPUT_JoystickInitUpdates(void)
+{
+    HRESULT result;
+    HINSTANCE instance;
+
+    if (!SDL_GetHintBoolean(SDL_HINT_JOYSTICK_DIRECTINPUT, true)) {
+        // In some environments, IDirectInput8_Initialize / _EnumDevices can take a minute even with no controllers.
+        return;
+    }
+
+    result = WIN_CoInitialize();
+    if (FAILED(result)) {
+        SetDIerror("CoInitialize", result);
+        return;
+    }
+    coinitialized = true;
+
+    result = CoCreateInstance(&CLSID_DirectInput8, NULL, CLSCTX_INPROC_SERVER,
+                              &IID_IDirectInput8, (LPVOID *)&dinput);
+    if (FAILED(result)) {
+        SetDIerror("CoCreateInstance", result);
+        DINPUT_JoystickQuitUpdates();
+        return;
+    }
+
+    // Open joysticks are closed after this thread uninitializes COM, so keep DirectInput loaded until the driver quits
+    if (!dinput_module) {
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)dinput->lpVtbl, &dinput_module);
+    }
+
+    // Because we used CoCreateInstance, we need to Initialize it, first.
+    instance = GetModuleHandle(NULL);
+    if (!instance) {
+        SDL_SetError("GetModuleHandle() failed with error code %" SDL_PRIuULONG ".", GetLastError());
+        DINPUT_JoystickQuitUpdates();
+        return;
+    }
+
+    result = IDirectInput8_Initialize(dinput, instance, DIRECTINPUT_VERSION);
+    if (FAILED(result)) {
+        SetDIerror("IDirectInput::Initialize", result);
+        DINPUT_JoystickQuitUpdates();
+        return;
+    }
+
+    // Do the initial enumeration without holding the joystick lock, the first query will use the cached devices
+    UpdateCachedDevices();
 }
 
 static SDL_JoystickDevice *CreateDInputDevice(const DINPUT_CachedDevice *entry)
@@ -962,6 +1005,15 @@ static SDL_JoystickDevice *DINPUT_JoystickQueryDevices(void)
     return devices;
 }
 
+static bool IsBluetoothDevicePath(const char *path)
+{
+    if (SDL_strstr(path, "{00001124-0000-1000-8000-00805F9B34FB}") ||  // Bluetooth Classic HID service
+        SDL_strstr(path, "{00001812-0000-1000-8000-00805F9B34FB}")) {  // Bluetooth LE HID service
+        return true;
+    }
+    return false;
+}
+
 static bool DINPUT_JoystickPrepareDevice(SDL_JoystickDevice *device)
 {
     const SDL_JoystickDeviceData *data = device->internal;
@@ -983,7 +1035,13 @@ static bool DINPUT_JoystickPrepareDevice(SDL_JoystickDevice *device)
 
     device->name = SDL_CreateJoystickName(data->vendor, data->product, manufacturer_string, product_string);
     if (data->vendor && data->product) {
-        device->guid = SDL_CreateJoystickGUID(SDL_HARDWARE_BUS_USB, data->vendor, data->product, version, manufacturer_string, product_string, 0, 0);
+        Uint16 bus;
+        if (IsBluetoothDevicePath(device->path)) {
+            bus = SDL_HARDWARE_BUS_BLUETOOTH;
+        } else {
+            bus = SDL_HARDWARE_BUS_USB;
+        }
+        device->guid = SDL_CreateJoystickGUID(bus, data->vendor, data->product, version, manufacturer_string, product_string, 0, 0);
     } else {
         device->guid = SDL_CreateJoystickGUID(SDL_HARDWARE_BUS_BLUETOOTH, data->vendor, data->product, version, manufacturer_string, product_string, 0, 0);
     }
@@ -1213,19 +1271,16 @@ static void DINPUT_JoystickQuit(void)
 
     FreeCachedDevices();
 
-    if (dinput != NULL) {
-        IDirectInput8_Release(dinput);
-        dinput = NULL;
-    }
-
-    if (coinitialized) {
-        WIN_CoUninitialize();
-        coinitialized = false;
+    if (dinput_module) {
+        FreeLibrary(dinput_module);
+        dinput_module = NULL;
     }
 }
 
 SDL_JoystickDriver SDL_DINPUT_JoystickDriver = {
     .Init = DINPUT_JoystickInit,
+    .InitUpdates = DINPUT_JoystickInitUpdates,
+    .QuitUpdates = DINPUT_JoystickQuitUpdates,
     .QueryDevices = DINPUT_JoystickQueryDevices,
     .PrepareDevice = DINPUT_JoystickPrepareDevice,
     .Open = DINPUT_JoystickOpen,

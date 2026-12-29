@@ -228,4 +228,14 @@ char *SDL_SYS_GetCurrentDirectory(void)
     return result;
 }
 
+char *SDL_SYS_GetCachePath(const char *org, const char *app)
+{
+    // We could return NULL but SDL3 docs say app should then
+    // use SDL_GetPrefPath() which uses ENVARC: and that doesn't
+    // sound proper for temporary files. So this is just falling
+    // back to PROGDIR:.
+
+    return SDL_SYS_GetBasePath();
+}
+
 #endif // SDL_FILESYSTEM_AMIGAOS4

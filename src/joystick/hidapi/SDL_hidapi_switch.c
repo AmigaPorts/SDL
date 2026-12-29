@@ -57,6 +57,9 @@
 // How often you have to refresh a long duration rumble to keep the motors running
 #define RUMBLE_REFRESH_FREQUENCY_MS 50
 
+// How many extra times to send the stop command, some third party controllers occasionally miss it
+#define RUMBLE_STOP_REPEAT_COUNT 3
+
 #define SWITCH_GYRO_SCALE  14.2842f
 #define SWITCH_ACCEL_SCALE 4096.f
 
@@ -136,15 +139,15 @@ typedef enum
 #define k_unSPIStickFactoryCalibrationLength      (k_unSPIStickFactoryCalibrationEndOffset - k_unSPIStickFactoryCalibrationStartOffset + 1)
 
 #define k_unSPIStickUserCalibrationStartOffset 0x8010
-#define k_unSPIStickUserCalibrationEndOffset   0x8025
+#define k_unSPIStickUserCalibrationEndOffset   0x8027 // Includes the user IMU calibration magic, matching the 24 byte read done by the console
 #define k_unSPIStickUserCalibrationLength      (k_unSPIStickUserCalibrationEndOffset - k_unSPIStickUserCalibrationStartOffset + 1)
 
 #define k_unSPIIMUScaleStartOffset 0x6020
 #define k_unSPIIMUScaleEndOffset   0x6037
 #define k_unSPIIMUScaleLength      (k_unSPIIMUScaleEndOffset - k_unSPIIMUScaleStartOffset + 1)
 
-#define k_unSPIIMUUserScaleStartOffset 0x8026
-#define k_unSPIIMUUserScaleEndOffset   0x8039
+#define k_unSPIIMUUserScaleStartOffset 0x8028
+#define k_unSPIIMUUserScaleEndOffset   0x803F
 #define k_unSPIIMUUserScaleLength      (k_unSPIIMUUserScaleEndOffset - k_unSPIIMUUserScaleStartOffset + 1)
 
 #pragma pack(1)
@@ -239,6 +242,7 @@ typedef struct
             Uint8 rgucLeftCalibration[9];
             Uint8 rgucRightMagic[2];
             Uint8 rgucRightCalibration[9];
+            Uint8 rgucIMUMagic[2];
         } stickUserCalibration;
     };
 } SwitchSubcommandInputPacket_t;
@@ -316,6 +320,7 @@ typedef struct
     SwitchCommonOutputPacket_t m_RumblePacket;
     Uint8 m_rgucReadBuffer[k_unSwitchMaxOutputPacketLength];
     bool m_bRumbleActive;
+    int m_nRumbleStopRepeats;
     Uint64 m_ulRumbleSent;
     bool m_bRumblePending;
     bool m_bRumbleZeroPending;
@@ -323,6 +328,7 @@ typedef struct
     bool m_bSensorsSupported;
     bool m_bReportSensors;
     bool m_bHasSensorData;
+    bool m_bHasUserIMUCalibration;
     Uint64 m_ulLastInput;
     bool m_bTimedOut;
     Uint64 m_ulLastIMUReset;
@@ -528,6 +534,17 @@ static bool WriteSubcommand(SDL_DriverSwitch_Context *ctx, ESwitchSubcommandIDs 
         *ppReply = reply;
     }
     return reply != NULL;
+}
+
+static bool WriteSubcommandAsync(SDL_DriverSwitch_Context *ctx, ESwitchSubcommandIDs ucCommandID, const Uint8 *pBuf, Uint8 ucLen)
+{
+    if (ctx->m_bSyncWrite) {
+        return WriteSubcommand(ctx, ucCommandID, pBuf, ucLen, NULL);
+    }
+
+    SwitchSubcommandOutputPacket_t commandPacket;
+    ConstructSubcommand(ctx, ucCommandID, pBuf, ucLen, &commandPacket);
+    return WritePacket(ctx, &commandPacket, sizeof(commandPacket));
 }
 
 static bool WriteProprietary(SDL_DriverSwitch_Context *ctx, ESwitchProprietaryCommandIDs ucCommand, Uint8 *pBuf, Uint8 ucLen, bool waitForReply)
@@ -771,7 +788,7 @@ static bool SetHomeLED(SDL_DriverSwitch_Context *ctx, Uint8 brightness)
     rgucBuffer[2] = ((ucLedIntensity & 0xF) << 4) | 0x0; // First cycle LED intensity, 0x0 intensity for second cycle
     rgucBuffer[3] = (0x0 << 4) | 0x0;                    // 8ms fade transition to first cycle, 8ms first cycle LED duration
 
-    return WriteSubcommand(ctx, k_eSwitchSubcommandIDs_SetHomeLight, rgucBuffer, sizeof(rgucBuffer), NULL);
+    return WriteSubcommandAsync(ctx, k_eSwitchSubcommandIDs_SetHomeLight, rgucBuffer, sizeof(rgucBuffer));
 }
 
 static void SDLCALL SDL_HomeLEDHintChanged(void *userdata, const char *name, const char *oldValue, const char *hint)
@@ -804,7 +821,7 @@ static void UpdateSlotLED(SDL_DriverSwitch_Context *ctx)
         if (ctx->m_bPlayerLights && ctx->m_nPlayerIndex >= 0) {
             led_data = player_pattern[ctx->m_nPlayerIndex % 8];
         }
-        WriteSubcommand(ctx, k_eSwitchSubcommandIDs_SetPlayerLights, &led_data, sizeof(led_data), NULL);
+        WriteSubcommandAsync(ctx, k_eSwitchSubcommandIDs_SetPlayerLights, &led_data, sizeof(led_data));
     }
 }
 
@@ -1012,6 +1029,13 @@ static void LoadStickCalibration(SDL_DriverSwitch_Context *ctx)
         SDL_memcpy(pRightStickCal, user_reply->stickUserCalibration.rgucRightCalibration, sizeof(pRightStickCal));
     }
 
+    // The user IMU calibration magic is at the end of this read, check it here so we only read the user IMU calibration if it's set
+    if (user_reply &&
+        user_reply->stickUserCalibration.rgucIMUMagic[0] == 0xB2 &&
+        user_reply->stickUserCalibration.rgucIMUMagic[1] == 0xA1) {
+        ctx->m_bHasUserIMUCalibration = true;
+    }
+
     // Only read the factory calibration info if we failed to receive the correct magic bytes
     if (!have_left_stick_cal || !have_right_stick_cal) {
         // Read Factory Calibration Info
@@ -1127,22 +1151,20 @@ static bool LoadIMUCalibration(SDL_DriverSwitch_Context *ctx)
         sGyroSensCoeffY = (pIMUScale[21] << 8) | pIMUScale[20];
         sGyroSensCoeffZ = (pIMUScale[23] << 8) | pIMUScale[22];
 
-        // Check for user calibration data. If it's present and set, it'll override the factory settings
-        readParams.unAddress = k_unSPIIMUUserScaleStartOffset;
-        readParams.ucLength = k_unSPIIMUUserScaleLength;
-        if (WriteSubcommand(ctx, k_eSwitchSubcommandIDs_SPIFlashRead, (uint8_t *)&readParams, sizeof(readParams), &reply)) {
-            Uint8 *pUserIMUScale = reply->spiReadData.rgucReadData;
+        // If user calibration data is present, it'll override the factory settings
+        if (ctx->m_bHasUserIMUCalibration) {
+            readParams.unAddress = k_unSPIIMUUserScaleStartOffset;
+            readParams.ucLength = k_unSPIIMUUserScaleLength;
+            if (WriteSubcommand(ctx, k_eSwitchSubcommandIDs_SPIFlashRead, (uint8_t *)&readParams, sizeof(readParams), &reply)) {
+                pIMUScale = reply->spiReadData.rgucReadData;
 
-            if ((pUserIMUScale[0] | (pUserIMUScale[1] << 8)) == 0xA1B2) {
-                pIMUScale = pUserIMUScale;
+                sAccelRawX = (pIMUScale[1] << 8) | pIMUScale[0];
+                sAccelRawY = (pIMUScale[3] << 8) | pIMUScale[2];
+                sAccelRawZ = (pIMUScale[5] << 8) | pIMUScale[4];
 
-                sAccelRawX = (pIMUScale[3] << 8) | pIMUScale[2];
-                sAccelRawY = (pIMUScale[5] << 8) | pIMUScale[4];
-                sAccelRawZ = (pIMUScale[7] << 8) | pIMUScale[6];
-
-                sGyroRawX = (pIMUScale[15] << 8) | pIMUScale[14];
-                sGyroRawY = (pIMUScale[17] << 8) | pIMUScale[16];
-                sGyroRawZ = (pIMUScale[19] << 8) | pIMUScale[18];
+                sGyroRawX = (pIMUScale[13] << 8) | pIMUScale[12];
+                sGyroRawY = (pIMUScale[15] << 8) | pIMUScale[14];
+                sGyroRawZ = (pIMUScale[17] << 8) | pIMUScale[16];
             }
         }
 
@@ -1755,7 +1777,15 @@ static bool HIDAPI_DriverSwitch_ActuallyRumbleJoystick(SDL_DriverSwitch_Context 
         SetNeutralRumble(ctx->device, &ctx->m_RumblePacket.rumbleData[1]);
     }
 
-    ctx->m_bRumbleActive = (low_frequency_rumble || high_frequency_rumble);
+    if (low_frequency_rumble || high_frequency_rumble) {
+        ctx->m_bRumbleActive = true;
+        ctx->m_nRumbleStopRepeats = 0;
+    } else {
+        if (ctx->m_bRumbleActive) {
+            ctx->m_nRumbleStopRepeats = RUMBLE_STOP_REPEAT_COUNT;
+        }
+        ctx->m_bRumbleActive = false;
+    }
 
     if (!WriteRumble(ctx)) {
         return SDL_SetError("Couldn't send rumble packet");
@@ -1854,8 +1884,10 @@ static Uint32 HIDAPI_DriverSwitch_GetJoystickCapabilities(SDL_HIDAPI_Device *dev
     if (ctx->m_eControllerType == k_eSwitchDeviceInfoControllerType_ProController && !ctx->m_bInputOnly) {
         // Doesn't have an RGB LED, so don't return SDL_JOYSTICK_CAP_RGB_LED here
         result |= SDL_JOYSTICK_CAP_RUMBLE;
-        // But has the HOME LED, so treat it like a mono LED
-        result |= SDL_JOYSTICK_CAP_MONO_LED;
+        if (HasHomeLED(ctx)) {
+            // But has the HOME LED, so treat it like a mono LED
+            result |= SDL_JOYSTICK_CAP_MONO_LED;
+        }
     } else if (ctx->m_eControllerType == k_eSwitchDeviceInfoControllerType_JoyConLeft ||
                ctx->m_eControllerType == k_eSwitchDeviceInfoControllerType_JoyConRight) {
         result |= SDL_JOYSTICK_CAP_RUMBLE;
@@ -1872,6 +1904,9 @@ static bool HIDAPI_DriverSwitch_SetJoystickLED(SDL_HIDAPI_Device *device, SDL_Jo
 
     if (!(ctx->m_eControllerType == k_eSwitchDeviceInfoControllerType_ProController && !ctx->m_bInputOnly) &&
         ctx->m_eControllerType != k_eSwitchDeviceInfoControllerType_JoyConRight) {
+        return SDL_Unsupported();
+    }
+    if (!HasHomeLED(ctx)) {
         return SDL_Unsupported();
     }
 
@@ -1899,6 +1934,8 @@ static bool HIDAPI_DriverSwitch_SendJoystickEffect(SDL_HIDAPI_Device *device, SD
         // This overwrites any internal rumble
         ctx->m_bRumblePending = false;
         ctx->m_bRumbleZeroPending = false;
+        ctx->m_unRumblePending = 0;
+        ctx->m_nRumbleStopRepeats = 0;
         return true;
     } else if (size >= 2 && size <= 256) {
         const Uint8 *payload = (const Uint8 *)data;
@@ -2870,11 +2907,14 @@ static bool HIDAPI_DriverSwitch_UpdateDevice(SDL_HIDAPI_Device *device)
 
         if (ctx->m_bRumblePending || ctx->m_bRumbleZeroPending) {
             HIDAPI_DriverSwitch_SendPendingRumble(ctx);
-        } else if (ctx->m_bRumbleActive &&
+        } else if ((ctx->m_bRumbleActive || ctx->m_nRumbleStopRepeats > 0) &&
                    now >= (ctx->m_ulRumbleSent + RUMBLE_REFRESH_FREQUENCY_MS)) {
 #ifdef DEBUG_RUMBLE
             SDL_Log("Sent continuing rumble, %d ms after previous rumble", now - ctx->m_ulRumbleSent);
 #endif
+            if (!ctx->m_bRumbleActive) {
+                --ctx->m_nRumbleStopRepeats;
+            }
             WriteRumble(ctx);
         }
     }
@@ -2902,6 +2942,15 @@ static void HIDAPI_DriverSwitch_CloseJoystick(SDL_HIDAPI_Device *device, SDL_Joy
     SDL_DriverSwitch_Context *ctx = (SDL_DriverSwitch_Context *)device->context;
 
     if (!ctx->m_bInputOnly) {
+        // Make sure rumble is stopped
+        if (ctx->m_bRumbleZeroPending || ctx->m_nRumbleStopRepeats > 0) {
+            ctx->m_bRumblePending = false;
+            ctx->m_bRumbleZeroPending = false;
+            ctx->m_unRumblePending = 0;
+            HIDAPI_DriverSwitch_ActuallyRumbleJoystick(ctx, 0, 0);
+            ctx->m_nRumbleStopRepeats = 0;
+        }
+
         // Restore simple input mode for other applications
         if (!ctx->m_nInitialInputMode ||
             ctx->m_nInitialInputMode == k_eSwitchInputReportIDs_SimpleControllerState) {

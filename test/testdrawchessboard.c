@@ -65,6 +65,7 @@ static void DrawChessBoard(void)
     }
 }
 
+#ifndef SDL_PLATFORM_EMSCRIPTEN
 static void lazy_loop(void)
 {
     SDL_Event e;
@@ -117,6 +118,7 @@ static void lazy_loop(void)
         }
     }
 }
+#endif
 
 static void loop(void)
 {
@@ -215,6 +217,11 @@ int main(int argc, char *argv[])
     }
 #ifdef USE_SOFTWARE_RENDERER
     surface = SDL_GetWindowSurface(window);
+    if (!surface) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Surface creation for window fail : %s", SDL_GetError());
+        return 1;
+    }
+
     renderer = SDL_CreateSoftwareRenderer(surface);
 #else
     renderer = SDL_CreateRenderer(window, NULL);
@@ -227,6 +234,8 @@ int main(int argc, char *argv[])
     /* Draw the Image on rendering surface */
     done = 0;
 #ifdef SDL_PLATFORM_EMSCRIPTEN
+    (void)done;
+    (void)lazy_redraw;
     emscripten_set_main_loop(loop, 0, 1);
 #else
     while (!done) {

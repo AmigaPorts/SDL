@@ -23,6 +23,7 @@
 #if defined(SDL_VIDEO_DRIVER_WINDOWS)
 
 #include "SDL_windowsvideo.h"
+#include "SDL_windowsrawinput.h"
 
 #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
 
@@ -58,13 +59,17 @@ typedef enum
 
 static RawInputIterateResult IterateRawInputThread(void)
 {
-    // The high-order word of GetQueueStatus() will let us know if there's immediate raw input to be processed.
+    // PeekMessage() will let us know if there's immediate raw input to be processed, leaving it for GetRawInputBuffer().
     // A (necessary!) side effect is that it also marks the message queue bits as stale,
     // so MsgWaitForMultipleObjects will block.
 
+    // It also processes internal work Windows queues for this thread (e.g. keyboard state updates).
+    // If that's left to build up, the queue eventually fills and raw input starts getting dropped.
+
     // Any pending flag update won't be processed until the queue drains, but this is
-    // at most one poll cycle since GetQueueStatus clears the wake bits.
-    if (HIWORD(GetQueueStatus(QS_RAWINPUT)) & QS_RAWINPUT) {
+    // at most one poll cycle since PeekMessage clears the wake bits.
+    MSG msg;
+    if (PeekMessage(&msg, NULL, WM_INPUT, WM_INPUT, PM_NOREMOVE)) {
         return thread_data.done ? RINP_QUIT : RINP_CONTINUE;
     }
 
@@ -241,13 +246,13 @@ static void CleanupRawInputThreadData(void)
 // Computes the desired raw input flags from SDL_VideoData and ensures the
 // raw input thread's device registrations match.
 // Creates the thread on first use, only WIN_QuitRawInput actually shuts it down.
-static bool WIN_UpdateRawInputEnabled(SDL_VideoDevice *_this)
+bool WIN_UpdateRawInputEnabled(SDL_VideoDevice *_this)
 {
     bool result = false;
     SDL_VideoData *data = _this->internal;
     Uint32 desired_flags = 0;
 
-    if (!data->gameinput_context) {
+    if (!data->gameinput_context && !_this->is_quitting) {
         if (data->raw_mouse_enabled) {
             desired_flags |= ENABLE_RAW_MOUSE_INPUT;
             if (data->raw_mouse_flag_nolegacy) {
@@ -256,7 +261,9 @@ static bool WIN_UpdateRawInputEnabled(SDL_VideoDevice *_this)
         }
         if (data->raw_keyboard_enabled) {
             desired_flags |= ENABLE_RAW_KEYBOARD_INPUT;
-            if (data->raw_keyboard_flag_nohotkeys) {
+            // Windows doesn't call our low-level keyboard hook while raw keyboard
+            // input is registered, so keyboard grab blocks hotkeys this way instead
+            if (data->raw_keyboard_flag_nohotkeys || data->keyboard_grab_count > 0) {
                 desired_flags |= RAW_KEYBOARD_FLAG_NOHOTKEYS;
             }
             if (data->raw_keyboard_flag_inputsink) {
@@ -370,6 +377,7 @@ bool WIN_SetRawKeyboardEnabled(SDL_VideoDevice *_this, bool enabled)
             data->raw_keyboard_enabled = !enabled;
             return false;
         }
+        WIN_UpdateKeyboardHooks(_this);
     }
     return true;
 }

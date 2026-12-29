@@ -611,6 +611,11 @@ static void X11_DispatchFocusIn(SDL_VideoDevice *_this, SDL_WindowData *data)
     if (data->flashing_window) {
         X11_FlashWindow(_this, data->window, SDL_FLASH_CANCEL);
     }
+#ifdef SDL_VIDEO_DRIVER_X11_XFIXES
+    if (data->pointer_barrier_active) {
+        X11_ConfineCursorWithFlags(_this, data->window, &data->barrier_rect, X11_BARRIER_HANDLED_BY_EVENT);
+    }
+#endif
 }
 
 static void X11_DispatchFocusOut(SDL_VideoDevice *_this, SDL_WindowData *data)
@@ -641,6 +646,7 @@ static void X11_DispatchMapNotify(SDL_WindowData *data)
 
     // This may be sent when restoring a minimized window.
     if (window->flags & SDL_WINDOW_MINIMIZED) {
+        data->pending_operation &= ~X11_PENDING_OP_RESTORE;
         SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESTORED, 0, 0);
         SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
     }
@@ -656,6 +662,7 @@ static void X11_DispatchUnmapNotify(SDL_WindowData *data)
 
     // This may be sent when minimizing a window.
     if (!window->is_hiding) {
+        data->pending_operation &= ~X11_PENDING_OP_MINIMIZE;
         SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_MINIMIZED, 0, 0);
         SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_OCCLUDED, 0, 0);
     } else {
@@ -1179,7 +1186,7 @@ void X11_HandleButtonPress(SDL_VideoDevice *_this, SDL_WindowData *windowdata, S
     }
 
     if (X11_IsWheelEvent(button, &xticks, &yticks)) {
-        SDL_SendMouseWheel(timestamp, window, mouseID, (float)-xticks, (float)yticks, SDL_MOUSEWHEEL_NORMAL);
+        SDL_SendMouseWheel(timestamp, window, mouseID, (float)-xticks, (float)yticks, X11_Xinput2GetWheelDirection(_this, mouseID));
     } else {
         if (button > 7) {
             /* X button values 4-7 are used for scrolling, so X1 is 8, X2 is 9, ...
@@ -1287,6 +1294,38 @@ void X11_EmitConfigureNotifyEvents(SDL_WindowData *data, XConfigureEvent *xevent
             data->pending_operation &= ~X11_PENDING_OP_RESIZE;
         }
         SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_RESIZED, xevent->width, xevent->height);
+
+        // Update the pointer coordinates if the focused window moved under the cursor.
+        if (data->window == SDL_GetMouseFocus()) {
+            float m_x, m_y;
+            SDL_GetGlobalMouseState(&m_x, &m_y);
+            x = (int)SDL_floor(m_x);
+            y = (int)SDL_floor(m_y);
+
+            // Is the new position still in the window?
+            if (x >= xevent->x && y >= xevent->y && m_x < (xevent->x + data->window->w) && y < (xevent->y + data->window->h)) {
+                // Global to relative
+                m_x -= (float)xevent->x;
+                m_y -= (float)xevent->y;
+
+                // Dedup, as a configure event doesn't imply a move.
+                SDL_Mouse *m = SDL_GetMouse();
+                if (m->last_x != m_x || m->last_y != m_y) {
+                    SDL_SendMouseWarp(0, data->window, SDL_GLOBAL_MOUSE_ID, m_x, m_y);
+                }
+            }
+        }
+
+#ifdef SDL_VIDEO_DRIVER_X11_XFIXES
+        // The pointer barriers are in screen coordinates, so they need to move with the window
+        if (data->pointer_barrier_active && (data->window->flags & SDL_WINDOW_INPUT_FOCUS)) {
+            const bool moved = (xevent->x != data->last_xconfigure.x || xevent->y != data->last_xconfigure.y);
+            const bool resized = (xevent->width != data->last_xconfigure.width || xevent->height != data->last_xconfigure.height);
+            if (moved || resized) {
+                X11_ConfineCursorWithFlags(SDL_GetVideoDevice(), data->window, &data->barrier_rect, X11_BARRIER_HANDLED_BY_EVENT);
+            }
+        }
+#endif // SDL_VIDEO_DRIVER_X11_XFIXES
     }
 
     SDL_copyp(&data->last_xconfigure, xevent);
@@ -1522,16 +1561,6 @@ static void X11_DispatchEvent(SDL_VideoDevice *_this, XEvent *xevent)
         mouse->last_x = xevent->xcrossing.x;
         mouse->last_y = xevent->xcrossing.y;
 
-#ifdef SDL_VIDEO_DRIVER_X11_XFIXES
-        {
-            // Only create the barriers if we have input focus
-            SDL_WindowData *windowdata = data->window->internal;
-            if ((data->pointer_barrier_active == true) && windowdata->window->flags & SDL_WINDOW_INPUT_FOCUS) {
-                X11_ConfineCursorWithFlags(_this, windowdata->window, &windowdata->barrier_rect, X11_BARRIER_HANDLED_BY_EVENT);
-            }
-        }
-#endif
-
         if (!mouse->relative_mode) {
             SDL_SendMouseMotion(0, data->window, SDL_GLOBAL_MOUSE_ID, false, (float)xevent->xcrossing.x, (float)xevent->xcrossing.y);
         }
@@ -1570,6 +1599,20 @@ static void X11_DispatchEvent(SDL_VideoDevice *_this, XEvent *xevent)
                on Mutter, we need to ungrab the keyboard when the mouse leaves. */
             if (!(data->window->flags & SDL_WINDOW_FULLSCREEN)) {
                 X11_SetWindowKeyboardGrab(_this, data->window, false);
+            }
+
+            /* When a capture is ending, a leave may arrive before the associated button release events,
+             * so ensure that all buttons are considered raised before relinquishing focus.
+             */
+            if (data->window->flags & SDL_WINDOW_MOUSE_CAPTURE) {
+                SDL_Mouse *mouse = SDL_GetMouse();
+                for (int s = 0; s < mouse->num_sources; ++s) {
+                    for (int button = 0; button < sizeof(Uint32) * 8 && mouse->sources[s].buttonstate; ++button) {
+                        if (mouse->sources[s].buttonstate & (1 << button)) {
+                            SDL_SendMouseButton(0, mouse->focus, mouse->sources[s].mouseID, button + 1, false);
+                        }
+                    }
+                }
             }
 
             SDL_SetMouseFocus(NULL);
@@ -1680,7 +1723,7 @@ static void X11_DispatchEvent(SDL_VideoDevice *_this, XEvent *xevent)
 
 #ifdef SDL_VIDEO_DRIVER_X11_XFIXES
         // Enable confinement if it was activated.
-        if (data->pointer_barrier_active == true) {
+        if (data->pointer_barrier_active == true && (data->window->flags & SDL_WINDOW_INPUT_FOCUS)) {
             X11_ConfineCursorWithFlags(_this, data->window, &data->barrier_rect, X11_BARRIER_HANDLED_BY_EVENT);
         }
 #endif // SDL_VIDEO_DRIVER_X11_XFIXES
@@ -1724,6 +1767,11 @@ static void X11_DispatchEvent(SDL_VideoDevice *_this, XEvent *xevent)
             }
         }
 
+        if (xevent->xconfigure.width != data->last_xconfigure.width ||
+            xevent->xconfigure.height != data->last_xconfigure.height) {
+            data->last_resize_time = SDL_GetTicks();
+        }
+
         /* Some window managers send ConfigureNotify before PropertyNotify when changing state (Xfce and
          * fvwm are known to do this), which is backwards from other window managers, as well as what is
          * expected by SDL and its clients. Defer emitting the size/move events until the corresponding
@@ -1747,6 +1795,10 @@ static void X11_DispatchEvent(SDL_VideoDevice *_this, XEvent *xevent)
         // Have we been requested to quit (or another client message?)
     case ClientMessage:
     {
+#ifdef DEBUG_XEVENTS
+        SDL_Log("window 0x%lx: ClientMessage : %s", xevent->xany.window, X11_XGetAtomName(display, xevent->xclient.message_type));
+#endif
+
         static int xdnd_version = 0;
 
         if (xevent->xclient.message_type == videodata->atoms.XdndEnter) {
@@ -1754,6 +1806,7 @@ static void X11_DispatchEvent(SDL_VideoDevice *_this, XEvent *xevent)
             bool use_list = xevent->xclient.data.l[1] & 1;
             data->xdnd_source = xevent->xclient.data.l[0];
             xdnd_version = (xevent->xclient.data.l[1] >> 24);
+            data->dnd_seq_active = true;
 #ifdef DEBUG_XEVENTS
             SDL_Log("XID of source window : 0x%lx", data->xdnd_source);
             SDL_Log("Protocol version to use : %d", xdnd_version);
@@ -1775,7 +1828,11 @@ static void X11_DispatchEvent(SDL_VideoDevice *_this, XEvent *xevent)
 #ifdef DEBUG_XEVENTS
             SDL_Log("XID of source window : 0x%lx", xevent->xclient.data.l[0]);
 #endif
-            SDL_SendDropComplete(data->window);
+            // GNOME can send a spurious XdndLeave after XdndDrop when dragging from a Wayland to XWayland window.
+            if (data->dnd_seq_active) {
+                SDL_SendDropComplete(data->window);
+            }
+            data->dnd_seq_active = false;
         } else if (xevent->xclient.message_type == videodata->atoms.XdndPosition) {
 
 #ifdef DEBUG_XEVENTS
@@ -1814,6 +1871,7 @@ static void X11_DispatchEvent(SDL_VideoDevice *_this, XEvent *xevent)
             X11_XSendEvent(display, xevent->xclient.data.l[0], False, NoEventMask, (XEvent *)&m);
             X11_XFlush(display);
         } else if (xevent->xclient.message_type == videodata->atoms.XdndDrop) {
+            data->dnd_seq_active = false;
             if (data->xdnd_req == None) {
                 // say again - not interested!
                 SDL_zero(m);
@@ -2176,11 +2234,13 @@ static void X11_DispatchEvent(SDL_VideoDevice *_this, XEvent *xevent)
                     if ((state == 0 || state == 3) && !data->window->is_hiding && !(data->window->flags & SDL_WINDOW_HIDDEN)) {
                         // Withdrawn or Iconic
                         if (!(data->window->flags & SDL_WINDOW_MINIMIZED)) {
+                            data->pending_operation &= ~X11_PENDING_OP_MINIMIZE;
                             SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_MINIMIZED, 0, 0);
                             SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_OCCLUDED, 0, 0);
                         }
                     } else if (state == 1) { // NormalState
                         if (data->window->flags & SDL_WINDOW_MINIMIZED) {
+                            data->pending_operation &= ~X11_PENDING_OP_RESTORE;
                             SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_RESTORED, 0, 0);
                             SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
                         }

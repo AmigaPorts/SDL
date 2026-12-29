@@ -93,6 +93,19 @@ static void SDLCALL Android_Video_InternalHintCallback(
     Android_JNI_SetBackButtonTrapActive(SDL_GetStringBoolean(newvalue, false));
 }
 
+static void SDLCALL Android_OrientationsHintCallback(
+    void *userdata,
+    const char *name,
+    const char *oldvalue,
+    const char *newvalue)
+{
+    SDL_Window *window = Android_Window;
+
+    if (window) {
+        Android_JNI_SetOrientation(window->w, window->h, window->flags & SDL_WINDOW_RESIZABLE, newvalue);
+    }
+}
+
 static SDL_VideoDevice *Android_CreateDevice(void)
 {
     SDL_VideoDevice *device;
@@ -199,6 +212,7 @@ bool Android_VideoInit(SDL_VideoDevice *_this)
     Android_SetScreenHDRHeadroom(Android_ScreenHDRHeadroom);
 
     SDL_AddHintCallback(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, Android_Video_InternalHintCallback, 0);
+    SDL_AddHintCallback(SDL_HINT_ORIENTATIONS, Android_OrientationsHintCallback, NULL);
 
     Android_InitTouch();
 
@@ -211,6 +225,8 @@ bool Android_VideoInit(SDL_VideoDevice *_this)
 void Android_VideoQuit(SDL_VideoDevice *_this)
 {
     SDL_RemoveHintCallback(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, Android_Video_InternalHintCallback, 0);
+    SDL_RemoveHintCallback(SDL_HINT_ORIENTATIONS, Android_OrientationsHintCallback, NULL);
+    Android_JNI_SetBackButtonTrapActive(false);
     Android_QuitMouse();
     Android_QuitTouch();
 }
@@ -244,15 +260,15 @@ static Uint32 format_to_pixelFormat(int format)
 {
     Uint32 pf;
     if (format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM) { // 1
-        pf = SDL_PIXELFORMAT_RGBA8888;
+        pf = SDL_PIXELFORMAT_RGBA32;
     } else if (format == AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM) { // 2
-        pf = SDL_PIXELFORMAT_RGBX8888;
+        pf = SDL_PIXELFORMAT_RGBX32;
     } else if (format == AHARDWAREBUFFER_FORMAT_R8G8B8_UNORM) { // 3
         pf = SDL_PIXELFORMAT_RGB24;
     } else if (format == AHARDWAREBUFFER_FORMAT_R5G6B5_UNORM) { // 4
         pf = SDL_PIXELFORMAT_RGB565;
     } else if (format == 5) {
-        pf = SDL_PIXELFORMAT_BGRA8888;
+        pf = SDL_PIXELFORMAT_BGRA32;
     } else if (format == 6) {
         pf = SDL_PIXELFORMAT_RGBA5551;
     } else if (format == 7) {

@@ -23,6 +23,7 @@
 #ifdef SDL_VIDEO_RENDER_METAL
 
 #include "../SDL_sysrender.h"
+#include "../../video/SDL_sysvideo.h" // For SDL_IsWindowLiveResizing()
 #include "../../video/SDL_pixels_c.h"
 #include "../../video/SDL_yuv_c.h"
 
@@ -1674,16 +1675,14 @@ static bool SetDrawState(SDL_Renderer *renderer, const SDL_RenderCommand *cmd, c
         }
 
         // Set Scissor Rect Validation: w/h must be <= render pass
+        id<MTLTexture> mtlpasstexture = data.mtlpassdesc.colorAttachments[0].texture;
         SDL_zero(output);
+        output.w = (int)mtlpasstexture.width;
+        output.h = (int)mtlpasstexture.height;
 
-        if (renderer->target) {
-            output.w = renderer->target->w;
-            output.h = renderer->target->h;
-        } else {
-            METAL_GetOutputSize(renderer, &output.w, &output.h);
+        if (!SDL_GetRectIntersection(&output, &clip, &clip)) {
+            SDL_zero(clip);
         }
-
-        SDL_GetRectIntersection(&output, &clip, &clip);
 
         MTLScissorRect mtlrect;
         mtlrect.x = clip.x;
@@ -1957,6 +1956,11 @@ static bool METAL_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd
                 statecache.pipeline = nil;
                 statecache.constants_offset = CONSTANTS_OFFSET_INVALID;
                 statecache.texture = NULL;
+                statecache.texture_palette = false;
+                statecache.texture_format = SDL_PIXELFORMAT_UNKNOWN;
+                statecache.texture_scale_mode = SDL_SCALEMODE_INVALID;
+                statecache.texture_address_mode_u = SDL_TEXTURE_ADDRESS_INVALID;
+                statecache.texture_address_mode_v = SDL_TEXTURE_ADDRESS_INVALID;
                 statecache.shader_constants_dirty = true;
                 statecache.cliprect_dirty = true;
                 statecache.viewport_dirty = true;
@@ -2262,6 +2266,8 @@ static bool METAL_RenderPresent(SDL_Renderer *renderer)
 
         [data.mtlcmdencoder endEncoding];
 
+        id<CAMetalDrawable> transactionDrawable = nil;
+
         // If we don't have a drawable to present, don't try to present it.
         //  But we'll still try to commit the command buffer in case it was already enqueued.
         if (ready) {
@@ -2279,11 +2285,32 @@ static bool METAL_RenderPresent(SDL_Renderer *renderer)
 #endif
             {
                 SDL_assert(data.mtlbackbuffer != nil);
-                [data.mtlcmdbuffer presentDrawable:data.mtlbackbuffer];
+                BOOL presentWithTransaction = NO;
+                if (SDL_IsWindowLiveResizing(renderer->window) && SDL_IsMainThread()) {
+                    // During a live resize we render synchronously from the window
+                    // resize, so present with the Core Animation transaction to have
+                    // the new frame show up in the same update as the new window size.
+                    presentWithTransaction = YES;
+                }
+                if (data.mtllayer.presentsWithTransaction != presentWithTransaction) {
+                    data.mtllayer.presentsWithTransaction = presentWithTransaction;
+                }
+                if (presentWithTransaction) {
+                    transactionDrawable = data.mtlbackbuffer;
+                } else {
+                    [data.mtlcmdbuffer presentDrawable:data.mtlbackbuffer];
+                }
             }
         }
 
         [data.mtlcmdbuffer commit];
+
+        if (transactionDrawable) {
+            // The drawable has to be presented after the work is scheduled,
+            // so it's part of the current Core Animation transaction.
+            [data.mtlcmdbuffer waitUntilScheduled];
+            [transactionDrawable present];
+        }
 
         data.mtlcmdencoder = nil;
         data.mtlcmdbuffer = nil;
@@ -2578,6 +2605,13 @@ static bool METAL_CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, SDL
             } else {
                 SDL_assert(!"Logic error, HDR10 is not actually supported");
             }
+        } else {
+            // The view may be reused from an HDR renderer, so restore the SDR layer defaults
+            if (@available(macos 10.11, iOS 16.0, *)) {
+                layer.wantsExtendedDynamicRangeContent = NO;
+            }
+            layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+            layer.colorspace = NULL;
         }
 #endif // !SDL_PLATFORM_TVOS
 

@@ -82,6 +82,7 @@ struct SDL_JoystickDevice
     char *container_id;
     int player_index;
     int steam_virtual_gamepad_slot;
+    int system_guide_button;
 
     struct SDL_JoystickDevice *next;
 
@@ -188,6 +189,7 @@ struct SDL_Joystick
     SDL_PowerState battery_state _guarded;
     int battery_percent _guarded;
 
+    int system_guide_button _guarded;
     bool delayed_guide_button _guarded;      // true if this device has the guide button event delayed
 
     SDL_SensorID accel_sensor _guarded;
@@ -224,6 +226,14 @@ struct SDL_JoystickDriver
 {
     // Optional function to initialize the driver
     bool (*Init)(void);
+
+    // Optional function to initialize joystick updates
+    // This is called on the thread that runs joystick updates, without the joystick lock held
+    void (*InitUpdates)(void);
+
+    // Optional function to shutdown joystick updates
+    // This is called on the thread that runs joystick updates, without the joystick lock held
+    void (*QuitUpdates)(void);
 
     // Optional function to return a list of available devices
     // Drivers without this function publish devices directly with SDL_AddJoystickDevice()

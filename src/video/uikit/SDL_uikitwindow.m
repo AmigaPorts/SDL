@@ -164,9 +164,17 @@ void UIKit_QuitWindowFocus(void)
 
 static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, UIWindow *uiwindow, SDL_PropertiesID create_props, bool created)
 {
+    SDL_UIKitWindowData *data = [[SDL_UIKitWindowData alloc] init];
+    if (!data) {
+        return SDL_OutOfMemory();
+    }
+    window->internal = (SDL_WindowData *)CFBridgingRetain(data);
+
+    // Set the uiwindow before getting the display, in case the window was placed in a different scene
+    data.uiwindow = uiwindow;
+
     SDL_VideoDisplay *display = SDL_GetVideoDisplayForWindow(window);
     SDL_UIKitDisplayData *displaydata = (__bridge SDL_UIKitDisplayData *)display->internal;
-    SDL_uikitview *view;
 
 #ifdef SDL_PLATFORM_VISIONOS
     CGRect frame = UIKit_ComputeViewFrame(window);
@@ -177,17 +185,8 @@ static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, UIWindow
     int width = (int)frame.size.width;
     int height = (int)frame.size.height;
 
-    SDL_UIKitWindowData *data = [[SDL_UIKitWindowData alloc] init];
-    if (!data) {
-        return SDL_OutOfMemory();
-    }
-
-    window->internal = (SDL_WindowData *)CFBridgingRetain(data);
-
-    data.uiwindow = uiwindow;
-
 #ifndef SDL_PLATFORM_VISIONOS
-    if (displaydata.uiscreen != [UIScreen mainScreen]) {
+    if (!UIKit_IsInternalScreen(displaydata.uiscreen)) {
         window->flags &= ~SDL_WINDOW_RESIZABLE;   // window is NEVER resizable
         window->flags &= ~SDL_WINDOW_INPUT_FOCUS; // never has input focus
         window->flags |= SDL_WINDOW_BORDERLESS;   // never has a status bar.
@@ -195,7 +194,7 @@ static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, UIWindow
 #endif
 
 #if !defined(SDL_PLATFORM_TVOS) && !defined(SDL_PLATFORM_VISIONOS)
-    if (displaydata.uiscreen == [UIScreen mainScreen]) {
+    if (UIKit_IsInternalScreen(displaydata.uiscreen)) {
         NSUInteger orients = UIKit_GetSupportedOrientations(window);
         BOOL supportsLandscape = (orients & UIInterfaceOrientationMaskLandscape) != 0;
         BOOL supportsPortrait = (orients & (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown)) != 0;
@@ -236,11 +235,14 @@ static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, UIWindow
 
     /* The window will initially contain a generic view so resizes, touch events,
      * etc. can be handled without an active OpenGL view/context. */
-    view = [[SDL_uikitview alloc] initWithFrame:frame];
+    SDL_uikitview *view = [[SDL_uikitview alloc] initWithFrame:frame];
 
     /* Sets this view as the controller's view, and adds the view to the window
      * hierarchy. */
     [view setSDLWindow:window];
+
+    // Apply the initial resizable flag to the window scene's size restrictions
+    UIKit_SetWindowResizable(_this, window, (window->flags & SDL_WINDOW_RESIZABLE) != 0);
 
     return true;
 }
@@ -465,6 +467,118 @@ void UIKit_SetWindowBordered(SDL_VideoDevice *_this, SDL_Window *window, bool bo
     }
 }
 
+#if !defined(SDL_PLATFORM_TVOS) && !defined(SDL_PLATFORM_VISIONOS)
+static void UIKit_LockWindowSize(SDL_UIKitWindowData *data) API_AVAILABLE(ios(13.0))
+{
+    UISceneSizeRestrictions *restrictions = data.uiwindow.windowScene.sizeRestrictions;
+    CGSize size = data.uiwindow.bounds.size;
+
+    if (!restrictions) {
+        // The scene doesn't support size restrictions
+        return;
+    }
+
+    if (size.width <= 0.0 || size.height <= 0.0) {
+        // We'll try again when the window has a valid size
+        return;
+    }
+
+    if (data.sizeLocked) {
+        if (CGSizeEqualToSize(restrictions.minimumSize, size) &&
+            CGSizeEqualToSize(restrictions.maximumSize, size)) {
+            // Already locked to this size
+            return;
+        }
+    } else {
+        data.savedMinimumSize = restrictions.minimumSize;
+        data.savedMaximumSize = restrictions.maximumSize;
+        data.sizeLocked = YES;
+    }
+
+    // Set the size restrictions based on the window size, clearing the minimum first
+    restrictions.minimumSize = CGSizeZero;
+    restrictions.maximumSize = size;
+    restrictions.minimumSize = size;
+}
+
+static void UIKit_UnlockWindowSize(SDL_UIKitWindowData *data) API_AVAILABLE(ios(13.0))
+{
+    if (!data.sizeLocked) {
+        return;
+    }
+
+    UISceneSizeRestrictions *restrictions = data.uiwindow.windowScene.sizeRestrictions;
+    if (restrictions) {
+        // Restore the size restrictions, clearing the minimum first
+        restrictions.minimumSize = CGSizeZero;
+        restrictions.maximumSize = data.savedMaximumSize;
+        restrictions.minimumSize = data.savedMinimumSize;
+    }
+    data.sizeLocked = NO;
+}
+#endif // !SDL_PLATFORM_TVOS && !SDL_PLATFORM_VISIONOS
+
+#if !defined(SDL_PLATFORM_TVOS) && !defined(SDL_PLATFORM_VISIONOS)
+static bool UIKit_ShouldLockWindowSize(SDL_Window *window)
+{
+    if (window->flags & SDL_WINDOW_RESIZABLE) {
+        return false;
+    }
+
+    // A window that can rotate between portrait and landscape can't have a fixed size
+    NSUInteger orientations = UIKit_GetSupportedOrientations(window);
+    bool supportsLandscape = (orientations & UIInterfaceOrientationMaskLandscape) != 0;
+    bool supportsPortrait = (orientations & (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown)) != 0;
+    if (supportsLandscape && supportsPortrait) {
+        return false;
+    }
+
+    return true;
+}
+#endif // !SDL_PLATFORM_TVOS && !SDL_PLATFORM_VISIONOS
+
+// Lock or unlock the scene size to match the window state, called when the
+// resizable flag changes and when the window is laid out with a new size
+void UIKit_UpdateWindowSizeLock(SDL_Window *window)
+{
+#if !defined(SDL_PLATFORM_TVOS) && !defined(SDL_PLATFORM_VISIONOS)
+    if (!window) {
+        return;
+    }
+
+    @autoreleasepool {
+        SDL_UIKitWindowData *data = (__bridge SDL_UIKitWindowData *)window->internal;
+
+        if (!data) {
+            return;
+        }
+
+        if (@available(iOS 13.0, *)) {
+            if (UIKit_ShouldLockWindowSize(window)) {
+                UIKit_LockWindowSize(data);
+            } else {
+                UIKit_UnlockWindowSize(data);
+            }
+        }
+    }
+#endif // !SDL_PLATFORM_TVOS && !SDL_PLATFORM_VISIONOS
+}
+
+void UIKit_SetWindowResizable(SDL_VideoDevice *_this, SDL_Window *window, bool resizable)
+{
+#if !defined(SDL_PLATFORM_TVOS) && !defined(SDL_PLATFORM_VISIONOS)
+    @autoreleasepool {
+        SDL_UIKitWindowData *data = (__bridge SDL_UIKitWindowData *)window->internal;
+
+        UIKit_UpdateWindowSizeLock(window);
+
+        if (@available(iOS 16.0, *)) {
+            [data.viewcontroller setNeedsUpdateOfSupportedInterfaceOrientations];
+        }
+    }
+#endif // !SDL_PLATFORM_TVOS && !SDL_PLATFORM_VISIONOS
+}
+
 SDL_FullscreenResult UIKit_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window *window, SDL_VideoDisplay *display, SDL_FullscreenOp fullscreen)
 {
     @autoreleasepool {
@@ -499,6 +613,7 @@ void UIKit_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
 #ifdef SDL_PLATFORM_VISIONOS
             SDL_UIKit_HideCurvedWindow(window);
 #endif
+
             /* Detach all views from this window. We use a copy of the array
              * because setSDLWindow will remove the object from the original
              * array, which would be undesirable if we were iterating over it. */
@@ -513,6 +628,13 @@ void UIKit_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
              * SDL window. */
             data.uiwindow.rootViewController = nil;
             data.uiwindow.hidden = YES;
+
+#if !defined(SDL_PLATFORM_TVOS) && !defined(SDL_PLATFORM_VISIONOS)
+            // Restore the scene's original size restrictions
+            if (@available(iOS 13.0, *)) {
+                UIKit_UnlockWindowSize(data);
+            }
+#endif
 
             CFRelease(window->internal);
             window->internal = NULL;
@@ -537,12 +659,51 @@ void UIKit_GetWindowSizeInPixels(SDL_VideoDevice *_this, SDL_Window *window, int
 #endif
         }
 
+#if defined(SDL_VIDEO_OPENGL_ES) || defined(SDL_VIDEO_OPENGL_ES2)
+        // Core Animation sizes the OpenGL ES renderbuffer, truncating fractional sizes
+        if ([view isKindOfClass:[SDL_uikitopenglview class]]) {
+            SDL_uikitopenglview *glview = (SDL_uikitopenglview *)view;
+            if (glview.backingWidth > 0 && glview.backingHeight > 0) {
+                *w = glview.backingWidth;
+                *h = glview.backingHeight;
+                return;
+            }
+        }
+#endif
 
-        /* Integer truncation of fractional values matches SDL_uikitmetalview and
-         * SDL_uikitopenglview. */
-        *w = (int)(size.width * scale);
-        *h = (int)(size.height * scale);
+        // We round the size of the Metal view
+        *w = (int)SDL_round(size.width * scale);
+        *h = (int)SDL_round(size.height * scale);
     }
+}
+
+SDL_DisplayID UIKit_GetDisplayForWindow(SDL_VideoDevice *_this, SDL_Window *window)
+{
+#ifndef SDL_PLATFORM_VISIONOS
+    @autoreleasepool {
+        SDL_UIKitWindowData *data = (__bridge SDL_UIKitWindowData *)window->internal;
+        if (!data || !data.uiwindow) {
+            // Not created yet, use the display the window was created for, if any.
+            return window->pending_displayID;
+        }
+
+        // The scene can move between screens, e.g. on the iPhone Duo
+        UIScreen *uiscreen = nil;
+        if (@available(iOS 13.0, tvOS 13.0, *)) {
+            uiscreen = data.uiwindow.windowScene.screen;
+        }
+        if (!uiscreen) {
+            uiscreen = data.uiwindow.screen;
+        }
+
+        SDL_VideoDisplay *display = UIKit_GetVideoDisplayForScreen(uiscreen);
+        if (display) {
+            return display->id;
+        }
+    }
+#endif // !SDL_PLATFORM_VISIONOS
+
+    return 0;
 }
 
 #ifndef SDL_PLATFORM_TVOS

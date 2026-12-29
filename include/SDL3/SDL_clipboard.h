@@ -34,6 +34,14 @@
  * These deal with C strings in UTF-8 encoding. Data transmission and encoding
  * conversion is completely managed by SDL.
  *
+ * You should initialize the video subsystem and run the SDL event loop when
+ * using the clipboard APIs.
+ *
+ * Changes made to the clipboard are detected when events are processed. On
+ * most platforms this works without creating a window, but on Wayland the
+ * application only receives clipboard changes when a window has keyboard
+ * focus.
+ *
  * ## Clipboard callbacks (data other than text)
  *
  * Things get more complicated when the clipboard contains something other
@@ -106,12 +114,12 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SetClipboardText(const char *text);
 /**
  * Get UTF-8 text from the clipboard.
  *
- * This function returns an empty string if there is not enough memory left
- * for a copy of the clipboard's content.
+ * This function returns an empty string or NULL if there is not enough memory
+ * left for a copy of the clipboard's content.
  *
- * \returns the clipboard text on success or an empty string on failure; call
- *          SDL_GetError() for more information. This should be freed with
- *          SDL_free() when it is no longer needed.
+ * \returns the clipboard text on success or an empty string or NULL on
+ *          failure; call SDL_GetError() for more information. This should be
+ *          freed with SDL_free() when it is no longer needed.
  *
  * \threadsafety This function should only be called on the main thread.
  *
@@ -120,7 +128,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SetClipboardText(const char *text);
  * \sa SDL_HasClipboardText
  * \sa SDL_SetClipboardText
  */
-extern SDL_DECLSPEC char * SDLCALL SDL_GetClipboardText(void);
+SDL_NODISCARD extern SDL_DECLSPEC char * SDLCALL SDL_GetClipboardText(void);
 
 /**
  * Query whether the clipboard exists and contains a non-empty text string.
@@ -155,12 +163,12 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SetPrimarySelectionText(const char *text);
 /**
  * Get UTF-8 text from the primary selection.
  *
- * This function returns an empty string if there is not enough memory left
- * for a copy of the primary selection's content.
+ * This function returns an empty string or NULL if there is not enough memory
+ * left for a copy of the primary selection's content.
  *
- * \returns the primary selection text on success or an empty string on
- *          failure; call SDL_GetError() for more information. This should be
- *          freed with SDL_free() when it is no longer needed.
+ * \returns the primary selection text on success or an empty string or NULL
+ *          on failure; call SDL_GetError() for more information. This should
+ *          be freed with SDL_free() when it is no longer needed.
  *
  * \threadsafety This function should only be called on the main thread.
  *
@@ -169,7 +177,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SetPrimarySelectionText(const char *text);
  * \sa SDL_HasPrimarySelectionText
  * \sa SDL_SetPrimarySelectionText
  */
-extern SDL_DECLSPEC char * SDLCALL SDL_GetPrimarySelectionText(void);
+SDL_NODISCARD extern SDL_DECLSPEC char * SDLCALL SDL_GetPrimarySelectionText(void);
 
 /**
  * Query whether the primary selection exists and contains a non-empty text
@@ -233,6 +241,15 @@ typedef void (SDLCALL *SDL_ClipboardCleanupCallback)(void *userdata);
  * not need to be null-terminated (e.g., you can directly copy a portion of a
  * document).
  *
+ * When the function returns success, the data passed to the function should
+ * remain valid until the cleanup callback is invoked. If no cleanup callback
+ * was provided, then the data should remain valid until the clipboard is
+ * cleared with SDL_ClearClipboardData(), or a subsequent successful call to
+ * SDL_SetClipboardData() replaces the existing clipboard data.
+ *
+ * On failure, the passed cleanup callback will be called, and no references
+ * to the data passed to the function are kept.
+ *
  * \param callback a function pointer to the function that provides the
  *                 clipboard data.
  * \param cleanup a function pointer to the function that cleans up the
@@ -287,7 +304,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_ClearClipboardData(void);
  * \sa SDL_HasClipboardData
  * \sa SDL_SetClipboardData
  */
-extern SDL_DECLSPEC void * SDLCALL SDL_GetClipboardData(const char *mime_type, size_t *size);
+SDL_NODISCARD extern SDL_DECLSPEC void * SDLCALL SDL_GetClipboardData(const char *mime_type, size_t *size);
 
 /**
  * Query whether there is data in the clipboard for the provided mime type.
@@ -308,6 +325,10 @@ extern SDL_DECLSPEC bool SDLCALL SDL_HasClipboardData(const char *mime_type);
 /**
  * Retrieve the list of mime types available in the clipboard.
  *
+ * The list of mime types is updated as events are processed, so you should
+ * call SDL_PumpEvents() or otherwise run the event loop before calling this
+ * function.
+ *
  * \param num_mime_types a pointer filled with the number of mime types, may
  *                       be NULL.
  * \returns a null-terminated array of strings with mime types, or NULL on
@@ -320,7 +341,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_HasClipboardData(const char *mime_type);
  *
  * \sa SDL_SetClipboardData
  */
-extern SDL_DECLSPEC char ** SDLCALL SDL_GetClipboardMimeTypes(size_t *num_mime_types);
+SDL_NODISCARD extern SDL_DECLSPEC char ** SDLCALL SDL_GetClipboardMimeTypes(size_t *num_mime_types);
 
 /* Ends C function definitions when using C++ */
 #ifdef __cplusplus

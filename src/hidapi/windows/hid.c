@@ -489,7 +489,7 @@ static void hid_internal_towupper(wchar_t* string)
 	for (wchar_t* p = string; *p; ++p) *p = towupper(*p);
 }
 
-static int hid_internal_extract_int_token_value(wchar_t* string, const wchar_t* token)
+static int hid_internal_extract_int_token_value(const wchar_t* string, const wchar_t* token)
 {
 	int token_value;
 	wchar_t* startptr, * endptr;
@@ -504,6 +504,32 @@ static int hid_internal_extract_int_token_value(wchar_t* string, const wchar_t* 
 		return -1;
 
 	return token_value;
+}
+
+static BOOLEAN hid_internal_get_attributes(const wchar_t *path, HANDLE handle, PHIDD_ATTRIBUTES attrib)
+{
+	attrib->Size = sizeof(HIDD_ATTRIBUTES);
+	if (!HidD_GetAttributes(handle, attrib))
+		return FALSE;
+
+	/* Some devices (e.g. an idle wired PS4 controller) report a zero VID/PID
+	   even though the device instance path has the correct values. */
+	if (attrib->VendorID == 0 && attrib->ProductID == 0) {
+		wchar_t *upper_path = _wcsdup(path);
+		if (upper_path) {
+			int vendor_id, product_id;
+
+			hid_internal_towupper(upper_path);
+			vendor_id = hid_internal_extract_int_token_value(upper_path, L"VID_");
+			product_id = hid_internal_extract_int_token_value(upper_path, L"PID_");
+			if (vendor_id > 0 && vendor_id <= 0xFFFF && product_id >= 0 && product_id <= 0xFFFF) {
+				attrib->VendorID = (USHORT)vendor_id;
+				attrib->ProductID = (USHORT)product_id;
+			}
+			free(upper_path);
+		}
+	}
+	return TRUE;
 }
 
 static void hid_internal_get_usb_info(struct hid_device_info* dev, DEVINST dev_node)
@@ -876,8 +902,7 @@ static struct hid_device_info *hid_internal_get_device_info(const wchar_t *path,
 	dev->path = hid_internal_UTF16toUTF8(path);
 	dev->interface_number = -1;
 
-	attrib.Size = sizeof(HIDD_ATTRIBUTES);
-	if (HidD_GetAttributes(handle, &attrib)) {
+	if (hid_internal_get_attributes(path, handle, &attrib)) {
 		/* VID/PID */
 		dev->vendor_id = attrib.VendorID;
 		dev->product_id = attrib.ProductID;
@@ -931,6 +956,10 @@ static struct hid_device_info *hid_internal_get_device_info(const wchar_t *path,
 		break;
 
 	case HID_API_BUS_UNKNOWN:
+		/* Wine older than 11.16 doesn't provide USB bus info, but has the interface number in the path */
+		dev->interface_number = hid_internal_extract_int_token_value(path, L"&MI_");
+		break;
+
 	case HID_API_BUS_SPI:
 	case HID_API_BUS_I2C:
 		/* shut down -Wswitch */
@@ -1034,8 +1063,7 @@ struct hid_device_info HID_API_EXPORT * HID_API_CALL hid_enumerate(unsigned shor
 #endif
 
 		/* Get the Vendor ID and Product ID for this device. */
-		attrib.Size = sizeof(HIDD_ATTRIBUTES);
-		if (!HidD_GetAttributes(device_handle, &attrib)) {
+		if (!hid_internal_get_attributes(device_interface, device_handle, &attrib)) {
 			goto cont_close;
 		}
 

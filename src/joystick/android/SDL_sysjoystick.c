@@ -56,6 +56,9 @@
 
 #define ANDROID_MAX_NBUTTONS            36
 
+// Poll the battery state once a minute to minimize calls out to Java
+#define ANDROID_JOYSTICK_POWER_RESEND_MS (60 * 1000)
+
 // A linked list of available joysticks
 typedef struct SDL_joylist_item
 {
@@ -72,6 +75,10 @@ typedef struct SDL_joylist_item
     bool has_rgb_led;
     bool has_accelerometer;
     bool has_gyroscope;
+    bool joycon_horizontal;
+    bool is_usb;
+    SDL_PowerState battery_state;
+    Uint64 power_resend;
     bool removed;
 
     struct SDL_joylist_item *next;
@@ -265,7 +272,7 @@ static SDL_Joystick *GetJoystickByDeviceId(int device_id)
     return NULL;
 }
 
-bool Android_OnPadDown(int device_id, int keycode, int scancode)
+bool Android_OnJoyButton(int device_id, int keycode, int scancode, bool down)
 {
     Uint64 timestamp = SDL_GetTicksNS();
     int button = keycode_to_SDL(keycode);
@@ -276,11 +283,11 @@ bool Android_OnPadDown(int device_id, int keycode, int scancode)
         SDL_LockJoysticks();
         SDL_Joystick *joystick = GetJoystickByDeviceId(device_id);
         if (joystick) {
-            SDL_SendJoystickButton(timestamp, joystick, button, true);
+            SDL_SendJoystickButton(timestamp, joystick, button, down);
             SDL_UnlockJoysticks();
         } else {
             SDL_UnlockJoysticks();
-            SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, keycode, button_to_scancode(button), true);
+            SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, keycode, button_to_scancode(button), down);
         }
         return true;
     }
@@ -288,30 +295,7 @@ bool Android_OnPadDown(int device_id, int keycode, int scancode)
     return false;
 }
 
-bool Android_OnPadUp(int device_id, int keycode, int scancode)
-{
-    Uint64 timestamp = SDL_GetTicksNS();
-    int button = keycode_to_SDL(keycode);
-    if (button < 0) {
-        button = scancode_to_SDL(scancode);
-    }
-    if (button >= 0) {
-        SDL_LockJoysticks();
-        SDL_Joystick *joystick = GetJoystickByDeviceId(device_id);
-        if (joystick) {
-            SDL_SendJoystickButton(timestamp, joystick, button, false);
-            SDL_UnlockJoysticks();
-        } else {
-            SDL_UnlockJoysticks();
-            SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, keycode, button_to_scancode(button), false);
-        }
-        return true;
-    }
-
-    return false;
-}
-
-bool Android_OnJoy(int device_id, int axis, float value)
+void Android_OnJoyAxis(int device_id, int axis, float value)
 {
     Uint64 timestamp = SDL_GetTicksNS();
 
@@ -322,11 +306,9 @@ bool Android_OnJoy(int device_id, int axis, float value)
         SDL_SendJoystickAxis(timestamp, joystick, axis, (Sint16)(32767. * value));
     }
     SDL_UnlockJoysticks();
-
-    return true;
 }
 
-bool Android_OnHat(int device_id, int hat_id, int x, int y)
+void Android_OnJoyHat(int device_id, int hat_id, int x, int y)
 {
     Uint64 timestamp = SDL_GetTicksNS();
     const int DPAD_UP_MASK = (1 << SDL_GAMEPAD_BUTTON_DPAD_UP);
@@ -335,7 +317,6 @@ bool Android_OnHat(int device_id, int hat_id, int x, int y)
     const int DPAD_RIGHT_MASK = (1 << SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
 
     if (x >= -1 && x <= 1 && y >= -1 && y <= 1) {
-
         SDL_LockJoysticks();
         SDL_Joystick *joystick = GetJoystickByDeviceId(device_id);
         if (joystick) {
@@ -356,29 +337,22 @@ bool Android_OnHat(int device_id, int hat_id, int x, int y)
             dpad_delta = (dpad_state ^ item->dpad_state);
             if (dpad_delta) {
                 if (dpad_delta & DPAD_UP_MASK) {
-                    bool down = ((dpad_state & DPAD_UP_MASK) != 0);
-                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_UP, down);
+                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_UP, (dpad_state & DPAD_UP_MASK) != 0);
                 }
                 if (dpad_delta & DPAD_DOWN_MASK) {
-                    bool down = ((dpad_state & DPAD_DOWN_MASK) != 0);
-                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_DOWN, down);
+                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_DOWN, (dpad_state & DPAD_DOWN_MASK) != 0);
                 }
                 if (dpad_delta & DPAD_LEFT_MASK) {
-                    bool down = ((dpad_state & DPAD_LEFT_MASK) != 0);
-                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_LEFT, down);
+                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_LEFT, (dpad_state & DPAD_LEFT_MASK) != 0);
                 }
                 if (dpad_delta & DPAD_RIGHT_MASK) {
-                    bool down = ((dpad_state & DPAD_RIGHT_MASK) != 0);
-                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, down);
+                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, (dpad_state & DPAD_RIGHT_MASK) != 0);
                 }
                 item->dpad_state = dpad_state;
             }
         }
         SDL_UnlockJoysticks();
-        return true;
     }
-
-    return false;
 }
 
 void Android_OnJoySensor(int device_id, int sensor_type, Uint64 sensor_timestamp, float x, float y, float z)
@@ -407,6 +381,17 @@ void Android_OnJoySensor(int device_id, int sensor_type, Uint64 sensor_timestamp
             data[1] = z;
             data[2] = -x;
 
+            if (item->joycon_horizontal) {
+                // Swap the axes for mini-gamepad mode for JoyCons
+                if (item->product_id == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_LEFT) {
+                    data[0] = -x;
+                    data[2] = y;
+                } else if (item->product_id == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_RIGHT) {
+                    data[0] = x;
+                    data[2] = -y;
+                }
+            }
+
             if (sensor == SDL_SENSOR_GYRO) {
                 // The values are experimentally 3x what they should be
                 data[0] /= 3;
@@ -424,10 +409,29 @@ void Android_OnJoySensor(int device_id, int sensor_type, Uint64 sensor_timestamp
     SDL_UnlockJoysticks();
 }
 
+void Android_OnJoyPowerInfo(int device_id, int state, int percent)
+{
+    SDL_LockJoysticks();
+    SDL_joylist_item *item = GetJoylistItemByDeviceId(device_id);
+    if (item) {
+        if (state == SDL_POWERSTATE_NO_BATTERY && !item->is_usb) {
+            // This is a Bluetooth controller that we can't read
+            state = SDL_POWERSTATE_UNKNOWN;
+        }
+        item->battery_state = (SDL_PowerState)state;
+
+        if (item->joystick) {
+            SDL_SendJoystickPowerInfo(item->joystick, item->battery_state, percent);
+        }
+    }
+    SDL_UnlockJoysticks();
+}
+
 void Android_AddJoystick(int device_id, const char *name, const char *desc, int vendor_id, int product_id, int button_mask, int naxes, int axis_mask, int nhats,
-    bool can_rumble, bool has_rgb_led, bool has_accelerometer, bool has_gyroscope)
+    bool can_rumble, bool has_rgb_led, bool has_accelerometer, bool has_gyroscope, bool is_usb)
 {
     SDL_joylist_item *item;
+    Uint16 bus;
     SDL_GUID guid;
     int i;
 
@@ -471,7 +475,12 @@ void Android_AddJoystick(int device_id, const char *name, const char *desc, int 
         nhats = 0;
     }
 
-    guid = SDL_CreateJoystickGUID(SDL_HARDWARE_BUS_BLUETOOTH, vendor_id, product_id, 0, NULL, desc, 0, 0);
+    if (is_usb) {
+        bus = SDL_HARDWARE_BUS_USB;
+    } else {
+        bus = SDL_HARDWARE_BUS_BLUETOOTH;
+    }
+    guid = SDL_CreateJoystickGUID(bus, vendor_id, product_id, 0, NULL, desc, 0, 0);
 
     // Update the GUID with capability bits
     {
@@ -486,6 +495,7 @@ void Android_AddJoystick(int device_id, const char *name, const char *desc, int 
     }
 
     SDL_zerop(item);
+    item->is_usb = is_usb;
     item->guid = guid;
     item->device_id = device_id;
     item->vendor_id = vendor_id;
@@ -511,6 +521,10 @@ void Android_AddJoystick(int device_id, const char *name, const char *desc, int 
     item->has_rgb_led = has_rgb_led;
     item->has_accelerometer = has_accelerometer;
     item->has_gyroscope = has_gyroscope;
+
+    // This field is only used for JoyCons
+    item->joycon_horizontal = !SDL_GetHintBoolean(SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS, false); // FIXME: Should we have a separate hint for non-HIDAPI JoyCon handling?
+
     item->instance_id = SDL_GetNextObjectID();
     if (!SDL_joylist_tail) {
         SDL_joylist = SDL_joylist_tail = item;
@@ -665,6 +679,8 @@ static bool ANDROID_JoystickOpen(SDL_Joystick *joystick, SDL_JoystickDevice *dev
     joystick->nbuttons = item->nbuttons;
     joystick->naxes = item->naxes;
 
+    item->power_resend = 0; // Request battery state update after opening
+
     if (item->can_rumble) {
         SDL_SetBooleanProperty(SDL_GetJoystickProperties(joystick), SDL_PROP_JOYSTICK_CAP_RUMBLE_BOOLEAN, true);
     }
@@ -731,6 +747,20 @@ static bool ANDROID_JoystickSetSensorsEnabled(SDL_Joystick *joystick, bool enabl
 
 static void ANDROID_JoystickUpdate(SDL_Joystick *joystick)
 {
+    SDL_AssertJoysticksLocked();
+    SDL_joylist_item *item = (SDL_joylist_item *)joystick->hwdata;
+    if (item) {
+        if (item->battery_state != SDL_POWERSTATE_UNKNOWN &&
+            item->battery_state != SDL_POWERSTATE_NO_BATTERY) {
+            Uint64 now = SDL_GetTicks();
+            if (now >= item->power_resend) {
+                Android_JNI_JoystickSendPowerInfo(item->device_id);
+                item->power_resend = now + ANDROID_JOYSTICK_POWER_RESEND_MS;
+            }
+        } else if (joystick->battery_state != item->battery_state) {
+            SDL_SendJoystickPowerInfo(joystick, item->battery_state, -1);
+        }
+    }
 }
 
 static void ANDROID_JoystickClose(SDL_Joystick *joystick)

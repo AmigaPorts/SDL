@@ -620,24 +620,24 @@ macro(CheckLibThai)
 endmacro()
 
 macro(WaylandProtocolGen _SCANNER _CODE_MODE _XML _PROTL)
-    set(_WAYLAND_PROT_C_CODE "${CMAKE_CURRENT_BINARY_DIR}/wayland-generated-protocols/${_PROTL}-protocol.c")
-    set(_WAYLAND_PROT_H_CODE "${CMAKE_CURRENT_BINARY_DIR}/wayland-generated-protocols/${_PROTL}-client-protocol.h")
+  set(_WAYLAND_PROT_C_CODE "${CMAKE_CURRENT_BINARY_DIR}/wayland-generated-protocols/${_PROTL}-protocol.c")
+  set(_WAYLAND_PROT_H_CODE "${CMAKE_CURRENT_BINARY_DIR}/wayland-generated-protocols/${_PROTL}-client-protocol.h")
 
-    add_custom_command(
+  add_custom_command(
         OUTPUT "${_WAYLAND_PROT_H_CODE}"
         DEPENDS "${_XML}"
         COMMAND "${_SCANNER}"
         ARGS client-header "${_XML}" "${_WAYLAND_PROT_H_CODE}"
     )
 
-    add_custom_command(
+  add_custom_command(
         OUTPUT "${_WAYLAND_PROT_C_CODE}"
         DEPENDS "${_WAYLAND_PROT_H_CODE}"
         COMMAND "${_SCANNER}"
         ARGS "${_CODE_MODE}" "${_XML}" "${_WAYLAND_PROT_C_CODE}"
     )
 
-    sdl_sources("${_WAYLAND_PROT_C_CODE}")
+  sdl_sources("${_WAYLAND_PROT_C_CODE}")
 endmacro()
 
 # Requires:
@@ -824,21 +824,6 @@ macro(CheckVivante)
   endif()
 endmacro()
 
-# Requires:
-# - n/a
-macro(CheckOpenVR)
-  if(SDL_OPENVR)
-    set(HAVE_OPENVR TRUE)
-    set(HAVE_OPENVR_VIDEO TRUE)
-
-    sdl_glob_sources("${SDL3_SOURCE_DIR}/src/video/openvr/*.c")
-    set(SDL_VIDEO_DRIVER_OPENVR 1)
-    if(NOT WINDOWS)
-      sdl_link_dependency(egl LIBS EGL)
-    endif()
-  endif()
-endmacro()
-
 # Requires
 # - N/A
 macro(FindOpenGLHeaders)
@@ -945,6 +930,61 @@ macro(CheckVulkan)
     if(SDL_RENDER_VULKAN)
       set(SDL_VIDEO_RENDER_VULKAN 1)
       set(HAVE_RENDER_VULKAN TRUE)
+    endif()
+  endif()
+endmacro()
+
+macro(CheckWebGPU)
+  set(HAVE_WEBGPU FALSE)
+  if(SDL_WEBGPU)
+    if(SDL_WEBGPU_EMSCRIPTEN)
+      message(STATUS "Using Emdawnwebgpu (remote) as WebGPU implementation")
+      # NOTE: Since the Emdawnwebgpu port is the official Emscripten provided
+      # way to link WebGPU, I thought it would be okay to just have SDL do it.
+      # There's an option to disable this, and since the port is just a python script
+      # we could use our own if supply-chain attacks are an issue.
+      # (Although, if somebody's breached the Emscripten repo there's probably bigger issues.)
+      # https://github.com/emscripten-core/emscripten/blob/main/tools/ports/emdawnwebgpu.py
+      sdl_compile_options(PRIVATE "--use-port=emdawnwebgpu")
+      sdl_link_dependency(sdlgpu-emdawnwebgpu LINK_OPTIONS "--use-port=emdawnwebgpu")
+      set(SDL_LINKER_LANGUAGE_CXX TRUE)
+      set(HAVE_WEBGPU_EMSCRIPTEN TRUE)
+      set(HAVE_WEBGPU TRUE)
+    else()
+      check_language(CXX)
+      find_package(Dawn QUIET)
+      if(CMAKE_CXX_COMPILER AND Dawn_FOUND)
+        find_package(Threads)
+        set(HAVE_WEBGPU TRUE)
+        sdl_link_dependency(sdlgpu-dawn-threads CMAKE_MODULE Threads)
+        sdl_link_dependency(sdlgpu-dawn LIBS dawn::webgpu_dawn CMAKE_MODULE Dawn LANGUAGES CXX)
+        message("-- Using Dawn as WebGPU implementation")
+      endif()
+    endif()
+    if(HAVE_WEBGPU)
+      set(SDL_VIDEO_WEBGPU 1)
+
+      # Dawn's a C++ library, so we'll have to enable C++
+      enable_language(CXX)
+
+      # Dawn includes
+      if(HAVE_WAYLAND)
+        sdl_sources("${SDL3_SOURCE_DIR}/src/video/wayland/SDL_waylandwgpu_dawn.cpp")
+      endif()
+
+      if(HAVE_X11)
+        sdl_sources("${SDL3_SOURCE_DIR}/src/video/x11/SDL_x11wgpu_dawn.cpp")
+      endif()
+
+      if(WINDOWS)
+        sdl_sources("${SDL3_SOURCE_DIR}/src/video/windows/SDL_windowswgpu_dawn.cpp")
+      endif()
+
+      if(EMSCRIPTEN)
+        sdl_sources("${SDL3_SOURCE_DIR}/src/video/emscripten/SDL_emscriptenwgpu_dawn.cpp")
+      endif()
+
+      set(WEBGPU_STATIC 1)
     endif()
   endif()
 endmacro()
@@ -1526,6 +1566,41 @@ macro(CheckLibUnwind)
 
     if(found_libunwind)
       target_compile_definitions(SDL3_test PRIVATE HAVE_LIBUNWIND_H)
+    endif()
+  endif()
+endmacro()
+
+macro(CheckLiburing)
+  set(HAVE_LIBURING_H FALSE)
+  set(HAVE_LIBURING_SHARED OFF)
+  set(HAVE_LIBURING OFF)
+  if(SDL_LIBURING)
+    find_path(LIBURING_H_INCLUDE_PATH NAMES liburing.h)
+    if(LIBURING_H_INCLUDE_PATH)
+      if(SDL_LIBURING_SHARED)
+        if(NOT HAVE_SDL_LOADSO)
+          message(WARNING "You must have SDL_LoadObject() support for dynamic liburing support")
+        else()
+          FindLibraryAndSONAME(uring-ffi)
+          if(URING_FFI_LIB_SONAME)
+            sdl_include_directories(PRIVATE SYSTEM ${LIBURING_H_INCLUDE_PATH})
+            set(SDL_LIBURING_DYNAMIC "\"${URING_FFI_LIB_SONAME}\"")
+            set(HAVE_LIBURING TRUE)
+            set(HAVE_LIBURING_SHARED TRUE)
+          endif()
+        endif()
+      endif()
+      if(NOT HAVE_LIBURING)
+        set(liburing_PKG_CONFIG_SPEC liburing)
+        pkg_check_modules(PC_LIBURING IMPORTED_TARGET ${liburing_PKG_CONFIG_SPEC})
+        if(PC_LIBURING_FOUND)
+          set(HAVE_LIBURING TRUE)
+          sdl_link_dependency(liburing LIBS PkgConfig::PC_LIBURING PKG_CONFIG_PREFIX PC_LIBURING PKG_CONFIG_SPECS ${liburing_PKG_CONFIG_SPEC})
+        endif()
+      endif()
+    endif()
+    if(HAVE_LIBURING)
+      set(HAVE_LIBURING_H TRUE)
     endif()
   endif()
 endmacro()

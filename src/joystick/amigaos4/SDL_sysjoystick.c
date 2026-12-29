@@ -428,6 +428,8 @@ AMIGAINPUT_Quit(void)
 
 SDL_JoystickDriver SDL_AMIGAINPUT_JoystickDriver = {
     AMIGAINPUT_Init,
+    NULL /* AMIGAINPUT_InitUpdates */,
+    NULL /* AMIGAINPUT_QuitUpdates */,
     NULL /* AMIGAINPUT_QueryDevices */,
     NULL /* AMIGAINPUT_DetectDevices */, // TODO: implement?
     NULL /* AMIGAINPUT_PrepareDevice */,

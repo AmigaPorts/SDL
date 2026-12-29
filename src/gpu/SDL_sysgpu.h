@@ -32,14 +32,16 @@
 #define MAX_STORAGE_TEXTURES_PER_STAGE 8
 #define MAX_STORAGE_BUFFERS_PER_STAGE  8
 #define MAX_UNIFORM_BUFFERS_PER_STAGE  4
-#define MAX_COMPUTE_WRITE_TEXTURES     8
-#define MAX_COMPUTE_WRITE_BUFFERS      8
+#define MAX_STORAGE_WRITE_TEXTURES     8
+#define MAX_STORAGE_WRITE_BUFFERS      8
 #define UNIFORM_BUFFER_SIZE            32768
 #define MAX_VERTEX_BUFFERS             16
 #define MAX_VERTEX_ATTRIBUTES          16
 #define MAX_COLOR_TARGET_BINDINGS      8
 #define MAX_PRESENT_COUNT              16
 #define MAX_FRAMES_IN_FLIGHT           3
+#define MAX_OCCLUSION_QUERIES_PER_PASS 128
+#define MAX_TIMESTAMP_QUERIES          512
 
 // Common Structs
 
@@ -59,8 +61,8 @@ typedef struct ComputePass
     bool sampler_bound[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     bool read_only_storage_texture_bound[MAX_STORAGE_TEXTURES_PER_STAGE];
     bool read_only_storage_buffer_bound[MAX_STORAGE_BUFFERS_PER_STAGE];
-    bool read_write_storage_texture_bound[MAX_COMPUTE_WRITE_TEXTURES];
-    bool read_write_storage_buffer_bound[MAX_COMPUTE_WRITE_BUFFERS];
+    bool read_write_storage_texture_bound[MAX_STORAGE_WRITE_TEXTURES];
+    bool read_write_storage_buffer_bound[MAX_STORAGE_WRITE_BUFFERS];
 } ComputePass;
 
 typedef struct RenderPass
@@ -80,6 +82,10 @@ typedef struct RenderPass
     bool fragment_sampler_bound[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     bool fragment_storage_texture_bound[MAX_STORAGE_TEXTURES_PER_STAGE];
     bool fragment_storage_buffer_bound[MAX_STORAGE_BUFFERS_PER_STAGE];
+
+    // Store this for SDL_gpu.c's debug layer
+    Uint32 max_viewport_width;
+    Uint32 max_viewport_height;
 } RenderPass;
 
 typedef struct CommandBufferCommonHeader
@@ -104,13 +110,17 @@ typedef struct TextureCommonHeader
 typedef struct GraphicsPipelineCommonHeader
 {
     Uint32 num_vertex_samplers;
-    Uint32 num_vertex_storage_textures;
-    Uint32 num_vertex_storage_buffers;
+    Uint32 num_vertex_readonly_storage_textures;
+    Uint32 num_vertex_readonly_storage_buffers;
+    Uint32 num_vertex_readwrite_storage_textures;
+    Uint32 num_vertex_readwrite_storage_buffers;
     Uint32 num_vertex_uniform_buffers;
 
     Uint32 num_fragment_samplers;
-    Uint32 num_fragment_storage_textures;
-    Uint32 num_fragment_storage_buffers;
+    Uint32 num_fragment_readonly_storage_textures;
+    Uint32 num_fragment_readonly_storage_buffers;
+    Uint32 num_fragment_readwrite_storage_textures;
+    Uint32 num_fragment_readwrite_storage_buffers;
     Uint32 num_fragment_uniform_buffers;
 } GraphicsPipelineCommonHeader;
 
@@ -601,6 +611,50 @@ static inline Uint32 IndexSize(SDL_GPUIndexElementSize size)
     return (size == SDL_GPU_INDEXELEMENTSIZE_16BIT) ? 2 : 4;
 }
 
+static inline Uint32 VertexElementFormatSize(SDL_GPUVertexElementFormat format)
+{
+    switch (format) {
+    case SDL_GPU_VERTEXELEMENTFORMAT_BYTE2:
+    case SDL_GPU_VERTEXELEMENTFORMAT_UBYTE2:
+    case SDL_GPU_VERTEXELEMENTFORMAT_BYTE2_NORM:
+    case SDL_GPU_VERTEXELEMENTFORMAT_UBYTE2_NORM:
+        return 2;
+    case SDL_GPU_VERTEXELEMENTFORMAT_INT:
+    case SDL_GPU_VERTEXELEMENTFORMAT_UINT:
+    case SDL_GPU_VERTEXELEMENTFORMAT_FLOAT:
+    case SDL_GPU_VERTEXELEMENTFORMAT_BYTE4:
+    case SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4:
+    case SDL_GPU_VERTEXELEMENTFORMAT_BYTE4_NORM:
+    case SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM:
+    case SDL_GPU_VERTEXELEMENTFORMAT_SHORT2:
+    case SDL_GPU_VERTEXELEMENTFORMAT_USHORT2:
+    case SDL_GPU_VERTEXELEMENTFORMAT_SHORT2_NORM:
+    case SDL_GPU_VERTEXELEMENTFORMAT_USHORT2_NORM:
+    case SDL_GPU_VERTEXELEMENTFORMAT_HALF2:
+    case SDL_GPU_VERTEXELEMENTFORMAT_R10G10B10A2_UNORM:
+        return 4;
+    case SDL_GPU_VERTEXELEMENTFORMAT_INT2:
+    case SDL_GPU_VERTEXELEMENTFORMAT_UINT2:
+    case SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2:
+    case SDL_GPU_VERTEXELEMENTFORMAT_SHORT4:
+    case SDL_GPU_VERTEXELEMENTFORMAT_USHORT4:
+    case SDL_GPU_VERTEXELEMENTFORMAT_SHORT4_NORM:
+    case SDL_GPU_VERTEXELEMENTFORMAT_USHORT4_NORM:
+    case SDL_GPU_VERTEXELEMENTFORMAT_HALF4:
+        return 8;
+    case SDL_GPU_VERTEXELEMENTFORMAT_INT3:
+    case SDL_GPU_VERTEXELEMENTFORMAT_UINT3:
+    case SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3:
+        return 12;
+    case SDL_GPU_VERTEXELEMENTFORMAT_INT4:
+    case SDL_GPU_VERTEXELEMENTFORMAT_UINT4:
+    case SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4:
+        return 16;
+    default:
+        return 0;
+    }
+}
+
 static inline Uint32 BytesPerRow(
     Sint32 width,
     SDL_GPUTextureFormat format)
@@ -694,7 +748,7 @@ struct SDL_GPUDevice
 
     SDL_GPUShader *(*CreateShader)(
         SDL_GPURenderer *driverData,
-        const SDL_GPUShaderCreateInfo *createinfo);
+        const SDL_GPUShaderCreateInfo2 *createinfo);
 
     SDL_GPUTexture *(*CreateTexture)(
         SDL_GPURenderer *driverData,
@@ -786,10 +840,8 @@ struct SDL_GPUDevice
     // Render Pass
 
     void (*BeginRenderPass)(
-        SDL_GPUCommandBuffer *commandBuffer,
-        const SDL_GPUColorTargetInfo *colorTargetInfos,
-        Uint32 numColorTargets,
-        const SDL_GPUDepthStencilTargetInfo *depthStencilTargetInfo);
+        SDL_GPUCommandBuffer *command_buffer,
+        const SDL_GPURenderPassInfo *render_pass_info);
 
     void (*BindGraphicsPipeline)(
         SDL_GPUCommandBuffer *commandBuffer,
@@ -897,6 +949,15 @@ struct SDL_GPUDevice
         Uint32 offset,
         Uint32 drawCount);
 
+    void (*BeginOcclusionQuery)(
+        SDL_GPUCommandBuffer *commandBuffer,
+        SDL_GPUOcclusionQueryType type,
+        Uint32 offset);
+
+    void (*EndOcclusionQuery)(
+        SDL_GPUCommandBuffer *commandBuffer,
+        Uint32 offset);
+
     void (*EndRenderPass)(
         SDL_GPUCommandBuffer *commandBuffer);
 
@@ -904,10 +965,7 @@ struct SDL_GPUDevice
 
     void (*BeginComputePass)(
         SDL_GPUCommandBuffer *commandBuffer,
-        const SDL_GPUStorageTextureReadWriteBinding *storageTextureBindings,
-        Uint32 numStorageTextureBindings,
-        const SDL_GPUStorageBufferReadWriteBinding *storageBufferBindings,
-        Uint32 numStorageBufferBindings);
+        const SDL_GPUComputePassInfo *computePassInfo);
 
     void (*BindComputePipeline)(
         SDL_GPUCommandBuffer *commandBuffer,
@@ -965,7 +1023,8 @@ struct SDL_GPUDevice
     // Copy Pass
 
     void (*BeginCopyPass)(
-        SDL_GPUCommandBuffer *commandBuffer);
+        SDL_GPUCommandBuffer *commandBuffer,
+        const SDL_GPUCopyPassInfo *copyPassInfo);
 
     void (*UploadToTexture)(
         SDL_GPUCommandBuffer *commandBuffer,
@@ -988,11 +1047,23 @@ struct SDL_GPUDevice
         Uint32 d,
         bool cycle);
 
+    void (*CopyTextureToBuffer)(
+        SDL_GPUCommandBuffer *commandBuffer,
+        const SDL_GPUTextureRegion *source,
+        const SDL_GPUTextureCopyInfo *destination,
+        bool cycle);
+
     void (*CopyBufferToBuffer)(
         SDL_GPUCommandBuffer *commandBuffer,
         const SDL_GPUBufferLocation *source,
         const SDL_GPUBufferLocation *destination,
         Uint32 size,
+        bool cycle);
+
+    void (*CopyBufferToTexture)(
+        SDL_GPUCommandBuffer *commandBuffer,
+        const SDL_GPUTextureCopyInfo *source,
+        const SDL_GPUTextureRegion *destination,
         bool cycle);
 
     void (*GenerateMipmaps)(
@@ -1097,6 +1168,9 @@ struct SDL_GPUDevice
         SDL_GPURenderer *driverData,
         SDL_GPUFence *fence);
 
+    float (*GetTimestampFrequency)(
+        SDL_GPURenderer *driverData);
+
     // Feature Queries
 
     bool (*SupportsTextureFormat)(
@@ -1124,8 +1198,7 @@ struct SDL_GPUDevice
     bool default_enable_depth_clip;
     bool validate_feature_depth_clamp_disabled;
     bool validate_feature_anisotropy_disabled;
-    Uint32 max_viewport_width;
-    Uint32 max_viewport_height;
+    bool validate_feature_vertex_storage_write_disabled;
 };
 
 #define ASSIGN_DRIVER_FUNC(func, name) \
@@ -1176,6 +1249,8 @@ struct SDL_GPUDevice
     ASSIGN_DRIVER_FUNC(DrawPrimitives, name)                \
     ASSIGN_DRIVER_FUNC(DrawPrimitivesIndirect, name)        \
     ASSIGN_DRIVER_FUNC(DrawIndexedPrimitivesIndirect, name) \
+    ASSIGN_DRIVER_FUNC(BeginOcclusionQuery, name)           \
+    ASSIGN_DRIVER_FUNC(EndOcclusionQuery, name)             \
     ASSIGN_DRIVER_FUNC(EndRenderPass, name)                 \
     ASSIGN_DRIVER_FUNC(BeginComputePass, name)              \
     ASSIGN_DRIVER_FUNC(BindComputePipeline, name)           \
@@ -1194,7 +1269,9 @@ struct SDL_GPUDevice
     ASSIGN_DRIVER_FUNC(DownloadFromTexture, name)           \
     ASSIGN_DRIVER_FUNC(DownloadFromBuffer, name)            \
     ASSIGN_DRIVER_FUNC(CopyTextureToTexture, name)          \
+    ASSIGN_DRIVER_FUNC(CopyTextureToBuffer, name)           \
     ASSIGN_DRIVER_FUNC(CopyBufferToBuffer, name)            \
+    ASSIGN_DRIVER_FUNC(CopyBufferToTexture, name)           \
     ASSIGN_DRIVER_FUNC(GenerateMipmaps, name)               \
     ASSIGN_DRIVER_FUNC(EndCopyPass, name)                   \
     ASSIGN_DRIVER_FUNC(Blit, name)                          \
@@ -1216,6 +1293,7 @@ struct SDL_GPUDevice
     ASSIGN_DRIVER_FUNC(WaitForFences, name)                 \
     ASSIGN_DRIVER_FUNC(QueryFence, name)                    \
     ASSIGN_DRIVER_FUNC(ReleaseFence, name)                  \
+    ASSIGN_DRIVER_FUNC(GetTimestampFrequency, name)         \
     ASSIGN_DRIVER_FUNC(SupportsTextureFormat, name)         \
     ASSIGN_DRIVER_FUNC(SupportsSampleCount, name)
 
@@ -1233,6 +1311,7 @@ extern "C" {
 extern SDL_GPUBootstrap VulkanDriver;
 extern SDL_GPUBootstrap D3D12Driver;
 extern SDL_GPUBootstrap MetalDriver;
+extern SDL_GPUBootstrap WebGPUDriver;
 extern SDL_GPUBootstrap PrivateGPUDriver;
 
 #ifdef __cplusplus

@@ -114,6 +114,8 @@ bool Android_JNI_FileClose(void *userdata);
 bool Android_JNI_EnumerateAssetDirectory(const char *path, SDL_EnumerateDirectoryCallback cb, void *userdata);
 bool Android_JNI_GetAssetPathInfo(const char *path, SDL_PathInfo *info);
 
+const char *SDL_GetAndroidInternalCachePath(void);
+
 #define SDL_PlatformEnumerateAssetDirectory Android_JNI_EnumerateAssetDirectory
 #define SDL_GetPlatformInternalStoragePath SDL_GetAndroidInternalStoragePath
 #define SDL_PlatformGetAssetPathInfo Android_JNI_GetAssetPathInfo
@@ -132,6 +134,7 @@ int Android_JNI_GetPowerInfo(int *plugged, int *charged, int *battery, int *seco
 void Android_JNI_DetectDevices(void);
 void Android_JNI_JoystickSetLED(int device_id, int red, int green, int blue);
 void Android_JNI_JoystickSetSensorsEnabled(int device_id, bool enabled);
+void Android_JNI_JoystickSendPowerInfo(int device_id);
 #endif // !SDL_JOYSTICK_DISABLED
 
 #ifndef SDL_HAPTIC_DISABLED

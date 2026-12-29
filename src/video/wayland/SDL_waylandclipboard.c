@@ -29,7 +29,8 @@
 #include "../../events/SDL_events_c.h"
 
 static const char *const text_mime_types[] = {
-    TEXT_MIME,
+    "text/plain;charset=utf-8",
+    "text/plain;charset=UTF-8",
     "text/plain",
     "TEXT",
     "UTF8_STRING",
@@ -80,7 +81,7 @@ void *Wayland_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, si
         Wayland_DataDevice *data_device = seat->data_device;
         if (Wayland_HasSelectionSource(data_device)) {
             buffer = SDL_GetInternalClipboardData(_this, mime_type, length);
-        } else if (Wayland_HasSelectionOfferMIME(data_device, mime_type)) {
+        } else {
             buffer = Wayland_ReceiveSelectionOffer(data_device, mime_type, length);
         }
     }
@@ -128,7 +129,7 @@ bool Wayland_SetPrimarySelectionText(SDL_VideoDevice *_this, const char *text)
         // Clear references to the primary selection held by other seats, as they are about to become invalid.
         Wayland_Seat *s;
         wl_list_for_each (s, &video_data->seat_list, link) {
-            if (s->data_device) {
+            if (s->primary_selection_device) {
                 if (s != seat) {
                     Wayland_SetPrimarySelectionDeviceText(s->primary_selection_device, NULL);
                 }

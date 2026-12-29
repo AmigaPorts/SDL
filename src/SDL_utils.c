@@ -62,12 +62,40 @@ int SDL_powerof2(int x)
     return value;
 }
 
-Uint32 SDL_CalculateGCD(Uint32 a, Uint32 b)
+Uint64 SDL_CalculateGCD(Uint64 a, Uint64 b)
 {
     if (b == 0) {
         return a;
     }
     return SDL_CalculateGCD(b, (a % b));
+}
+
+void SDL_ReduceFraction(Uint64 numerator, Uint64 denominator, int *out_numerator, int *out_denominator)
+{
+    Uint64 gcd;
+
+    if (numerator == 0 || denominator == 0) {
+        *out_numerator = 0;
+        *out_denominator = 0;
+        return;
+    }
+
+    // Reduce to lowest terms, keeping the value exact if possible
+    gcd = SDL_CalculateGCD(numerator, denominator);
+    numerator /= gcd;
+    denominator /= gcd;
+
+    // If it still doesn't fit, drop low bits from both while preserving the ratio
+    while (numerator > SDL_MAX_SINT32 || denominator > SDL_MAX_SINT32) {
+        numerator >>= 1;
+        denominator >>= 1;
+    }
+    if (denominator == 0) {
+        // The ratio is too large to represent
+        numerator = 0;
+    }
+    *out_numerator = (int)numerator;
+    *out_denominator = (int)denominator;
 }
 
 // Algorithm adapted with thanks from John Cook's blog post:
@@ -631,6 +659,56 @@ char *SDL_CreateDeviceName(Uint16 vendor, Uint16 product, const char *vendor_nam
     return name;
 }
 
+bool SDL_CompareMIMETypes(const char *mime_type1, const char *mime_type2)
+{
+    /* - The type, subtype, and parameter of a MIME are case-insensitive, but the value is
+     *   case-sensitive (e.g. "text/plain;charset=utf-8" is the same as "TEXT/PLAIN;CHARSET=utf-8",
+     *   but "text/plain;charset=utf-8" is not the same as "text/plain;charset=UTF-8").
+     *
+     * - Whitespace is allowed after a semicolon delimiting a parameter, but should be ignored
+     *   (e.g. "text/plain;charset=utf8" is the same as "text/plain; charset=utf8").
+     */
+    bool case_sensitive = false;
+
+    while (1) {
+        if (case_sensitive) {
+            if (*mime_type1 != *mime_type2) {
+                break;
+            }
+        } else {
+            if (SDL_tolower(*mime_type1) != SDL_tolower(*mime_type2)) {
+                break;
+            }
+        }
+        if (*mime_type1 == '\0' /* && *mime_type2 == '\0'*/) {
+            return true;
+        }
+
+        const bool parameter_start = *mime_type1 == ';';
+        const bool value_start = *mime_type1 == '=';
+
+        if (parameter_start) {
+            case_sensitive = false;
+        } else if (value_start) {
+            case_sensitive = true;
+        }
+
+        ++mime_type1;
+        ++mime_type2;
+
+        // Skip whitespace at the start of the parameter.
+        if (parameter_start) {
+            while (*mime_type1 == ' ') {
+                ++mime_type1;
+            }
+            while (*mime_type2 == ' ') {
+                ++mime_type2;
+            }
+        }
+    }
+
+    return false;
+}
 
 void SDL_DebugLogBackend(const char *subsystem, const char *backend)
 {
