@@ -78,6 +78,7 @@ static int read_config_file(const char *name, int rcf_count)
 
   bank = NULL;
   line = 0;
+  (void)line;
   r = -1; /* start by assuming failure, */
 
   while (RWgets(rw, tmp, sizeof(tmp)))

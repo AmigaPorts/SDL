@@ -1859,6 +1859,7 @@ void CSoundFile_ProcessMidiMacro(CSoundFile *_this, UINT nChn, LPCSTR pszMidiMac
 			}
 
 		}
+		(void)dwMidiCode;
 		return;
 	}
 	// Internal device
