@@ -1556,7 +1556,7 @@ int TestTexturedPolygon(SDL_Renderer *renderer)
 int TestBigCircle(SDL_Renderer *renderer)
 {
 	int i, j, k;
-	Uint8 r, g, b, a;
+	Uint8 r = 0, g = 0, b = 0, a;
 	int ad;
 	int count = 0;
 
@@ -1626,7 +1626,7 @@ int TestBigCircle(SDL_Renderer *renderer)
 int TestBigEllipse(SDL_Renderer *renderer)
 {
 	int i, j, k;
-	Uint8 r, g, b, a;
+	Uint8 r = 0, g = 0, b = 0, a;
 	Uint8 ad;
 	int count = 0;
 
