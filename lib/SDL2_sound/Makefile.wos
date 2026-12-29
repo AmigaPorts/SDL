@@ -1,7 +1,7 @@
 CC = ppc-warpos-gcc
 AR = ppc-warpos-ar
 
-CFLAGS = -std=gnu99 -O2 -mcpu=603e -noixemul -mhard-float \
+CFLAGS = -std=gnu99 -O2 -mcpu=603e -mhard-float \
          -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
          -fno-strict-aliasing -Wno-implicit-fallthrough
 LIBS = -lm -lamigawos
