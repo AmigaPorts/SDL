@@ -1,5 +1,7 @@
 #if defined(WARPUP)
 
+#define __LINUX_ERRNO_EXTENSIONS__
+
 #pragma pack(push,2)
 #include <exec/types.h>
 #include <exec/libraries.h>
@@ -16,7 +18,11 @@
 #include "SDL_net.h"
 #include "SDLnet_wos_ppc.h"
 
-#define WOSNET_LONGEST_WAIT 1000000
+#define WOSNET_FIRST_ERROR  35
+#ifndef WOSNET_LOOK_EVERY
+#define WOSNET_LOOK_EVERY   20
+#endif
+#define WOSNET_WAIT_MOST    1000
 
 extern void WOSNET_OpenTCP68k(void);
 extern void WOSNET_OpenUDP68k(void);
@@ -30,10 +36,28 @@ extern void WOSNET_FindHost68k(void);
 extern void WOSNET_FindName68k(void);
 extern void WOSNET_ListAddresses68k(void);
 
-static WOSNET_State net = { NULL, "bsdsocket.library", 0, -1, 0, 0, NULL };
+static WOSNET_State net = { NULL, "bsdsocket.library", 0, 0, -1, 0, 0, NULL };
 static struct TaskPPC *owner = NULL;
 static SDL_bool must_fetch = SDL_FALSE;
+static Uint32 last_look = 0;
 static SDL_bool exit_set = SDL_FALSE;
+
+static int WOSNET_ErrorNumber(LONG error)
+{
+    static const unsigned char numbers[] = {
+        EWOULDBLOCK, EINPROGRESS, EALREADY, ENOTSOCK, EDESTADDRREQ, EMSGSIZE,
+        EPROTOTYPE, ENOPROTOOPT, EPROTONOSUPPORT, ESOCKTNOSUPPORT, EOPNOTSUPP, EPFNOSUPPORT,
+        EAFNOSUPPORT, EADDRINUSE, EADDRNOTAVAIL, ENETDOWN, ENETUNREACH, ENETRESET,
+        ECONNABORTED, ECONNRESET, ENOBUFS, EISCONN, ENOTCONN, ESHUTDOWN,
+        ETOOMANYREFS, ETIMEDOUT, ECONNREFUSED, ELOOP, ENAMETOOLONG, EHOSTDOWN,
+        EHOSTUNREACH
+    };
+
+    if (error >= WOSNET_FIRST_ERROR && error < WOSNET_FIRST_ERROR + (LONG)sizeof(numbers)) {
+        return numbers[error - WOSNET_FIRST_ERROR];
+    }
+    return (int)error;
+}
 
 static LONG WOSNET_Call(APTR code, const void *p1, const void *p2, LONG n0, LONG n1, LONG n2)
 {
@@ -65,7 +89,7 @@ static LONG WOSNET_Call(APTR code, const void *p1, const void *p2, LONG n0, LONG
         errno = ENETDOWN;
     } else {
         if (net.error) {
-            errno = net.error;
+            errno = WOSNET_ErrorNumber(net.error);
         }
         if (!owner) {
             owner = FindTaskPPC(NULL);
@@ -99,7 +123,7 @@ SDL_bool WOSNET_HasEvents(void)
 
 SDL_bool WOSNET_MustFetch(void)
 {
-    if (SetSignalPPC(0, net.mask) & net.mask) {
+    if ((SetSignalPPC(0, net.mask) & net.mask) || (net.events && SDL_GetTicks() - last_look >= WOSNET_LOOK_EVERY)) {
         must_fetch = SDL_TRUE;
     }
     return must_fetch;
@@ -112,17 +136,33 @@ SDL_bool WOSNET_HasData(const WOSNET_Socket *s)
 
 int WOSNET_Fetch(Uint32 wait)
 {
+    LONG looked = 0;
+
     must_fetch = SDL_FALSE;
-    if (WOSNET_Call((APTR)WOSNET_Fetch68k, NULL, NULL, (LONG)wait, 0, 0) < 0) {
-        must_fetch = SDL_TRUE;
-        return (errno == EINTR) ? 0 : -1;
+    if (net.first) {
+        looked = WOSNET_Call((APTR)WOSNET_Fetch68k, NULL, NULL, (LONG)wait, WOSNET_HasEvents(), 0);
+        if (looked < 0) {
+            must_fetch = SDL_TRUE;
+            return (errno == EINTR) ? 0 : -1;
+        }
+    }
+    last_look = SDL_GetTicks();
+    if (!looked && wait) {
+        SDL_Delay(wait);
     }
     return 0;
 }
 
 void WOSNET_WaitEvent(Uint32 ms)
 {
-    if (WaitTime(net.mask, SDL_min(ms, WOSNET_LONGEST_WAIT) * 1000) & net.mask) {
+    ms = SDL_min(ms, WOSNET_WAIT_MOST);
+    if (net.events) {
+        const Uint32 used = SDL_GetTicks() - last_look;
+        const Uint32 left = (used < WOSNET_LOOK_EVERY) ? (WOSNET_LOOK_EVERY - used) : 1;
+
+        ms = SDL_min(ms, left);
+    }
+    if (WaitTime(net.mask, ms * 1000) & net.mask) {
         must_fetch = SDL_TRUE;
     }
 }
@@ -260,12 +300,25 @@ void WOSNET_TakeClient(WOSNET_Socket *server, WOSNET_Socket *client)
 
 int WOSNET_SendTCP(WOSNET_Socket *s, const void *data, int len)
 {
+    const LONG hold = (len >= WOSNET_LARGE && SDL_max(len, s->burst) >= WOSNET_BURST);
+    LONG change = (hold == s->hold) ? WOSNET_KEEP : hold ? WOSNET_HOLD : WOSNET_AT_ONCE;
     int sent = 0;
 
+    if (s->fd < 0) {
+        errno = EBADF;
+        return 0;
+    }
+    s->hold = hold;
+    if (len < WOSNET_LARGE) {
+        s->burst = 0;
+    } else {
+        s->burst += SDL_min(len, WOSNET_BURST - s->burst);
+    }
     errno = 0;
     while (sent < len) {
-        const LONG n = WOSNET_Call((APTR)WOSNET_SendTCP68k, (const Uint8 *)data + sent, NULL, s->fd, len - sent, 0);
+        const LONG n = WOSNET_Call((APTR)WOSNET_SendTCP68k, (const Uint8 *)data + sent, NULL, s->fd, len - sent, change);
 
+        change = WOSNET_KEEP;
         if (n > 0) {
             sent += n;
         }
@@ -281,6 +334,10 @@ static LONG WOSNET_RecvNow(WOSNET_Socket *s, void *data, LONG len)
 {
     LONG n;
 
+    if (s->fd < 0) {
+        errno = EBADF;
+        return -1;
+    }
     do {
         errno = 0;
         n = WOSNET_Call((APTR)WOSNET_Recv68k, data, NULL, s->fd, len, 0);
@@ -302,6 +359,7 @@ int WOSNET_RecvTCP(WOSNET_Socket *s, void *data, int maxlen)
     if (maxlen <= 0) {
         return maxlen;
     }
+    s->burst = 0;
     if (s->rd == s->wr && !s->flags) {
         if (maxlen >= s->size) {
             return (int)WOSNET_RecvNow(s, data, maxlen);
@@ -329,7 +387,7 @@ int WOSNET_RecvTCP(WOSNET_Socket *s, void *data, int maxlen)
         return n;
     }
     if (s->flags == WOSNET_FAILED) {
-        errno = s->error;
+        errno = WOSNET_ErrorNumber(s->error);
         s->flags = 0;
         must_fetch = SDL_TRUE;
         return -1;
@@ -339,7 +397,11 @@ int WOSNET_RecvTCP(WOSNET_Socket *s, void *data, int maxlen)
 
 void WOSNET_SendUDP(WOSNET_Socket *s, WOSNET_Datagram *batch, int count)
 {
-    WOSNET_Call((APTR)WOSNET_SendUDP68k, batch, NULL, s->fd, count, 0);
+    if (s->fd < 0) {
+        errno = EBADF;
+    } else {
+        WOSNET_Call((APTR)WOSNET_SendUDP68k, batch, NULL, s->fd, count, 0);
+    }
 }
 
 SDL_bool WOSNET_WaitingPacket(WOSNET_Socket *s, SDL_bool *asked)
@@ -356,7 +418,7 @@ int WOSNET_TakePacket(WOSNET_Socket *s, void *data, int maxlen, Uint32 *host, Ui
     int len;
 
     if (s->rd == s->wr) {
-        errno = s->error;
+        errno = WOSNET_ErrorNumber(s->error);
         s->flags = 0;
         must_fetch = SDL_TRUE;
         return -1;
