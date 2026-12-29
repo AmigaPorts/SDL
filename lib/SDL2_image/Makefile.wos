@@ -1,0 +1,13 @@
+CC = ppc-warpos-gcc
+AR = ppc-warpos-ar
+
+CFLAGS = -std=gnu99 -O2 -mcpu=603e -noixemul -mhard-float \
+         -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
+         -fno-strict-aliasing
+LIBS = -lpng -ltiff -ljpeg -lz -lwebpdemux -lwebp -lm -lamigawos
+
+FORMATS = -DLOAD_BMP -DLOAD_GIF -DLOAD_JPG -DLOAD_LBM -DLOAD_PCX -DLOAD_PNG \
+          -DLOAD_PNM -DLOAD_QOI -DLOAD_SVG -DLOAD_TGA -DLOAD_TIF -DLOAD_WEBP \
+          -DLOAD_XCF -DLOAD_XPM -DLOAD_XV
+
+include rules.mk

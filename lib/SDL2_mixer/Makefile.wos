@@ -1,0 +1,13 @@
+CC = ppc-warpos-gcc
+AR = ppc-warpos-ar
+
+CFLAGS = -std=gnu99 -O2 -mcpu=603e -noixemul -mhard-float \
+         -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare \
+         -fno-strict-aliasing
+LIBS = -lFLAC -lvorbisfile -lvorbis -logg -lm -lamigawos
+
+FORMATS = -DMUSIC_WAV -DMUSIC_OGG -DMUSIC_FLAC_LIBFLAC -DMUSIC_MP3_MINIMP3 \
+          -DMUSIC_MID_TIMIDITY
+FORMAT_OBJS = src/codecs/music_ogg.o src/codecs/music_flac.o
+
+include rules.mk
