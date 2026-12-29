@@ -85,7 +85,7 @@ int WOS_GetInput68k(struct MsgPort *port __asm__("a0"),
             }
         }
         if (joy->StickMouse && (joy->PortMask & 1UL)) {
-            OS3_UpdateStickMouse(joy->StickMouse, joy->FocusWindow, joy->State[0]);
+            joy->State[0] = OS3_UpdateStickMouse(joy->StickMouse, joy->FocusWindow, joy->State[0]);
         }
     }
 

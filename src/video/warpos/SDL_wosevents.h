@@ -50,7 +50,7 @@ extern void WOS_SendText(const WOS_InputMsg *msg);
 extern void WOS_SetJoyPorts(struct Library *lowlevel, ULONG mask);
 extern ULONG WOS_GetJoyState(int port);
 extern void WOS_NewJoyRound(void);
-extern void WOS_StartStickMouse(void);
+extern int WOS_StartStickMouse(void);
 extern void WOS_StopStickMouse(void);
 extern ULONG WOS_CallMouse68k(APTR code, struct Window *window, const void *a1, LONG d0, LONG d1);
 

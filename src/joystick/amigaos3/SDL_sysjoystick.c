@@ -92,7 +92,7 @@ static ULONG OS3_ReadPort(int port)
     const ULONG state = ReadJoyPort((ULONG)port);
 
     if (os3_stick_mouse && port == OS3_MOUSE_PORT) {
-        OS3_UpdateStickMouse(os3_stick_mouse, OS3_GetFocusWindow(), state);
+        return OS3_UpdateStickMouse(os3_stick_mouse, OS3_GetFocusWindow(), state);
     }
     return state;
 #endif
@@ -112,23 +112,24 @@ static void OS3_StopStickMouse(void)
 #endif
 }
 
-static void OS3_StartStickMouse(void)
+static SDL_bool OS3_StartStickMouse(void)
 {
     static SDL_bool stops_at_exit = SDL_FALSE;
 
     if (!stops_at_exit) {
         if (atexit(OS3_StopStickMouse) != 0) {
-            return;
+            return SDL_FALSE;
         }
         stops_at_exit = SDL_TRUE;
     }
 #if defined(WARPUP)
-    WOS_StartStickMouse();
+    return WOS_StartStickMouse() ? SDL_TRUE : SDL_FALSE;
 #else
     if (!os3_stick_mouse) {
         os3_stick_mouse = OS3_AddStickMouse68k((CONST_STRPTR)"input.device", (CONST_STRPTR)"intuition.library",
                                                (APTR)OS3_StickMouseHandler68k, (STRPTR)"SDL2 joystick");
     }
+    return os3_stick_mouse ? SDL_TRUE : SDL_FALSE;
 #endif
 }
 
@@ -249,8 +250,8 @@ static int OS3_JoystickOpen(SDL_Joystick *joystick, int index)
     if (!OS3_MayBeMouse(dev)) {
         OS3_SetPortAttr(dev->port, SJA_Type, dev->is_pad ? SJA_TYPE_GAMECTLR : SJA_TYPE_JOYSTK);
     }
-    if (dev->port == OS3_MOUSE_PORT) {
-        OS3_StartStickMouse();
+    if (dev->port == OS3_MOUSE_PORT && !OS3_StartStickMouse() && OS3_MayBeMouse(dev)) {
+        dev->is_mouse = SDL_TRUE;
     }
     OS3_SelectPorts(os3_open_ports | (1UL << dev->port));
 
