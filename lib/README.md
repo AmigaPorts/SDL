@@ -31,6 +31,11 @@ These files are not the original versions:
   the end of a sound that is converted. `src/sound_names.h` renames the MIDI
   functions, so that one program can use SDL2_sound and SDL2_mixer together.
 - `SDL2_image/examples`: `SDL_FALLTHROUGH` in `showanim.c` and `showimage.c`.
+- Variables that nothing reads, so that gcc 16 gives no warnings:
+  `SDL2_gfx/SDL2_gfxPrimitives.c`, `SDL2_image/src/IMG_xcf.c`,
+  `SDL2_mixer/src/codecs/timidity/timidity.c`, `SDL2_sound/src/timidity/timidity.c`
+  and `SDL2_sound/src/libmodplug/snd_fx.c`. The same for `testgfx.c` and
+  `testrotozoom.c` in `SDL2_gfx/test`.
 - The makefiles (`rules.mk`, `Makefile.wos`, `Makefile.os3`) are new.
 
 ## Building

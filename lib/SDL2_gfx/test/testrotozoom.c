@@ -908,6 +908,7 @@ int main(int argc, char *argv[])
 	if (now > then) {
 		double fps = ((double) frames * 1000) / (now - then);
 		//SDL_Log("%d frames per second\n", (unsigned int)(fps*100));
+		(void)fps;
 	}
 
 	/* Free common message buffer */
