@@ -530,8 +530,17 @@ OS4_ThreadGetTimer(void)
 bool SDL_SYS_GetCurrentThreadName(char *buf, int buflen)
 {
     struct Task *me = IExec->FindTask(NULL);
-    SDL_snprintf(buf, buflen, "%s", ((struct Node *)me)->ln_Name);
+    const char *name = ((struct Node *)me)->ln_Name;
+
+    if (!name || name[0] == '\0') {
+        dprintf("Task %p name is NULL or empty\n", me);
+        return false;
+    }
+
+    SDL_snprintf(buf, buflen, "%s", name);
+
     dprintf("%s\n", buf);
+
     return true;
 }
 
