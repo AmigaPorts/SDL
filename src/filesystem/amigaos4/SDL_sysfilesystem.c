@@ -87,7 +87,6 @@ char *SDL_SYS_GetBasePath(void)
 
     buffer = (char *)SDL_calloc(1, len);
     if (!buffer) {
-        SDL_OutOfMemory();
         return NULL;
     }
 
@@ -122,10 +121,9 @@ char *SDL_SYS_GetExeName(void)
     return appName;
 }
 
-char *SDL_SYS_GetPrefPath(const char *org, const char *app)
+static char *OS4_CreateOrgAppPath(const char *base, const char *org, const char *app)
 {
-    const char *const envPath = "ENVARC:";
-    size_t len = SDL_strlen(envPath) + 1;
+    size_t len = SDL_strlen(base) + 1;
     char *buffer = NULL;
 
     if (*org) {
@@ -138,11 +136,10 @@ char *SDL_SYS_GetPrefPath(const char *org, const char *app)
 
     buffer = (char *)SDL_calloc(1, len);
     if (!buffer) {
-        SDL_OutOfMemory();
         return NULL;
     }
 
-    SDL_snprintf(buffer, len, envPath);
+    SDL_snprintf(buffer, len, "%s", base);
 
     if (*org) {
         SDL_snprintf(buffer + SDL_strlen(buffer), len - SDL_strlen(buffer), "%s/", org);
@@ -160,6 +157,16 @@ char *SDL_SYS_GetPrefPath(const char *org, const char *app)
     return NULL;
 }
 
+char *SDL_SYS_GetPrefPath(const char *org, const char *app)
+{
+    return OS4_CreateOrgAppPath("ENVARC:", org, app);
+}
+
+char *SDL_SYS_GetCachePath(const char *org, const char *app)
+{
+    return OS4_CreateOrgAppPath("PROGDIR:CACHE/", org, app);
+}
+
 char *SDL_SYS_GetUserFolder(SDL_Folder folder)
 {
     const char *const path = "PROGDIR:";
@@ -172,8 +179,6 @@ char *SDL_SYS_GetUserFolder(SDL_Folder folder)
         folderPath = SDL_malloc(pathLen);
         if (folderPath) {
             SDL_snprintf(folderPath, pathLen, "%s", path);
-        } else {
-            SDL_OutOfMemory();
         }
         break;
     default:
@@ -214,7 +219,6 @@ char *SDL_SYS_GetCurrentDirectory(void)
     char *result = SDL_malloc(len);
 
     if (!result) {
-        SDL_OutOfMemory();
         return NULL;
     }
 
@@ -226,16 +230,6 @@ char *SDL_SYS_GetCurrentDirectory(void)
 
     dprintf("Current dir: %s\n", result);
     return result;
-}
-
-char *SDL_SYS_GetCachePath(const char *org, const char *app)
-{
-    // We could return NULL but SDL3 docs say app should then
-    // use SDL_GetPrefPath() which uses ENVARC: and that doesn't
-    // sound proper for temporary files. So this is just falling
-    // back to PROGDIR:.
-
-    return SDL_SYS_GetBasePath();
 }
 
 #endif // SDL_FILESYSTEM_AMIGAOS4
