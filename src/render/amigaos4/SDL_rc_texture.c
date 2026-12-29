@@ -84,7 +84,6 @@ bool OS4_CreateTexture(SDL_Renderer *renderer, SDL_Texture *texture, SDL_Propert
     }
 
     // Check texture parameters just for debug
-    // OS4_IsColorModEnabled(texture);
     OS4_IsBlendModeSupported(texture->blendMode);
 
     texture->internal = texturedata;
@@ -93,7 +92,7 @@ bool OS4_CreateTexture(SDL_Renderer *renderer, SDL_Texture *texture, SDL_Propert
 }
 
 static bool
-OS4_ModulateRGB(SDL_Texture *texture, Uint8 *src, int pitch)
+OS4_ModulateRGB(SDL_Texture *texture, Uint8 *src, int pitch, SDL_FColor color)
 {
     OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
@@ -116,9 +115,9 @@ OS4_ModulateRGB(SDL_Texture *texture, Uint8 *src, int pitch)
         return false;
     }
 
-    const float cr = SDL_clamp(texture->color.r, 0.0f, 1.0f);
-    const float cg = SDL_clamp(texture->color.g, 0.0f, 1.0f);
-    const float cb = SDL_clamp(texture->color.b, 0.0f, 1.0f);
+    const float cr = SDL_clamp(color.r, 0.0f, 1.0f);
+    const float cg = SDL_clamp(color.g, 0.0f, 1.0f);
+    const float cb = SDL_clamp(color.b, 0.0f, 1.0f);
 
     for (int y = 0; y < texture->h; y++) {
         Uint32 *readaddress = (Uint32 *)(src + y * pitch);
@@ -146,20 +145,20 @@ OS4_ModulateRGB(SDL_Texture *texture, Uint8 *src, int pitch)
 }
 
 static bool
-OS4_NeedRemodulation(SDL_Texture *texture)
+OS4_NeedRemodulation(SDL_Texture *texture, SDL_FColor color)
 {
     OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
-    return (texture->color.r != texturedata->r ||
-            texture->color.g != texturedata->g ||
-            texture->color.b != texturedata->b ||
+    return (color.r != texturedata->r ||
+            color.g != texturedata->g ||
+            color.b != texturedata->b ||
             texturedata->finalbitmap == NULL);
 }
 
-bool OS4_SetTextureColorMod(SDL_Renderer *renderer, SDL_Texture *texture)
+bool OS4_SetTextureColorMod(SDL_Renderer *renderer, SDL_Texture *texture, SDL_FColor color)
 {
     // Modulate only when needed, it's CPU heavy
-    if (OS4_IsColorModEnabled(texture) && OS4_NeedRemodulation(texture)) {
+    if (OS4_NeedRemodulation(texture, color)) {
         OS4_RenderData *data = (OS4_RenderData *)renderer->internal;
         OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
@@ -197,17 +196,14 @@ bool OS4_SetTextureColorMod(SDL_Renderer *renderer, SDL_Texture *texture)
             }
         }
 
-        if (!OS4_ModulateRGB(texture, texturedata->rambuf, texture->w * sizeof(Uint32))) {
+        if (!OS4_ModulateRGB(texture, texturedata->rambuf, texture->w * sizeof(Uint32), color)) {
             return SDL_SetError("RGB modulation failed");
         }
 
         // Remember last values so that we can avoid re-modulation with same parameters
-        texturedata->r = texture->color.r;
-        texturedata->g = texture->color.g;
-        texturedata->b = texture->color.b;
-
-        // Workaround: color modulation cannot be batched due to texture manipulation
-        SDL_FlushRenderer(renderer);
+        texturedata->r = color.r;
+        texturedata->g = color.g;
+        texturedata->b = color.b;
     }
 
     return true;

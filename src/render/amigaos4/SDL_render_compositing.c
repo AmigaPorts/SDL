@@ -75,19 +75,19 @@ typedef struct
     uint32 flags;
 } OS4_CompositingParams;
 
-bool OS4_IsColorModEnabled(SDL_Texture *texture)
+static bool OS4_IsColorModEnabled(SDL_Texture *texture, SDL_FColor color)
 {
     if (texture->format != SDL_PIXELFORMAT_ARGB8888) {
         // dprintf("Color mod is only supported on SDL_PIXELFORMAT_ARGB8888\n");
         return false;
     }
 
-    if (texture->color.r != 1.0f || texture->color.g != 1.0f || texture->color.b != 1.0f) {
-        // dprintf("Color mod enabled (%f, %f, %f)\n", texture->color.r, texture->color.g, texture->color.b);
-        return true;
+    if (color.r == 1.0f && color.g == 1.0f && color.b == 1.0f) {
+        return false;
     }
 
-    return false;
+    // dprintf("Color mod enabled (%f, %f, %f)\n", color.r, color.g, color.b);
+    return true;
 }
 
 struct BitMap *
@@ -514,7 +514,14 @@ OS4_RenderCopyEx(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const OS4_Verte
     OS4_RenderData *data = (OS4_RenderData *)renderer->internal;
     OS4_TextureData *texturedata = (OS4_TextureData *)texture->internal;
 
-    struct BitMap *src = OS4_IsColorModEnabled(texture) ? texturedata->finalbitmap : texturedata->bitmap;
+    struct BitMap *src = texturedata->bitmap;
+
+    if (OS4_IsColorModEnabled(texture, cmd->data.draw.color)) {
+        if (!OS4_SetTextureColorMod(renderer, texture, cmd->data.draw.color)) {
+            return false;
+        }
+        src = texturedata->finalbitmap;
+    }
 
     OS4_CompositingParams params;
     uint32 ret_code;
@@ -821,7 +828,7 @@ OS4_QueueCopyEx(SDL_Renderer *renderer, SDL_RenderCommand *cmd, SDL_Texture *tex
 
     OS4_FillVertexData(verts, srcrect, dstrect, angle, &final_center, flip, scale_x, scale_y);
 
-    return OS4_SetTextureColorMod(renderer, texture);
+    return true;
 }
 
 static bool

@@ -37,7 +37,8 @@ typedef struct
 extern bool OS4_CreateTexture(SDL_Renderer *renderer, SDL_Texture *texture, SDL_PropertiesID create_props);
 
 extern bool OS4_SetTextureColorMod(SDL_Renderer *renderer,
-                                   SDL_Texture *texture);
+                                   SDL_Texture *texture,
+                                   SDL_FColor color);
 
 extern bool OS4_UpdateTexture(SDL_Renderer *renderer, SDL_Texture *texture,
                               const SDL_Rect *rect, const void *pixels,
@@ -59,7 +60,5 @@ extern bool OS4_LockTexture(SDL_Renderer *renderer, SDL_Texture *texture,
 extern void OS4_UnlockTexture(SDL_Renderer *renderer, SDL_Texture *texture);
 
 extern void OS4_DestroyTexture(SDL_Renderer *renderer, SDL_Texture *texture);
-
-extern void OS4_SetTextureScaleMode(SDL_Renderer *renderer, SDL_Texture *texture, SDL_ScaleMode scaleMode);
 
 #endif
