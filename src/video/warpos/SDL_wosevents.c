@@ -108,12 +108,13 @@ static ULONG WOS_CallStickMouse(APTR code, const void *a0, const void *a1, APTR 
     return Run68K(&args) == PPERR_SUCCESS ? args.PP_Regs[PPREG_D0] : 0;
 }
 
-void WOS_StartStickMouse(void)
+int WOS_StartStickMouse(void)
 {
     if (!stick_mouse) {
         stick_mouse = (struct OS3_StickMouse *)WOS_CallStickMouse((APTR)OS3_AddStickMouse68k,
             "input.device", "intuition.library", (APTR)OS3_StickMouseHandler68k, "SDL2 joystick");
     }
+    return stick_mouse != NULL;
 }
 
 void WOS_StopStickMouse(void)

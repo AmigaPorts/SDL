@@ -17,17 +17,33 @@
 #endif
 
 #define OS3_HANDLER_PRI 55
+#define OS3_STICK_STEPS 4
 
 OS3_HUNK0
 struct InputEvent *OS3_StickMouseHandler68k(struct InputEvent *list __asm__("a0"),
                                             OS3_StickMouse *sm __asm__("a1"))
 {
-    const int on = sm->On && sm->Window && sm->Intuition->ActiveWindow == sm->Window;
+    const UWORD counter = OS3_PortCounter();
+    const BYTE dx = (BYTE)(counter - sm->Counter);
+    const BYTE dy = (BYTE)((counter >> 8) - (sm->Counter >> 8));
     struct InputEvent *ie;
+    int on;
+
+    sm->Counter = counter;
+    if (dx > OS3_STICK_STEPS || dx < -OS3_STICK_STEPS || dy > OS3_STICK_STEPS || dy < -OS3_STICK_STEPS) {
+        if (sm->Fast) {
+            sm->IsMouse = 1;
+        }
+        sm->Fast = 1;
+    }
+    on = sm->On && !sm->IsMouse && sm->Window && sm->Intuition->ActiveWindow == sm->Window;
 
     for (ie = list; ie; ie = ie->ie_NextEvent) {
         int eat = on;
 
+        if (ie->ie_Class == IECLASS_TIMER) {
+            sm->Fast = 0;
+        }
         if (ie->ie_Class != IECLASS_RAWMOUSE) {
             continue;
         }
@@ -82,6 +98,7 @@ OS3_StickMouse *OS3_AddStickMouse68k(CONST_STRPTR device __asm__("a0"),
     if (!sm) {
         return NULL;
     }
+    sm->Counter = OS3_PortCounter();
     sm->Intuition = (struct IntuitionBase *)OpenLibrary(intuition, 37);
     if (sm->Intuition) {
         sm->Handler.is_Node.ln_Type = NT_INTERRUPT;
