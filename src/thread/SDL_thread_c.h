@@ -50,6 +50,8 @@
 #include "ngage/SDL_systhread_c.h"
 #elif defined(SDL_THREAD_AMIGAOS3)
 #include "amigaos3/SDL_systhread_c.h"
+#elif defined(SDL_THREAD_WARPOS)
+#include "warpos/SDL_systhread_c.h"
 #else
 #error Need thread implementation for this platform
 #include "generic/SDL_systhread_c.h"

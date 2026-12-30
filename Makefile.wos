@@ -160,11 +160,11 @@ SRCS_THREAD_CORE = \
 	src/thread/SDL_thread.c
 
 SRCS_THREAD_OS3 = \
-	src/thread/amigaos3/SDL_systhread.c \
-	src/thread/amigaos3/SDL_sysmutex.c \
-	src/thread/amigaos3/SDL_syscond.c \
-	src/thread/amigaos3/SDL_syssem.c \
-	src/thread/amigaos3/SDL_systls.c
+	src/thread/warpos/SDL_systhread.c \
+	src/thread/warpos/SDL_sysmutex.c \
+	src/thread/generic/SDL_syscond.c \
+	src/thread/warpos/SDL_syssem.c \
+	src/thread/warpos/SDL_systls.c
 
 SRCS_THREAD = $(SRCS_THREAD_CORE) $(SRCS_THREAD_OS3)
 
@@ -173,7 +173,7 @@ SRCS_TIMER_CORE = \
 	src/timer/SDL_timer.c
 
 SRCS_TIMER_OS3 = \
-	src/timer/amigaos3/SDL_systimer.c
+	src/timer/warpos/SDL_systimer.c
 
 SRCS_TIMER = $(SRCS_TIMER_CORE) $(SRCS_TIMER_OS3)
 
