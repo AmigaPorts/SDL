@@ -11,7 +11,11 @@ RANLIB = $(CC_PREFIX)-ranlib
 CFLAGS = -std=gnu99 -O2 -mcpu=603e -mhard-float -ffast-math \
          -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-unused-local-typedefs \
          -I./include -I./src \
-         -D__AMIGAOS3__ -DSDL_OS3_DEBUG
+         -D__AMIGAOS3__
+
+ifeq ($(DEBUG),1)
+CFLAGS += -DSDL_WOS_DEBUG
+endif
 
 # --- SDL2 Core Source Files (platform-independent) ---
 # Enumerated from SDL2 CMakeLists.txt (SDL2 branch, commit f9e8203)

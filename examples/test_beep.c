@@ -19,6 +19,7 @@
 #include <devices/audio.h>
 #include <exec/memory.h>
 #include <graphics/gfxbase.h>
+#include <clib/alib_protos.h>
 #ifdef WARPUP
 #pragma pack(pop)
 #endif

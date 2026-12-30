@@ -75,7 +75,7 @@ static void OS3_ThreadEntry(void)
     if (thread && thread->handle) {
         OS3_ThreadData *td = (OS3_ThreadData *)thread->handle;
         DLOG("ThreadEntry: Forbid + signal parent=%p mask=0x%lx",
-             (void *)td->parent_task, td->parent_sigmask);
+             (void *)td->parent_task, (unsigned long)td->parent_sigmask);
         Forbid();
         Signal(td->parent_task, td->parent_sigmask);
         /* Do NOT Permit() -- let DOS process exit break the Forbid.
@@ -194,7 +194,7 @@ void SDL_SYS_WaitThread(SDL_Thread *thread)
     }
 
     DLOG("WaitThread: waiting on mask=0x%lx for thread=%p name=%s",
-         td->parent_sigmask, (void *)thread,
+         (unsigned long)td->parent_sigmask, (void *)thread,
          thread->name ? thread->name : "(null)");
 
     /* Wait for the child to signal us before it exits.

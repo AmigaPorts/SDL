@@ -12,7 +12,7 @@
 #ifndef SDL_os3debug_h_
 #define SDL_os3debug_h_
 
-#ifdef SDL_OS3_DEBUG
+#if defined(SDL_OS3_DEBUG) || defined(SDL_WOS_DEBUG)
 
 #ifdef WARPUP
 #pragma pack(push,2)
@@ -31,11 +31,11 @@ static inline void os3_dlog(const char *msg)
 {
     BPTR fh;
     Forbid();
-    fh = Open((CONST_STRPTR)"WORK:sdl_debug.log", MODE_OLDFILE);
+    fh = Open((CONST_STRPTR)"PROGDIR:sdl_debug.log", MODE_OLDFILE);
     if (fh) {
         Seek(fh, 0, OFFSET_END);
     } else {
-        fh = Open((CONST_STRPTR)"WORK:sdl_debug.log", MODE_NEWFILE);
+        fh = Open((CONST_STRPTR)"PROGDIR:sdl_debug.log", MODE_NEWFILE);
     }
     if (fh) {
         Write(fh, (APTR)msg, strlen(msg));

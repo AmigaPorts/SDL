@@ -137,6 +137,7 @@
 /* HAVE_ICONV -- intentionally NOT defined */
 /* HAVE_SYS_TYPES_H -- intentionally NOT defined */
 #define HAVE_STDIO_H    1
+#define HAVE_STDLIB_H   1
 #define HAVE_STRING_H   1
 /* HAVE_WCHAR_H -- intentionally NOT defined */
 /* HAVE_INTTYPES_H -- intentionally NOT defined */
