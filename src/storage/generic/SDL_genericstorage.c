@@ -28,6 +28,26 @@ static char *GENERIC_INTERNAL_CreateFullPath(const char *base, const char *relat
 {
     char *result = NULL;
     SDL_asprintf(&result, "%s%s", base ? base : "", relative ? relative : "");
+
+#ifdef SDL_PLATFORM_AMIGAOS4
+    if (result) {
+        const size_t len = SDL_strlen(result);
+        bool foundSeparator = false;
+        for (size_t i = base ? SDL_strlen(base) : 0; i < len; i++) {
+            if (result[i] == '/') {
+                if (foundSeparator) {
+                    SDL_memmove(&result[i], &result[i + 1], len - i);
+                    i--; // check again
+                } else {
+                    foundSeparator = true;
+                }
+            } else {
+                foundSeparator = false;
+            }
+        }
+    }
+#endif
+
     return result;
 }
 
@@ -242,7 +262,11 @@ static SDL_Storage *GENERIC_Title_Create(const char *override, SDL_PropertiesID 
         const size_t slen = SDL_strlen(override);
         if (slen > 0) {
             // make sure override has a path separator at the end. If you're not on Windows and used '\\', that's on you.
+#ifdef SDL_PLATFORM_AMIGAOS4
+            const bool need_sep = ((override[slen - 1] != '/') && (override[slen - 1] != ':'));
+#else
             const bool need_sep = ((override[slen - 1] != '/') && (override[slen - 1] != '\\'));
+#endif
             if (SDL_asprintf(&basepath, "%s%s", override, need_sep ? "/" : "") == -1) {
                 return NULL;
             }
