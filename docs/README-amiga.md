@@ -135,18 +135,24 @@ build.
 
 ## WarpOS
 
-Use `build-scripts/cmake-toolchain-warpos.cmake` with a toolchain that provides
-both `m68k-amigaos-gcc` and `powerpc-amigaos-gcc`:
+Use `build-scripts/cmake-toolchain-warpos.cmake` with `ppc-warpos-gcc`. The
+compiler is found in the `PATH`, or in the directory that the environment
+variable `AMIGA_TOOLCHAIN_BIN` names:
 
 ```sh
 cmake -S . -B build-warpos \
-  -DCMAKE_TOOLCHAIN_FILE=build-scripts/cmake-toolchain-warpos.cmake
+  -DCMAKE_TOOLCHAIN_FILE=build-scripts/cmake-toolchain-warpos.cmake \
+  -DCMAKE_BUILD_TYPE=Release
 cmake --build build-warpos -j2
 ```
 
-The current `amigadev/crosstools:m68k-amigaos` image does not provide the
-WarpOS `powerpc-amigaos-gcc` compiler, so it cannot validate this target by
-itself.
+This builds the static libraries. `-DSDL_WARPOS_DEBUG=ON` adds the debug logs,
+written to `PROGDIR:`. AHI is the enabled audio driver, and programs
+also link with `-lamigawos`; `sdl2-config --static-libs` and the CMake package
+name it.
+
+The current `amigadev/crosstools:m68k-amigaos` image does not provide
+`ppc-warpos-gcc`, so it cannot validate this target by itself.
 
 ## Reference implementations and tooling
 
