@@ -50,6 +50,7 @@ typedef struct
     SDL_Window *sdlwin;
     struct Window *syswin;
     struct BitMap *bitmap;
+    SDL_Surface *software_fb;
     struct AppWindow *appWin;
     struct AppIcon *appIcon;
     Object *menuObject;

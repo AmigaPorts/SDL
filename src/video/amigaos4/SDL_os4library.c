@@ -176,7 +176,7 @@ void OS4_INIT(void)
     if (IGraphics) {
         dprintf("IGraphics %p\n", IGraphics);
     } else {
-        GfxBase = OS4_OpenLibrary("graphics.library", 54);
+        GfxBase = OS4_OpenLibrary("graphics.library", 53);
 
         if (GfxBase) {
             IGraphics = (struct GraphicsIFace *)OS4_GetInterface(GfxBase);

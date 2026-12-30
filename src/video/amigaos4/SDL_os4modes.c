@@ -30,6 +30,26 @@
 
 #include "../../main/amigaos4/SDL_os4debug.h"
 
+static Uint32
+OS4_FormatForDepth(ULONG depth)
+{
+    if (depth > 0 && depth <= 8) {
+        return SDL_PIXELFORMAT_INDEX8;
+    }
+    switch (depth) {
+    case 32:
+        return SDL_PIXELFORMAT_ARGB8888;
+    case 24:
+        return SDL_PIXELFORMAT_RGB888;
+    case 16:
+        return SDL_PIXELFORMAT_RGB565;
+    case 15:
+        return SDL_PIXELFORMAT_RGB555;
+    default:
+        return SDL_PIXELFORMAT_UNKNOWN;
+    }
+}
+
 static SDL_bool
 OS4_GetDisplayMode(_THIS, ULONG id, SDL_DisplayMode *mode)
 {
@@ -75,23 +95,7 @@ OS4_GetDisplayMode(_THIS, ULONG id, SDL_DisplayMode *mode)
                 id, id, mode->w, mode->h, diminfo.MaxDepth, dispinfo.PixelFormat);
 
         // TODO: could map PixelFormat to SDL_PIXELFORMAT directly
-        switch (diminfo.MaxDepth) {
-        case 32:
-            mode->format = SDL_PIXELFORMAT_ARGB8888;
-            break;
-        case 24:
-            mode->format = SDL_PIXELFORMAT_RGB888;
-            break;
-        case 16:
-            mode->format = SDL_PIXELFORMAT_RGB565;
-            break;
-        case 15:
-            mode->format = SDL_PIXELFORMAT_RGB555;
-            break;
-        case 8:
-            mode->format = SDL_PIXELFORMAT_INDEX8;
-            break;
-        }
+        mode->format = OS4_FormatForDepth(diminfo.MaxDepth);
     }
 
     mode->driverdata = data;
@@ -155,6 +159,13 @@ int OS4_InitModes(_THIS)
         dprintf("Failed to get display mode for 0x%lX (%lu)\n", modeid, modeid);
         SDL_free(displaydata);
         return SDL_SetError("Couldn't get display mode\n");
+    }
+
+    /* Older drivers can omit the RTG flag for the active Workbench mode.
+       Query its actual bitmap without advertising unsupported screen modes. */
+    if (current_mode.format == SDL_PIXELFORMAT_UNKNOWN) {
+        ULONG depth = IGraphics->GetBitMapAttr(data->publicScreen->RastPort.BitMap, BMA_DEPTH);
+        current_mode.format = OS4_FormatForDepth(depth);
     }
 
     /* OS4 has no multi-monitor support */
@@ -276,7 +287,9 @@ int OS4_SetDisplayMode(_THIS, SDL_VideoDisplay *display, SDL_DisplayMode *mode)
 
     // Paint it black (it helps in cases where window doesn't fill the screen)
     // ...do we need a backfill hook?
-    IGraphics->RectFillColor(&displaydata->screen->RastPort, 0, 0, mode->w - 1, mode->h - 1, 0xFF000000);
+    if (IGraphics->Data.LibBase->lib_Version >= 54) {
+        IGraphics->RectFillColor(&displaydata->screen->RastPort, 0, 0, mode->w - 1, mode->h - 1, 0xFF000000);
+    }
 
     return 0;
 }

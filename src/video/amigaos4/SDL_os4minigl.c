@@ -190,7 +190,8 @@ OS4_MiniGL_CreateContext(_THIS, SDL_Window *window)
         return NULL;
     }
 
-    const uint32 depth = IGraphics->GetBitMapAttr(data->syswin->RPort->BitMap, BMA_BITSPERPIXEL);
+    const uint32 depth = IGraphics->GetBitMapAttr(data->syswin->RPort->BitMap,
+        IGraphics->Data.LibBase->lib_Version >= 54 ? BMA_BITSPERPIXEL : BMA_DEPTH);
 
     if (!OS4_MiniGL_AllocateBuffers(_this, window->w, window->h, depth, data)) {
         SDL_SetError("Failed to allocate MiniGL buffers");
@@ -358,7 +359,8 @@ OS4_MiniGL_ResizeContext(_THIS, SDL_Window *window)
 
     SDL_WindowData *data = window->driverdata;
 
-    const uint32 depth = IGraphics->GetBitMapAttr(data->syswin->RPort->BitMap, BMA_BITSPERPIXEL);
+    const uint32 depth = IGraphics->GetBitMapAttr(data->syswin->RPort->BitMap,
+        IGraphics->Data.LibBase->lib_Version >= 54 ? BMA_BITSPERPIXEL : BMA_DEPTH);
 
     if (!OS4_MiniGL_AllocateBuffers(_this, window->w, window->h, depth, data)) {
         dprintf("Failed to re-allocate MiniGL buffers\n");

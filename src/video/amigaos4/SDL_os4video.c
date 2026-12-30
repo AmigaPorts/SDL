@@ -518,14 +518,18 @@ OS4_SetFunctionPointers(SDL_VideoDevice *device)
     // device->OnWindowEnter = OS4_OnWindowEnter;
     device->FlashWindow = OS4_FlashWindow;
 
-    device->shape_driver.CreateShaper = OS4_CreateShaper;
-    device->shape_driver.SetWindowShape = OS4_SetWindowShape;
-    device->shape_driver.ResizeWindowShape = OS4_ResizeWindowShape;
+    if (IGraphics->Data.LibBase->lib_Version >= 54) {
+        device->shape_driver.CreateShaper = OS4_CreateShaper;
+        device->shape_driver.SetWindowShape = OS4_SetWindowShape;
+        device->shape_driver.ResizeWindowShape = OS4_ResizeWindowShape;
+    }
 
     device->GetWindowWMInfo = OS4_GetWindowWMInfo;
 
     device->GL_LoadLibrary = OS4_LoadGlLibrary;
+#ifdef SDL_VIDEO_OPENGL
     OS4_SetMiniGLFunctions(device);
+#endif
 
     device->PumpEvents = OS4_PumpEvents;
     device->SuspendScreenSaver = OS4_SuspendScreenSaver;

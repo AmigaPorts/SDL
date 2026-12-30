@@ -4065,6 +4065,14 @@ if(SDL_AMIGAOS4_LIBRARY)
     USING_GENERATED_CONFIG_H __AMIGAOS4__ "__AMIGADATE__=\"${AMIGA_BUILD_DATE}\"")
   target_compile_options(SDL2-amigaos4-library PRIVATE -fPIC -fcommon)
   target_link_options(SDL2-amigaos4-library PRIVATE -nostartfiles)
+  if(SDL_TESTS)
+    add_executable(testamigaos4-library test/testamigalibrary.c)
+    add_dependencies(testamigaos4-library SDL2-amigaos4-library)
+    target_compile_definitions(testamigaos4-library PRIVATE __AMIGAOS4__
+      "SDL2LIB_NAME=\"${SDL_AMIGAOS4_LIBRARY_NAME}\"")
+    target_include_directories(testamigaos4-library PRIVATE
+      "${SDL2_SOURCE_DIR}/library/amigaos4/include" "${SDL2_SOURCE_DIR}/include")
+  endif()
   set_target_properties(SDL2-amigaos4-library PROPERTIES
     OUTPUT_NAME "${SDL_AMIGAOS4_LIBRARY_NAME}"
     SUFFIX ""
