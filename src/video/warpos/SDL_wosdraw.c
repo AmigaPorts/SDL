@@ -288,6 +288,9 @@ SDL_bool WOS_Use16Bit(SDL_Window *window, int w, int h)
 {
     OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
 
+    if (data && !data->window && !(window->flags & SDL_WINDOW_FULLSCREEN)) {
+        return WOS_Is16BitWorkbench();
+    }
     if (data && data->window && !data->is_fullscreen) {
         struct BitMap *bm = data->window->RPort->BitMap;
 

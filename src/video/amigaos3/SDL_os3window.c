@@ -29,6 +29,7 @@
 #ifdef WARPUP
 #pragma pack(push,2)
 #endif
+#include <proto/dos.h>
 #include <graphics/modeid.h>   /* BIDTAG_* for BestModeID (AGA mode selection) */
 #include <graphics/displayinfo.h>  /* DisplayInfo, DimensionInfo for P96 fallback */
 #ifdef WARPUP
@@ -36,11 +37,35 @@
 #endif
 #include "SDL_os3video.h"
 #include "SDL_os3window.h"
+#include "SDL_os3window_68k.h"
 #include "SDL_os3framebuffer.h"
 #include "SDL_os3mouse.h"
+#include "SDL_os3clipboard.h"
+#include "SDL_os3services_68k.h"
+#if defined(WARPUP)
+#include "../warpos/SDL_wosevents.h"
+#endif
+#include "../../events/SDL_dropevents_c.h"
+#include "../../events/SDL_keyboard_c.h"
+#include "../../events/SDL_mouse_c.h"
 #include "../../events/SDL_windowevents_c.h"
 #include "SDL_hints.h"
 #include "SDL_keyboard.h"
+#include "SDL_syswm.h"
+#include "SDL_timer.h"
+#if defined(WARPUP)
+
+#define OS3_SIZE_WAIT_MS 500
+#else
+#define OS3_SIZE_FRAMES 25
+#endif
+
+#define OS3_MIN_SIZE 100
+#define OS3_ICON_MS  100
+
+#define OS3_FLASH_STEPS      6
+#define OS3_FLASH_MS         200
+#define OS3_FLASH_FOCUSED_MS 500
 
 /*
  * Find an RTG mode >= requested size and depth by manually walking
@@ -101,6 +126,7 @@ ULONG OS3_FindRTGMode(int want_w, int want_h, int want_depth)
      IDCMP_MOUSEBUTTONS  | \
      IDCMP_MOUSEMOVE     | \
      IDCMP_NEWSIZE       | \
+     IDCMP_CHANGEWINDOW  | \
      IDCMP_ACTIVEWINDOW  | \
      IDCMP_INACTIVEWINDOW)
 
@@ -128,10 +154,93 @@ ULONG OS3_FindRTGMode(int want_w, int want_h, int want_depth)
      WFLG_RMBTRAP    | \
      WFLG_REPORTMOUSE)
 
+static ULONG OS3_WindowFlags(const SDL_Window *window)
+{
+    if (window->flags & SDL_WINDOW_BORDERLESS) {
+        return OS3_WFLG_FULLSCREEN;
+    }
+    if (window->flags & SDL_WINDOW_RESIZABLE) {
+        return OS3_WFLG_WINDOWED | WFLG_SIZEGADGET | WFLG_SIZEBBOTTOM;
+    }
+    return OS3_WFLG_WINDOWED;
+}
+
+static SDL_bool OS3_MayReplaceWindow(const OS3_WindowData *data)
+{
+    return SDL_TRUE;
+}
+
+static void OS3_CallBox(struct Window *iwin, OS3_WindowBox *box, UWORD what)
+{
+    box->Intuition = IntuitionBase;
+    box->Window    = iwin;
+    box->What      = what;
+    (void)OS3_CALL_JOB(OS3_WindowBox68k, box);
+}
+
+static void OS3_DropIcon(OS3_WindowData *data)
+{
+    if (data->icon) {
+        (void)OS3_CALL_JOB(OS3_RemoveIcon68k, data->icon);
+        data->icon = NULL;
+    }
+}
+
+static void OS3_CallFlash(struct Window *iwin, ULONG what)
+{
+    OS3_FlashJob job;
+
+    job.Intuition = IntuitionBase;
+    job.Graphics  = GfxBase;
+    job.Window    = iwin;
+    job.What      = what;
+    (void)OS3_CALL_JOB(OS3_Flash68k, &job);
+}
+
+static void OS3_StopFlash(OS3_WindowData *data)
+{
+    if (data->flash_on) {
+        OS3_CallFlash(data->window, OS3_FLASH_NORMAL);
+    }
+    data->flash_on    = SDL_FALSE;
+    data->flash_steps = 0;
+}
+
+static void OS3_UpdateDrops(OS3_WindowData *data, SDL_bool accept)
+{
+    if (accept && data->window && !data->screen && !data->drops) {
+        OS3_DropPort job;
+
+        job.WorkbenchLibrary = (CONST_STRPTR)"workbench.library";
+        job.Window           = data->window;
+        data->drops = (struct OS3_Drops *)OS3_CALL_JOB(OS3_AddDrops68k, &job);
+    } else if (!accept && data->drops) {
+        (void)OS3_CALL_JOB(OS3_RemoveDrops68k, data->drops);
+        data->drops = NULL;
+    }
+}
+
+static void OS3_SetLimits(OS3_WindowData *data, SDL_Window *window)
+{
+    OS3_WindowBox box;
+
+    if (!data->window || data->screen || !OS3_MayReplaceWindow(data) ||
+        (window->flags & (SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS)) != SDL_WINDOW_RESIZABLE) {
+        return;
+    }
+    box.Width     = (WORD)SDL_min(window->min_w ? window->min_w : SDL_min(OS3_MIN_SIZE, window->w), 0x7000);
+    box.Height    = (WORD)SDL_min(window->min_h ? window->min_h : SDL_min(OS3_MIN_SIZE, window->h), 0x7000);
+    box.MaxWidth  = (WORD)SDL_min(window->max_w, 0x7000);
+    box.MaxHeight = (WORD)SDL_min(window->max_h, 0x7000);
+    OS3_CallBox(data->window, &box, OS3_BOX_LIMITS);
+}
+
 /* --- Internal: close window and screen, leaving driverdata allocated --- */
 static void OS3_CloseWindowAndScreen(OS3_WindowData *data)
 {
     if (data->window) {
+        OS3_StopFlash(data);
+        OS3_UpdateDrops(data, SDL_FALSE);
         OS3_ForgetPointer(data->window);
         ClearPointer(data->window);
         CloseWindow(data->window);
@@ -351,11 +460,11 @@ static int OS3_OpenWindowed(OS3_WindowData *data, SDL_Window *window)
             WA_Top,           (ULONG)ypos,
             WA_InnerWidth,    (ULONG)window->w,
             WA_InnerHeight,   (ULONG)window->h,
-            WA_Flags,         (ULONG)OS3_WFLG_WINDOWED,
+            WA_Flags,         OS3_WindowFlags(window),
             WA_IDCMP,         (ULONG)OS3_IDCMP_WINDOWED,
             WA_PubScreen,     (ULONG)NULL,
             WA_GimmeZeroZero, TRUE,
-            WA_Title,         (ULONG)(window->title ? window->title : "SDL"),
+            (window->flags & SDL_WINDOW_BORDERLESS) ? TAG_IGNORE : WA_Title, (ULONG)(window->title ? window->title : "SDL"),
             TAG_DONE
         );
         if (!iwin) {
@@ -364,6 +473,9 @@ static int OS3_OpenWindowed(OS3_WindowData *data, SDL_Window *window)
         data->window        = iwin;
         data->screen        = NULL;
         data->is_fullscreen = 0;
+        OS3_SetLimits(data, window);
+        OS3_UpdateDrops(data, data->accept_drops);
+        SDL_SendWindowEvent(window, SDL_WINDOWEVENT_MOVED, iwin->LeftEdge, iwin->TopEdge);
     } else {
         /* Open our own RTG screen + window.
          * PERF FIX (PDR-015 OpenTTD): use EXACT requested size for the screen
@@ -417,7 +529,7 @@ int OS3_CreateWindow(_THIS, SDL_Window *window)
 
     fullscreen = (window->flags & SDL_WINDOW_FULLSCREEN) ? 1 : 0;
 
-    if (fullscreen) {
+    if (fullscreen || (window->is_hiding && OS3_MayReplaceWindow(data))) {
         rc = 0;
     } else {
         rc = OS3_OpenWindowed(data, window);
@@ -445,6 +557,7 @@ void OS3_SetWindowFullscreen(_THIS, SDL_Window *window,
 
     if (!fullscreen) {
         SDL_SendWindowEvent(window, SDL_WINDOWEVENT_RESIZED, window->windowed.w, window->windowed.h);
+        SDL_SendWindowEvent(window, SDL_WINDOWEVENT_MOVED, window->windowed.x, window->windowed.y);
     }
 
     /* Destroy framebuffer -- it will be recreated on next
@@ -454,6 +567,8 @@ void OS3_SetWindowFullscreen(_THIS, SDL_Window *window,
     /* Close existing window (but NOT the display's fullscreen screen --
      * that's managed by SetDisplayMode) */
     if (data->window) {
+        OS3_StopFlash(data);
+        OS3_UpdateDrops(data, SDL_FALSE);
         OS3_ForgetPointer(data->window);
         ClearPointer(data->window);
         CloseWindow(data->window);
@@ -510,8 +625,9 @@ void OS3_SetWindowFullscreen(_THIS, SDL_Window *window,
         }
     } else if (fullscreen) {
         /* No display screen available -- use our own fullscreen */
-        OS3_OpenFullscreen(data, window->w, window->h);
-    } else {
+        OS3_OpenFullscreen(data, display ? display->current_mode.w : window->w,
+                           display ? display->current_mode.h : window->h);
+    } else if (!window->is_hiding && !(window->flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED))) {
         /* Leaving fullscreen -- reopen windowed */
         OS3_OpenWindowed(data, window);
     }
@@ -528,6 +644,7 @@ void OS3_DestroyWindow(_THIS, SDL_Window *window)
     /* Destroy framebuffer surface first */
     OS3_DestroyWindowFramebuffer(_this, window);
 
+    OS3_DropIcon(data);
     /* Close window before screen -- mandatory order per ADCD */
     OS3_CloseWindowAndScreen(data);
 
@@ -543,24 +660,342 @@ void OS3_SetWindowTitle(_THIS, SDL_Window *window)
         return;
     }
 
+    if ((window->flags & SDL_WINDOW_BORDERLESS) && !data->screen) {
+        return;
+    }
+
     /* SetWindowTitles: NULL means "do not change". Pass ~0 for icon title. */
     SetWindowTitles(data->window,
                     (CONST_STRPTR)(window->title ? window->title : ""),
                     (CONST_STRPTR)~0UL);   /* ~0 = leave icon title unchanged */
 }
 
+static ULONG OS3_CallSizeWindow(struct Window *iwin, ULONG size)
+{
+#if defined(WARPUP)
+    return WOS_CallMouse68k((APTR)OS3_SizeWindow68k, iwin, IntuitionBase, (LONG)size, 0);
+#else
+    return OS3_SizeWindow68k(iwin, (APTR)IntuitionBase, size);
+#endif
+}
+
+void OS3_FinishWindowSize(SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    OS3_CallSizeWindow(data->window, 0);
+}
+
+void OS3_SetWindowSize(_THIS, SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+    SDL_bool replace;
+    ULONG size, wanted;
+#if defined(WARPUP)
+    Uint32 timeout;
+#else
+    int frames = 0;
+#endif
+
+    if (!data || !data->window) {
+        return;
+    }
+
+    replace = (data->screen || window->w > data->window->WScreen->Width ||
+               window->h > data->window->WScreen->Height) ? SDL_TRUE : SDL_FALSE;
+
+    if (replace) {
+        OS3_SetWindowFullscreen(_this, window, SDL_GetDisplayForWindow(window), SDL_FALSE);
+        if (!data->window) {
+            OS3_OpenFullscreen(data, window->w, window->h);
+        }
+        return;
+    }
+
+    size = ((ULONG)SDL_min(window->w, 0x7FFF) << 16) | (ULONG)SDL_min(window->h, 0x7FFF);
+    wanted = OS3_CallSizeWindow(data->window, size);
+#if defined(WARPUP)
+    timeout = SDL_GetTicks() + OS3_SIZE_WAIT_MS;
+    while ((size = OS3_CallSizeWindow(data->window, 0)) != wanted) {
+        if (SDL_TICKS_PASSED(SDL_GetTicks(), timeout)) {
+            break;
+        }
+        SDL_Delay(10);
+    }
+#else
+    while ((size = OS3_CallSizeWindow(data->window, 0)) != wanted && frames++ < OS3_SIZE_FRAMES) {
+        WaitTOF();
+    }
+#endif
+    if (size) {
+        window->w = (int)(size >> 16);
+        window->h = (int)(size & 0xFFFF);
+    }
+    OS3_SetLimits(data, window);
+}
+
+static SDL_bool OS3_SameBox(const OS3_WindowBox *a, const OS3_WindowBox *b)
+{
+    return (a->Left == b->Left && a->Top == b->Top && a->Width == b->Width && a->Height == b->Height) ? SDL_TRUE : SDL_FALSE;
+}
+
+static void OS3_SetBox(SDL_Window *window, int x, int y, int w, int h)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+    OS3_WindowBox wanted, now;
+#if defined(WARPUP)
+    Uint32 timeout;
+#else
+    int frames = 0;
+#endif
+
+    wanted.Left   = (WORD)SDL_clamp(x, -0x7000, 0x7000);
+    wanted.Top    = (WORD)SDL_clamp(y, -0x7000, 0x7000);
+    wanted.Width  = (WORD)SDL_min(w, 0x7000);
+    wanted.Height = (WORD)SDL_min(h, 0x7000);
+    OS3_CallBox(data->window, &wanted, OS3_BOX_CHANGE);
+    OS3_CallBox(data->window, &now, OS3_BOX_ASK);
+#if defined(WARPUP)
+    timeout = SDL_GetTicks() + OS3_SIZE_WAIT_MS;
+    while (!OS3_SameBox(&now, &wanted) && !SDL_TICKS_PASSED(SDL_GetTicks(), timeout)) {
+        SDL_Delay(10);
+        OS3_CallBox(data->window, &now, OS3_BOX_ASK);
+    }
+#else
+    while (!OS3_SameBox(&now, &wanted) && frames++ < OS3_SIZE_FRAMES) {
+        WaitTOF();
+        OS3_CallBox(data->window, &now, OS3_BOX_ASK);
+    }
+#endif
+    SDL_SendWindowEvent(window, SDL_WINDOWEVENT_MOVED, now.Left, now.Top);
+    SDL_SendWindowEvent(window, SDL_WINDOWEVENT_RESIZED, now.Width, now.Height);
+}
+
+int OS3_SetWindowInputFocus(_THIS, SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (!data || !data->window) {
+        return SDL_SetError("OS3: the window is not open");
+    }
+    ActivateWindow(data->window);
+    return 0;
+}
+
+void OS3_SetWindowPosition(_THIS, SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (!data || !data->window || data->screen) {
+        return;
+    }
+    OS3_SetBox(window, window->x, window->y, window->w, window->h);
+}
+
+void OS3_SetWindowLimits(_THIS, SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (data) {
+        OS3_SetLimits(data, window);
+    }
+}
+
+int OS3_GetWindowBordersSize(_THIS, SDL_Window *window, int *top, int *left, int *bottom, int *right)
+{
+    const OS3_WindowData *data = (const OS3_WindowData *)window->driverdata;
+
+    if (!data || !data->window) {
+        return SDL_SetError("OS3: the window is not open");
+    }
+    *top    = data->window->BorderTop;
+    *left   = data->window->BorderLeft;
+    *bottom = data->window->BorderBottom;
+    *right  = data->window->BorderRight;
+    return 0;
+}
+
+static void OS3_PutAway(SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (SDL_GetMouseFocus() == window) {
+        SDL_SetMouseFocus(NULL);
+    }
+    if (SDL_GetKeyboardFocus() == window) {
+        SDL_SetKeyboardFocus(NULL);
+    }
+    OS3_CloseWindowAndScreen(data);
+}
+
+static void OS3_BringBack(SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (data->window || (window->flags & SDL_WINDOW_FULLSCREEN) || OS3_OpenWindowed(data, window) < 0) {
+        return;
+    }
+#if defined(WARPUP)
+    data->picture_whole = SDL_FALSE;
+#endif
+    if (window->surface_valid) {
+        SDL_UpdateWindowSurface(window);
+    }
+    SDL_SendWindowEvent(window, SDL_WINDOWEVENT_EXPOSED, 0, 0);
+}
+
+static void OS3_ChangeFrame(SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (!data || !data->window || data->screen || !OS3_MayReplaceWindow(data)) {
+        return;
+    }
+    if (SDL_GetMouseFocus() == window) {
+        SDL_SetMouseFocus(NULL);
+    }
+    SDL_ResetKeyboard();
+    OS3_CloseWindowAndScreen(data);
+    OS3_BringBack(window);
+}
+
+void OS3_SetWindowBordered(_THIS, SDL_Window *window, SDL_bool bordered)
+{
+    OS3_ChangeFrame(window);
+}
+
+void OS3_SetWindowResizable(_THIS, SDL_Window *window, SDL_bool resizable)
+{
+    OS3_ChangeFrame(window);
+}
+
+static void OS3_AddIcon(SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+    char *title = OS3_ToLatin1(window->title ? window->title : "");
+    OS3_IconJob job;
+
+    job.Dos              = DOSBase;
+    job.IconLibrary      = (CONST_STRPTR)"icon.library";
+    job.WorkbenchLibrary = (CONST_STRPTR)"workbench.library";
+    job.Drawer           = (CONST_STRPTR)"PROGDIR:";
+    job.Title            = (CONST_STRPTR)(title ? title : "");
+    data->icon       = (struct OS3_Icon *)OS3_CALL_JOB(OS3_AddIcon68k, &job);
+    data->icon_ticks = SDL_GetTicks() + OS3_ICON_MS;
+    SDL_free(title);
+}
+
+void OS3_MinimizeWindow(_THIS, SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (!data || !data->window || data->icon || window->is_hiding || !OS3_MayReplaceWindow(data)) {
+        return;
+    }
+    OS3_AddIcon(window);
+    if (!data->icon) {
+        SDL_SetError("OS3: no icon on the Workbench");
+        return;
+    }
+    OS3_PutAway(window);
+    SDL_SendWindowEvent(window, SDL_WINDOWEVENT_MINIMIZED, 0, 0);
+}
+
+void OS3_MaximizeWindow(_THIS, SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+    int border_w, border_h, w, h;
+
+    if (!data || !OS3_MayReplaceWindow(data)) {
+        return;
+    }
+    if (window->flags & SDL_WINDOW_MINIMIZED) {
+        OS3_RestoreWindow(_this, window);
+    }
+    if (!data->window || data->screen) {
+        return;
+    }
+    data->restore.x = window->x;
+    data->restore.y = window->y;
+    data->restore.w = window->w;
+    data->restore.h = window->h;
+
+    border_w = data->window->BorderLeft + data->window->BorderRight;
+    border_h = data->window->BorderTop + data->window->BorderBottom;
+    w = data->window->WScreen->Width - border_w;
+    h = data->window->WScreen->Height - border_h;
+    if (window->max_w && w > window->max_w) {
+        w = window->max_w;
+    }
+    if (window->max_h && h > window->max_h) {
+        h = window->max_h;
+    }
+    OS3_SetBox(window, (data->window->WScreen->Width - border_w - w) / 2,
+               (data->window->WScreen->Height - border_h - h) / 2, w, h);
+    SDL_SendWindowEvent(window, SDL_WINDOWEVENT_MAXIMIZED, 0, 0);
+}
+
+void OS3_RestoreWindow(_THIS, SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (!data || !OS3_MayReplaceWindow(data)) {
+        return;
+    }
+    if (window->flags & SDL_WINDOW_MINIMIZED) {
+        OS3_DropIcon(data);
+        if (!(window->flags & SDL_WINDOW_HIDDEN)) {
+            OS3_BringBack(window);
+        }
+    } else if (data->window && !data->screen && data->restore.w) {
+        OS3_SetBox(window, data->restore.x, data->restore.y, data->restore.w, data->restore.h);
+    }
+    SDL_SendWindowEvent(window, SDL_WINDOWEVENT_RESTORED, 0, 0);
+}
+
+void OS3_CheckIcon(_THIS, SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    SDL_SendWindowEvent(window, SDL_WINDOWEVENT_MINIMIZED, 0, 0);
+    if (SDL_TICKS_PASSED(SDL_GetTicks(), data->icon_ticks)) {
+        data->icon_ticks = SDL_GetTicks() + OS3_ICON_MS;
+        if (OS3_CALL_JOB(OS3_AskIcon68k, data->icon)) {
+            OS3_RestoreWindow(_this, window);
+        }
+    }
+}
+
 void OS3_ShowWindow(_THIS, SDL_Window *window)
 {
-    /* Intuition windows are visible as soon as they are opened.
-       Nothing to do for Phase 1. */
-    (void)window;
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (!data || data->window || !OS3_MayReplaceWindow(data)) {
+        return;
+    }
+    if (window->flags & SDL_WINDOW_MINIMIZED) {
+        if (!data->icon) {
+            OS3_AddIcon(window);
+        }
+        if (data->icon) {
+            return;
+        }
+        SDL_SendWindowEvent(window, SDL_WINDOWEVENT_RESTORED, 0, 0);
+    }
+    OS3_BringBack(window);
 }
 
 void OS3_HideWindow(_THIS, SDL_Window *window)
 {
-    /* No iconification API in bare Intuition without workbench.library.
-       Phase 1: no-op. */
-    (void)window;
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (!data || window->is_destroying || !OS3_MayReplaceWindow(data)) {
+        return;
+    }
+    OS3_DropIcon(data);
+    if (data->window) {
+        OS3_PutAway(window);
+    }
 }
 
 void OS3_RaiseWindow(_THIS, SDL_Window *window)
@@ -573,6 +1008,112 @@ void OS3_RaiseWindow(_THIS, SDL_Window *window)
 
     WindowToFront(data->window);
     ActivateWindow(data->window);
+}
+
+int OS3_FlashWindow(_THIS, SDL_Window *window, SDL_FlashOperation operation)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (!data || (!data->window && !data->icon)) {
+        return SDL_SetError("OS3: the window is not open");
+    }
+    OS3_StopFlash(data);
+    if (operation == SDL_FLASH_CANCEL ||
+        (operation == SDL_FLASH_UNTIL_FOCUSED && (window->flags & SDL_WINDOW_INPUT_FOCUS))) {
+        return 0;
+    }
+    if (!data->window || data->screen || data->window->BorderTop == 0) {
+        OS3_CallFlash(data->window, OS3_FLASH_BEEP);
+        return 0;
+    }
+    data->flash_steps = operation == SDL_FLASH_BRIEFLY ? OS3_FLASH_STEPS : -1;
+    data->flash_ticks = SDL_GetTicks();
+    OS3_StepFlash(window);
+    return 0;
+}
+
+void OS3_StepFlash(SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+    const Uint32 now = SDL_GetTicks();
+
+    if (data->flash_steps < 0 && (window->flags & SDL_WINDOW_INPUT_FOCUS)) {
+        OS3_StopFlash(data);
+        return;
+    }
+    if (!SDL_TICKS_PASSED(now, data->flash_ticks)) {
+        return;
+    }
+    data->flash_on    = data->flash_on ? SDL_FALSE : SDL_TRUE;
+    data->flash_ticks = now + (data->flash_steps < 0 ? OS3_FLASH_FOCUSED_MS : OS3_FLASH_MS);
+    if (data->flash_steps > 0) {
+        data->flash_steps--;
+    }
+    OS3_CallFlash(data->window, data->flash_on ? OS3_FLASH_INVERT : OS3_FLASH_NORMAL);
+}
+
+SDL_bool OS3_GetWindowWMInfo(_THIS, SDL_Window *window, struct SDL_SysWMinfo *info)
+{
+    const OS3_WindowData *data = (const OS3_WindowData *)window->driverdata;
+
+    if (info->version.major > SDL_MAJOR_VERSION) {
+        SDL_SetError("Application not compiled with SDL %d", SDL_MAJOR_VERSION);
+        return SDL_FALSE;
+    }
+    if (!data || !data->window) {
+        SDL_SetError("OS3: the window is not open");
+        return SDL_FALSE;
+    }
+    info->subsystem = SDL_SYSWM_AMIGAOS3;
+    info->info.os3.window = data->window;
+    return SDL_TRUE;
+}
+
+void OS3_AcceptDragAndDrop(SDL_Window *window, SDL_bool accept)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (!data) {
+        return;
+    }
+    data->accept_drops = accept;
+    OS3_UpdateDrops(data, accept);
+}
+
+void OS3_ReadDrops(SDL_Window *window)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+    char *names = (char *)SDL_malloc(OS3_DROP_BYTES);
+    SDL_bool any = SDL_FALSE;
+    OS3_DropJob job;
+    ULONG found;
+
+    if (!names) {
+        return;
+    }
+    job.Dos   = DOSBase;
+    job.Names = (STRPTR)names;
+    do {
+        const char *name = names;
+        LONG i;
+
+        job.Drops = data->drops;
+        if (!job.Drops) {
+            break;
+        }
+        job.Count = 0;
+        found = OS3_CALL_JOB(OS3_ReadDrop68k, &job);
+        for (i = 0; i < job.Count; i++) {
+            SDL_SendDropFile(window, name);
+            name += SDL_strlen(name) + 1;
+            any = SDL_TRUE;
+        }
+        if (any && (found & OS3_DROP_READ)) {
+            SDL_SendDropComplete(window);
+            any = SDL_FALSE;
+        }
+    } while (found & OS3_DROP_MORE);
+    SDL_free(names);
 }
 
 #endif /* SDL_VIDEO_DRIVER_AMIGAOS3 */

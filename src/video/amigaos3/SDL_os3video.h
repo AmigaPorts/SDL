@@ -51,6 +51,14 @@ typedef struct OS3_WindowData {
     /* AGA palette shadow for dirty detection (used when CyberGfxBase == NULL) */
     SDL_Color      aga_palette[256];
     int            aga_palette_set; /* 0 = never synced */
+    struct OS3_Icon *icon;
+    Uint32         icon_ticks;
+    SDL_Rect       restore;
+    struct OS3_Drops *drops;
+    SDL_bool       accept_drops;
+    int            flash_steps;
+    SDL_bool       flash_on;
+    Uint32         flash_ticks;
 #if defined(WARPUP)
     struct BitMap *picture;
     SDL_bool       no_direct;

@@ -1879,10 +1879,16 @@ on the backend side, after we know the screen size. */
     }
     _this->windows = window;
 
+#if SDL_VIDEO_DRIVER_AMIGAOS3
+    window->is_hiding = (flags & SDL_WINDOW_HIDDEN) ? SDL_TRUE : SDL_FALSE;
+#endif
     if (_this->CreateSDLWindow && _this->CreateSDLWindow(_this, window) < 0) {
         SDL_DestroyWindow(window);
         return NULL;
     }
+#if SDL_VIDEO_DRIVER_AMIGAOS3
+    window->is_hiding = SDL_FALSE;
+#endif
 
     /* Clear minimized if not on windows, only windows handles it at create rather than FinishWindowCreation,
      * but it's important or window focus will get broken on windows!
