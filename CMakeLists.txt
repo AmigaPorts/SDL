@@ -2622,7 +2622,7 @@ elseif(AMIGA)
       set(HAVE_SDL_FILESYSTEM TRUE)
     endif()
 
-    if(SDL_JOYSTICK)
+    if(SDL_JOYSTICK AND SDL_VIDEO)
       set(SDL_JOYSTICK_AMIGAOS3 1)
       file(GLOB AMIGAOS3_JOYSTICK_SOURCES ${SDL2_SOURCE_DIR}/src/joystick/amigaos3/*.c)
       list(APPEND SOURCE_FILES ${AMIGAOS3_JOYSTICK_SOURCES})
@@ -2686,6 +2686,10 @@ elseif(AMIGA)
           set(HAVE_AMIGAOS3_AGA TRUE)
         endif()
       endif()
+    elseif(WARPUP)
+      list(APPEND SOURCE_FILES
+        ${SDL2_SOURCE_DIR}/src/video/warpos/SDL_wosblit.c
+        ${SDL2_SOURCE_DIR}/src/video/warpos/SDL_wosrow.c)
     endif()
 
     if(WARPUP)
@@ -2695,12 +2699,17 @@ elseif(AMIGA)
         message_error("m68k-amigaos-gcc is required for the 68k parts of the WarpOS build")
       endif()
       set(WARPOS_68K_SOURCES ${SOURCE_FILES})
+      if(SDL_VIDEO)
+        list(APPEND WARPOS_68K_SOURCES ${SDL2_SOURCE_DIR}/src/joystick/amigaos3/SDL_os3stickmouse_68k.c)
+      endif()
       list(FILTER WARPOS_68K_SOURCES INCLUDE REGEX "_68k\\.c$")
+      list(REMOVE_DUPLICATES WARPOS_68K_SOURCES)
       list(FILTER SOURCE_FILES EXCLUDE REGEX "_68k\\.c$")
+      file(GLOB WARPOS_68K_HEADERS
+        ${SDL2_SOURCE_DIR}/src/*/amigaos3/*.h
+        ${SDL2_SOURCE_DIR}/src/*/warpos/*.h)
       foreach(_SOURCE ${WARPOS_68K_SOURCES})
         get_filename_component(_NAME "${_SOURCE}" NAME_WE)
-        get_filename_component(_DIR "${_SOURCE}" PATH)
-        file(GLOB _HEADERS "${_DIR}/*.h")
         set(_OBJECT "${SDL2_BINARY_DIR}/68k/${_NAME}.o")
         add_custom_command(
           OUTPUT "${_OBJECT}"
@@ -2708,11 +2717,11 @@ elseif(AMIGA)
           COMMAND "${SDL_M68K_C_COMPILER}" -std=gnu99 -O2 -m68020 -mcrt=nix20
                   -fno-leading-underscore -Wall -Wextra -DWARPUP
                   -c "${_SOURCE}" -o "${_OBJECT}"
-          DEPENDS "${_SOURCE}" ${_HEADERS}
+          DEPENDS "${_SOURCE}" ${WARPOS_68K_HEADERS}
           VERBATIM)
         list(APPEND WARPOS_68K_OBJECTS "${_OBJECT}")
       endforeach()
-      set_property(SOURCE ${WARPOS_VIDEO_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${WARPOS_68K_OBJECTS}")
+      set_property(SOURCE ${WARPOS_CORE_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${WARPOS_68K_OBJECTS}")
     endif()
 
     file(GLOB AMIGAOS3_MAIN_SOURCES ${SDL2_SOURCE_DIR}/src/main/amigaos3/*.c)
