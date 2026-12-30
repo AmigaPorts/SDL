@@ -2689,7 +2689,8 @@ elseif(AMIGA)
             VERBATIM)
           set_source_files_properties("${AMIGAOS3_C2P_OBJECT}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
           list(APPEND SOURCE_FILES "${AMIGAOS3_C2P_OBJECT}")
-          target_compile_definitions(sdl-build-options INTERFACE SDL_AMIGAOS3_AGA=1)
+          target_compile_definitions(sdl-build-options INTERFACE SDL_AMIGAOS3_AGA=1
+            SDL_AMIGAOS3_C2P_BPLSIZE=${SDL_AMIGAOS3_C2P_BPLSIZE})
           set(HAVE_AMIGAOS3_AGA TRUE)
         endif()
       endif()
@@ -4002,7 +4003,10 @@ if(SDL_AMIGAOS3_LIBRARY)
   # libnix puts the four library management vectors in libinit.o. Link it
   # before sdl2table.c so the SDL vectors follow them in the function table.
   target_link_options(SDL2-amiga-library PRIVATE "${SDL_AMIGAOS3_LIBINIT}")
-  set_property(TARGET SDL2-amiga-library APPEND PROPERTY LINK_DEPENDS "${SDL_AMIGAOS3_LIBINIT}")
+  # -Wl passes the archive to the linker as a flag. Also track the file
+  # so a change to an SDL source relinks the resident on incremental builds.
+  set_property(TARGET SDL2-amiga-library APPEND PROPERTY LINK_DEPENDS
+    "${SDL_AMIGAOS3_LIBINIT}" "$<TARGET_FILE:SDL2-static>")
   target_link_libraries(SDL2-amiga-library PRIVATE
     sdl2
     "-Wl,--start-group"

@@ -235,14 +235,9 @@ static int OS3_VideoInit(_THIS)
         return SDL_SetError("Cannot open intuition.library V39+");
     }
 
-    /* Try CyberGraphX name first (native CGX or P96 with monitor driver).
-       Fall back to Picasso96API.library (P96 without monitor driver,
-       common on FS-UAE where uaegfx provides the card but the P96
-       monitor driver is not installed). Both provide the same API. */
+    /* Picasso96 provides a CyberGraphX compatibility library when its
+       monitor is active. Picasso96API.library has a different vector table. */
     CyberGfxBase = OS3_OPENLIBRARY(CYBERGFXNAME, 40UL);
-    if (!CyberGfxBase) {
-        CyberGfxBase = OS3_OPENLIBRARY("Picasso96API.library", 0UL);
-    }
 
 #ifndef WARPUP
     /* Restore requesters now that library opens are done */

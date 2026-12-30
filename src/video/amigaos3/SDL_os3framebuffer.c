@@ -11,6 +11,7 @@
 */
 
 #include "../../SDL_internal.h"
+#include "../SDL_pixels_c.h"
 #include "SDL_os3video.h"
 #include "SDL_os3aga.h"
 
@@ -175,11 +176,44 @@ static void MemcpyARGB_to_BGRA(Uint32 *dst, const Uint32 *src, int count)
 #endif
 }
 
+/* A planar Workbench owns its palette. Map the application's RGB pixels
+ * to the existing pens without changing colors for other applications. */
+static SDL_Surface *OS3_CreateWorkbenchPens(struct Screen *screen, int w, int h, int depth)
+{
+    SDL_Surface *pens = SDL_CreateRGBSurfaceWithFormat(0, w, h, 8, SDL_PIXELFORMAT_INDEX8);
+    SDL_Palette *palette;
+    int i;
+
+    if (!pens) {
+        return NULL;
+    }
+    palette = SDL_AllocPalette(1 << depth);
+    if (!palette) {
+        SDL_FreeSurface(pens);
+        return NULL;
+    }
+    for (i = 0; i < palette->ncolors; ++i) {
+        ULONG rgb[3];
+        GetRGB32(screen->ViewPort.ColorMap, i, 1, rgb);
+        palette->colors[i].r = rgb[0] >> 24;
+        palette->colors[i].g = rgb[1] >> 24;
+        palette->colors[i].b = rgb[2] >> 24;
+        palette->colors[i].a = SDL_ALPHA_OPAQUE;
+    }
+    if (SDL_SetSurfacePalette(pens, palette) < 0) {
+        SDL_FreeSurface(pens);
+        pens = NULL;
+    }
+    SDL_FreePalette(palette);
+    return pens;
+}
+
 int OS3_CreateWindowFramebuffer(_THIS, SDL_Window *window,
                                 Uint32 *format, void **pixels,
                                 int *pitch)
 {
     SDL_Surface *surface;
+    OS3_WindowData *data;
     int w, h;
 
     if (!window) {
@@ -188,6 +222,7 @@ int OS3_CreateWindowFramebuffer(_THIS, SDL_Window *window,
 
     /* Destroy any previous framebuffer */
     OS3_DestroyWindowFramebuffer(_this, window);
+    data = (OS3_WindowData *)window->driverdata;
 
     SDL_GetWindowSizeInPixels(window, &w, &h);
 
@@ -199,15 +234,30 @@ int OS3_CreateWindowFramebuffer(_THIS, SDL_Window *window,
         if (!surface) {
             return -1;
         }
-        SDL_SetWindowData(window, OS3_SURFACE_KEY, surface);
+        /* Return the indexed surface itself so SDL_MapRGB and palette
+           updates use the same palette that we load into the viewport. */
+        SDL_DitherColors(surface->format->palette->colors, 8);
+        window->surface = surface;
         *format = SDL_PIXELFORMAT_INDEX8;
         *pixels = surface->pixels;
         *pitch  = surface->pitch;
         return 0;
     }
 
+    if (data && data->window && !data->is_fullscreen) {
+        struct Screen *screen = data->window->WScreen;
+        struct BitMap *bm = screen->RastPort.BitMap;
+        int depth = GetBitMapAttr(bm, BMA_DEPTH);
+        if (depth > 0 && depth <= 8 && (GetBitMapAttr(bm, BMA_FLAGS) & BMF_STANDARD)) {
+            data->workbench_pens = OS3_CreateWorkbenchPens(screen, w, h, depth);
+            if (!data->workbench_pens) {
+                return -1;
+            }
+        }
+    }
+
 #if defined(WARPUP)
-    if (WOS_Use16Bit(window, w, h)) {
+    if (data && !data->workbench_pens && WOS_Use16Bit(window, w, h)) {
         surface = SDL_CreateRGBSurfaceWithFormat(0, w, h, 16, SDL_PIXELFORMAT_RGB565);
         if (!surface) {
             return -1;
@@ -224,14 +274,17 @@ int OS3_CreateWindowFramebuffer(_THIS, SDL_Window *window,
     surface = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32,
                                             SDL_PIXELFORMAT_ARGB8888);
     if (!surface) {
+        OS3_DestroyWindowFramebuffer(_this, window);
         return -1;
+    }
+    if (data && data->workbench_pens) {
+        SDL_SetSurfaceBlendMode(surface, SDL_BLENDMODE_NONE);
     }
 
     SDL_SetWindowData(window, OS3_SURFACE_KEY, surface);
 
     /* Pre-allocate scaling resources if window > surface */
     {
-        OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
         int win_w = (data && data->window) ? data->window->Width : 0;
         int win_h = (data && data->window) ? data->window->Height : 0;
         if (data && data->is_fullscreen && (win_w > w || win_h > h)) {
@@ -293,41 +346,31 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
         return SDL_SetError("OS3_UpdateWindowFramebuffer: no window data");
     }
 
-    surface = (SDL_Surface *)SDL_GetWindowData(window, OS3_SURFACE_KEY);
+    surface = CyberGfxBase ? (SDL_Surface *)SDL_GetWindowData(window, OS3_SURFACE_KEY) : window->surface;
     if (!surface) {
         return SDL_SetError("OS3_UpdateWindowFramebuffer: no framebuffer surface");
     }
 
-    /* --- AGA path: WriteChunkyPixels + LoadRGB32 palette --- */
     if (!CyberGfxBase) {
-        /* Get palette from the window surface SDL2 exposes to the game.
-         * Our internal surface (OS3_SURFACE_KEY) and SDL_GetWindowSurface
-         * may return different surface objects with different palettes. */
-        SDL_Surface *win_surf = SDL_GetWindowSurface(window);
-        SDL_Palette *pal = NULL;
+        OS3_AGA_SetPalette(data->screen, surface->format->palette);
+        return OS3_AGA_C2P(surface, data->screen);
+    }
 
-        if (win_surf && win_surf->format) {
-            pal = win_surf->format->palette;
-        }
-        if (!pal && surface->format) {
-            pal = surface->format->palette;
-        }
-
-        if (pal) {
-            OS3_AGA_SetPalette(data->screen, pal);
-        }
-
-        /* Kalms c2p: direct chunky-to-planar to screen bitplanes.
-         * ~10ms on 030/50MHz vs ~189ms for WriteChunkyPixels. */
-        {
-            static int c2p_inited = 0;
-            if (!c2p_inited) {
-                OS3_AGA_C2PInit(surface->w, surface->h);
-                c2p_inited = 1;
+    if (data->workbench_pens) {
+        SDL_Surface *pens = data->workbench_pens;
+        SDL_Rect bounds = { 0, 0, SDL_min(surface->w, data->window->GZZWidth),
+                                 SDL_min(surface->h, data->window->GZZHeight) };
+        for (i = 0; i < numrects; ++i) {
+            SDL_Rect r;
+            if (SDL_IntersectRect(&bounds, &rects[i], &r)) {
+                SDL_Rect dst = r;
+                if (SDL_BlitSurface(surface, &r, pens, &dst) < 0) {
+                    return -1;
+                }
+                WriteChunkyPixels(data->window->RPort, r.x, r.y, r.x + r.w - 1, r.y + r.h - 1,
+                                  (UBYTE *)pens->pixels + r.y * pens->pitch + r.x, pens->pitch);
             }
         }
-        OS3_AGA_C2P(surface->pixels, data->screen, surface->w, surface->h);
-
         return 0;
     }
 
@@ -585,12 +628,17 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
 
 void OS3_DestroyWindowFramebuffer(_THIS, SDL_Window *window)
 {
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
     SDL_Surface *surface;
     struct RastPort *scale_rp;
     struct BitMap *scale_bm;
 
+    if (data) {
+        SDL_FreeSurface(data->workbench_pens);
+        data->workbench_pens = NULL;
+    }
 #if defined(WARPUP)
-    WOS_QuitDraw((OS3_WindowData *)window->driverdata);
+    WOS_QuitDraw(data);
 #endif
 
     surface = (SDL_Surface *)SDL_SetWindowData(window, OS3_SURFACE_KEY, NULL);
