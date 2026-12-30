@@ -1336,7 +1336,7 @@ int SDL_SetWindowDisplayMode(SDL_Window *window, const SDL_DisplayMode *mode)
     if (FULLSCREEN_VISIBLE(window) && (window->flags & SDL_WINDOW_FULLSCREEN_DESKTOP) != SDL_WINDOW_FULLSCREEN_DESKTOP) {
         SDL_DisplayMode fullscreen_mode;
         if (SDL_GetWindowDisplayMode(window, &fullscreen_mode) == 0) {
-#if SDL_VIDEO_DRIVER_AMIGAOS3
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS3
             SDL_VideoDisplay *display = SDL_GetDisplayForWindow(window);
             const SDL_DisplayMode previous_mode = display->current_mode;
 #endif
@@ -1349,7 +1349,7 @@ int SDL_SetWindowDisplayMode(SDL_Window *window, const SDL_DisplayMode *mode)
                  */
                 SDL_SendWindowEvent(window, SDL_WINDOWEVENT_RESIZED, fullscreen_mode.w, fullscreen_mode.h);
 #endif
-#if SDL_VIDEO_DRIVER_AMIGAOS3
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS3
                 if (_this->SetWindowFullscreen &&
                     SDL_memcmp(&previous_mode, &display->current_mode, sizeof(previous_mode)) != 0) {
                     _this->SetWindowFullscreen(_this, window, display, SDL_TRUE);
@@ -1893,7 +1893,7 @@ on the backend side, after we know the screen size. */
     }
     _this->windows = window;
 
-#if SDL_VIDEO_DRIVER_AMIGAOS3
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS3
     window->is_hiding = (flags & SDL_WINDOW_HIDDEN) ? SDL_TRUE : SDL_FALSE;
 #endif
 #if defined(__AMIGAOS4__)
@@ -1915,7 +1915,7 @@ on the backend side, after we know the screen size. */
         SDL_DestroyWindow(window);
         return NULL;
     }
-#if SDL_VIDEO_DRIVER_AMIGAOS3
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS3
     window->is_hiding = SDL_FALSE;
 #endif
 
