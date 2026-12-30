@@ -26,7 +26,7 @@
 #include <proto/timer.h>
 #include <devices/timer.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 /* timer.device base -- required by proto/timer.h inline calls.

@@ -1,11 +1,7 @@
 /* test_float: minimal float operation test */
 #include <stdio.h>
-#ifdef WARPUP
-#pragma pack(push,2)
-#endif
+#ifndef WARPUP
 #include <proto/mathieeesingbas.h>
-#ifdef WARPUP
-#pragma pop
 #endif
 
 static const char *verstag = "$VER: test_float 0.1 (28.03.2026)";
@@ -19,7 +15,9 @@ int main(int argc, char *argv[])
 
     (void)argc; (void)argv; (void)verstag;
 
+#ifndef WARPUP
     printf("test_float: MathIeeeSingBasBase=%p\n", (void *)MathIeeeSingBasBase);
+#endif
     printf("test_float: basic float operations on 68030\n");
 
     printf("STEP 1: int-to-float cast\n"); fflush(stdout);

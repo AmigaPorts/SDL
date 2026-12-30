@@ -20,7 +20,7 @@
 #include <proto/exec.h>
 #include <exec/tasks.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 #define OS3_COND_MAX_WAITERS 32

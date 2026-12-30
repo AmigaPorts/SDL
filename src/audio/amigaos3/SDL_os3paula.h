@@ -17,7 +17,7 @@
 #include <devices/audio.h>
 #include <exec/memory.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 /* Private data for the Paula audio backend.

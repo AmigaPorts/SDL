@@ -46,7 +46,7 @@
 #include <proto/keymap.h>
 #include <proto/commodities.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 #include <string.h>

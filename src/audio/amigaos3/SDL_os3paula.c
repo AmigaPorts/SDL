@@ -41,7 +41,7 @@
 #include <devices/audio.h>
 #include <exec/memory.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 #define OS3PAULA_DRIVER_NAME "paula"

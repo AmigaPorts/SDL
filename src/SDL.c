@@ -656,6 +656,8 @@ const char *SDL_GetPlatform(void)
     return "PlayStation Portable";
 #elif defined(__AMIGAOS4__)
     return "AmigaOS 4";
+#elif defined(WARPUP)
+    return "WarpOS";
 #elif defined(__VITA__)
     return "PlayStation Vita";
 #elif defined(__NGAGE__)

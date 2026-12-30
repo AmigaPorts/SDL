@@ -23,7 +23,7 @@
 #include <intuition/intuition.h>
 #include <exec/types.h>
 #ifdef WARPUP
-#pragma pop
+#pragma pack(pop)
 #endif
 
 /*
