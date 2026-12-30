@@ -33,32 +33,30 @@
 
 typedef struct
 {
-    STRPTR                  appName;
-    uint32                  appId;
+    STRPTR appName;
+    uint32 appId;
 
-    struct Screen          *publicScreen;
+    struct Screen *publicScreen;
 
-    struct MsgPort         *userPort;
-    struct MsgPort         *appMsgPort;
+    struct MsgPort *userPort;
+    struct MsgPort *appMsgPort;
 
-    struct MsgPort         *inputPort;
-    struct IOStdReq        *inputReq;
+    struct MsgPort *inputPort;
+    struct IOStdReq *inputReq;
 
-    APTR                    pool;
+    APTR pool;
 
-    struct InputIFace       *iInput;
+    struct InputIFace *iInput;
 
-    BOOL                    vsyncEnabled;
+    BOOL vsyncEnabled;
 } SDL_VideoData;
 
-#define IInput ((SDL_VideoData *) _this->driverdata)->iInput
+#define IInput ((SDL_VideoData *)_this->driverdata)->iInput
 
-extern void * OS4_SaveAllocPooled(_THIS, uint32 size);
-extern void * OS4_SaveAllocVecPooled(_THIS, uint32 size);
-extern void OS4_SaveFreePooled(_THIS, void *mem, uint32 size);
-extern void OS4_SaveFreeVecPooled(_THIS, void *mem);
+extern DECLSPEC struct MsgPort *OS4_GetSharedMessagePort();
 
-extern DECLSPEC struct MsgPort * OS4_GetSharedMessagePort();
+extern SDL_bool (*OS4_ResizeGlContext)(_THIS, SDL_Window *window);
+extern void (*OS4_UpdateGlWindowPointer)(_THIS, SDL_Window *window);
 
 #endif /* SDL_os4video_h_ */
 

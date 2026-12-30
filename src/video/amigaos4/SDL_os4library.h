@@ -30,12 +30,12 @@ extern void OS4_QUIT(void) __attribute__((destructor(101)));
 
 // A couple of helper functions for dealing with AmigaOS libraries
 
-extern struct Library * OS4_OpenLibrary(STRPTR name, ULONG version);
+extern struct Library *OS4_OpenLibrary(STRPTR name, ULONG version);
 
-extern struct Interface * OS4_GetInterface(struct Library * lib);
+extern struct Interface *OS4_GetInterface(struct Library *lib);
 
-extern void OS4_DropInterface(struct Interface ** interface);
+extern void OS4_DropInterface(struct Interface **interface);
 
-extern void OS4_CloseLibrary(struct Library ** library);
+extern void OS4_CloseLibrary(struct Library **library);
 
 #endif
