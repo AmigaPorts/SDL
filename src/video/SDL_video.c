@@ -2228,6 +2228,10 @@ bool SDL_UpdateFullscreenMode(SDL_Window *window, SDL_FullscreenOp fullscreen, b
         bool resized = false;
 
 #if defined(SDL_PLATFORM_AMIGAOS4)
+        if (display) {
+            display->fullscreen_active = false;
+            SDL_SetCurrentDisplayMode(display, &display->desktop_mode);
+        }
         if (window->is_destroying) {
             // Avoid creation of another screen when exiting
             dprintf("Window is destroying, ignore mode change\n");
