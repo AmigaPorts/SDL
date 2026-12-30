@@ -3999,9 +3999,12 @@ if(SDL_AMIGAOS3_LIBRARY)
     "${SDL2_BINARY_DIR}/include-config-$<LOWER_CASE:$<CONFIG>>/SDL2"
     "${SDL2_SOURCE_DIR}/include"
     "${SDL2_SOURCE_DIR}/library")
+  # libnix puts the four library management vectors in libinit.o. Link it
+  # before sdl2table.c so the SDL vectors follow them in the function table.
+  target_link_options(SDL2-amiga-library PRIVATE "${SDL_AMIGAOS3_LIBINIT}")
+  set_property(TARGET SDL2-amiga-library APPEND PROPERTY LINK_DEPENDS "${SDL_AMIGAOS3_LIBINIT}")
   target_link_libraries(SDL2-amiga-library PRIVATE
     sdl2
-    "${SDL_AMIGAOS3_LIBINIT}"
     "-Wl,--start-group"
     "-Wl,$<TARGET_FILE:SDL2-static>"
     "${SDL_AMIGAOS3_LIBNIX20}"
