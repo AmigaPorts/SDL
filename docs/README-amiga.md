@@ -135,7 +135,8 @@ build.
 
 ## WarpOS
 
-Use `build-scripts/cmake-toolchain-warpos.cmake` with `ppc-warpos-gcc`. The
+Use `build-scripts/cmake-toolchain-warpos.cmake` with `ppc-warpos-gcc` and
+`m68k-amigaos-gcc`, which builds the `*_68k.c` files. Each
 compiler is found in the `PATH`, or in the directory that the environment
 variable `AMIGA_TOOLCHAIN_BIN` names:
 

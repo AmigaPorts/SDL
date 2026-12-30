@@ -2593,6 +2593,8 @@ elseif(AMIGA)
     target_compile_definitions(sdl-build-options INTERFACE __AMIGAOS3__)
     if(WARPUP)
       target_compile_definitions(sdl-build-options INTERFACE WARPUP)
+      file(GLOB WARPOS_CORE_SOURCES ${SDL2_SOURCE_DIR}/src/core/warpos/*.c)
+      list(APPEND SOURCE_FILES ${WARPOS_CORE_SOURCES})
       set_option(SDL_WARPOS_DEBUG "Write the WarpOS debug logs to PROGDIR:" OFF)
       if(SDL_WARPOS_DEBUG)
         target_compile_definitions(sdl-build-options INTERFACE SDL_WOS_DEBUG)
@@ -2659,7 +2661,10 @@ elseif(AMIGA)
       list(APPEND SOURCE_FILES ${AMIGAOS3_VIDEO_SOURCES})
       set(HAVE_SDL_VIDEO TRUE)
 
-      if(NOT WARPUP)
+      if(WARPUP)
+        file(GLOB WARPOS_VIDEO_SOURCES ${SDL2_SOURCE_DIR}/src/video/warpos/*.c)
+        list(APPEND SOURCE_FILES ${WARPOS_VIDEO_SOURCES})
+      else()
         set_option(SDL_AMIGAOS3_AGA "Build the AmigaOS 3 AGA c2p path" ON)
         set(SDL_AMIGAOS3_C2P_BPLSIZE "10240" CACHE STRING "AmigaOS 3 c2p bitplane size")
         if(SDL_AMIGAOS3_AGA)
@@ -2681,6 +2686,33 @@ elseif(AMIGA)
           set(HAVE_AMIGAOS3_AGA TRUE)
         endif()
       endif()
+    endif()
+
+    if(WARPUP)
+      find_program(SDL_M68K_C_COMPILER m68k-amigaos-gcc
+        HINTS "$ENV{AMIGA_TOOLCHAIN_BIN}" /opt/m68k-amigaos/bin)
+      if(NOT SDL_M68K_C_COMPILER)
+        message_error("m68k-amigaos-gcc is required for the 68k parts of the WarpOS build")
+      endif()
+      set(WARPOS_68K_SOURCES ${SOURCE_FILES})
+      list(FILTER WARPOS_68K_SOURCES INCLUDE REGEX "_68k\\.c$")
+      list(FILTER SOURCE_FILES EXCLUDE REGEX "_68k\\.c$")
+      foreach(_SOURCE ${WARPOS_68K_SOURCES})
+        get_filename_component(_NAME "${_SOURCE}" NAME_WE)
+        get_filename_component(_DIR "${_SOURCE}" PATH)
+        file(GLOB _HEADERS "${_DIR}/*.h")
+        set(_OBJECT "${SDL2_BINARY_DIR}/68k/${_NAME}.o")
+        add_custom_command(
+          OUTPUT "${_OBJECT}"
+          COMMAND ${CMAKE_COMMAND} -E make_directory "${SDL2_BINARY_DIR}/68k"
+          COMMAND "${SDL_M68K_C_COMPILER}" -std=gnu99 -O2 -m68020 -mcrt=nix20
+                  -fno-leading-underscore -Wall -Wextra -DWARPUP
+                  -c "${_SOURCE}" -o "${_OBJECT}"
+          DEPENDS "${_SOURCE}" ${_HEADERS}
+          VERBATIM)
+        list(APPEND WARPOS_68K_OBJECTS "${_OBJECT}")
+      endforeach()
+      set_property(SOURCE ${WARPOS_VIDEO_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${WARPOS_68K_OBJECTS}")
     endif()
 
     file(GLOB AMIGAOS3_MAIN_SOURCES ${SDL2_SOURCE_DIR}/src/main/amigaos3/*.c)
@@ -3860,6 +3892,11 @@ if(SDL_STATIC)
   )
   # This picks up all the compiler options and such we've accumulated up to here.
   target_link_libraries(SDL2-static PRIVATE $<BUILD_INTERFACE:sdl-build-options>)
+  if(WARPOS_68K_OBJECTS)
+    add_custom_command(TARGET SDL2-static POST_BUILD
+      COMMAND "${CMAKE_AR}" rs "$<TARGET_FILE:SDL2-static>" ${WARPOS_68K_OBJECTS}
+      VERBATIM)
+  endif()
   if(NOT ANDROID)
     set_target_properties(SDL2-static PROPERTIES DEBUG_POSTFIX "${SDL_CMAKE_DEBUG_POSTFIX}")
   endif()
