@@ -209,6 +209,9 @@
 #include "SDL_log.h"
 
 extern void SDL_InitMainThread(void);
+#if defined(__AMIGAOS3__)
+extern void SDL_EnableQuitAtExit(void);
+#endif
 
 #endif /* SDL_internal_h_ */
 

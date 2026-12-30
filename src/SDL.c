@@ -218,6 +218,47 @@ static void SDL_QuitMainThread(void)
     SDL_main_thread_initialized = SDL_FALSE;
 }
 
+#if defined(__AMIGAOS3__)
+static SDL_threadID SDL_exit_thread = 0;
+
+#if !defined(WARPUP)
+__attribute__((destructor))
+#endif
+static void SDL_QuitAtExit(void)
+{
+    if (SDL_ThreadID() != SDL_exit_thread) {
+        return;
+    }
+#if !defined(SDL_TIMERS_DISABLED) && !defined(SDL_TIMER_DUMMY)
+    SDL_TimerQuit();
+#endif
+#ifndef SDL_AUDIO_DISABLED
+    if (!SDL_WasInit(SDL_INIT_AUDIO)) {
+        SDL_AudioQuit();
+    }
+#endif
+#ifndef SDL_VIDEO_DISABLED
+    if (!SDL_WasInit(SDL_INIT_VIDEO)) {
+        SDL_VideoQuit();
+    }
+#endif
+    if (SDL_WasInit(0)) {
+        SDL_Quit();
+    }
+}
+
+#if defined(WARPUP)
+static void *const SDL_exit_entry[2] __attribute__((section(".fini"), used)) = { (void *)SDL_QuitAtExit, (void *)205 };
+#endif
+
+void SDL_EnableQuitAtExit(void)
+{
+    if (!SDL_exit_thread) {
+        SDL_exit_thread = SDL_ThreadID();
+    }
+}
+#endif
+
 int SDL_InitSubSystem(Uint32 flags)
 {
     Uint32 flags_initialized = 0;
@@ -232,6 +273,10 @@ int SDL_InitSubSystem(Uint32 flags)
 
     /* Clear the error message */
     SDL_ClearError();
+
+#if defined(__AMIGAOS3__)
+    SDL_EnableQuitAtExit();
+#endif
 
 #ifdef SDL_USE_LIBDBUS
     SDL_DBus_Init();
