@@ -1,0 +1,11 @@
+--- a/src/video/SDL_blit_N.c
++++ b/src/video/SDL_blit_N.c
+@@ -78 +78 @@
+-    char *cpu_family;
++    char cpu_family[32] = { 0 };
+@@ -80,3 +80,3 @@
+-    if (NewGetSystemAttrsA(&cpu_family, sizeof(cpu_family), SYSTEMINFOTYPE_CPUFAMILYNAME, NULL))
++    if (NewGetSystemAttrsA(cpu_family, sizeof(cpu_family) - 1, SYSTEMINFOTYPE_CPUFAMILYNAME, NULL))
+     {
+-        if (cpu_family && stricmp(cpu_family, "G5") == 0)
++        if (stricmp(cpu_family, "G5") == 0)

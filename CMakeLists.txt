@@ -6,6 +6,12 @@ endif()
 set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 
 cmake_minimum_required(VERSION 3.0.0...4.0)
+option(SDL_MORPHOS_LIBRARY "Build the standalone BeWorld MorphOS sdl2.library and client SDK" OFF)
+if(SDL_MORPHOS_LIBRARY)
+  project(SDL2MorphOS NONE)
+  include(cmake/sdlmorphos.cmake)
+  return()
+endif()
 project(SDL2 C)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
