@@ -35,6 +35,11 @@
 #include "SDL_rotate.h"
 #include "SDL_triangle.h"
 
+#if defined(WARPUP)
+#include "../../video/warpos/SDL_wosblit.h"
+#include "../../video/warpos/SDL_wosshow.h"
+#endif
+
 /* SDL surface based renderer implementation */
 
 typedef struct
@@ -48,7 +53,88 @@ typedef struct
 {
     SDL_Surface *surface;
     SDL_Surface *window;
+#if defined(WARPUP)
+    SDL_Texture *direct;
+    SDL_bool shown;
+    SDL_bool on_card;
+    int wait;
+    SDL_bool ready;
+    int left;
+    int top;
+    SDL_Rect clip;
+    Uint32 word;
+    Uint32 mapped;
+    int loose;
+    SDL_RenderCommandType kind;
+#endif
 } SW_RenderData;
+
+#if defined(WARPUP)
+#define WOS_DIRECT_WAIT 100
+
+static void WOS_NeedPicture(SDL_Renderer *renderer)
+{
+    SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+
+    if (!data->window || !renderer->window || !renderer->window->surface_valid) {
+        data->direct = NULL;
+        data->on_card = SDL_FALSE;
+        return;
+    }
+    if (data->direct) {
+        SDL_Surface *picture = (SDL_Surface *)data->direct->driverdata;
+        SDL_Rect clip;
+
+        SDL_GetClipRect(data->window, &clip);
+        SDL_SetClipRect(data->window, NULL);
+        SDL_SetSurfaceColorMod(picture, 255, 255, 255);
+        SDL_SetSurfaceAlphaMod(picture, 255);
+        SDL_SetSurfaceBlendMode(picture, SDL_BLENDMODE_NONE);
+        SDL_BlitSurface(picture, NULL, data->window, NULL);
+        SDL_SetClipRect(data->window, &clip);
+        data->direct = NULL;
+    } else if (data->on_card) {
+        WOS_ReadPicture(renderer->window, data->window);
+        data->on_card = SDL_FALSE;
+        data->wait = WOS_DIRECT_WAIT;
+    }
+}
+
+static void WOS_TextureChanges(SDL_Renderer *renderer, const SDL_Texture *texture)
+{
+    SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+
+    if (texture && data->direct == texture) {
+        if (data->shown) {
+            data->direct = NULL;
+            data->on_card = SDL_TRUE;
+        } else {
+            WOS_NeedPicture(renderer);
+        }
+    }
+}
+
+static void WOS_OrderFormats(SDL_Renderer *renderer, const SDL_Surface *surface)
+{
+    Uint32 *formats = renderer->info.texture_formats;
+    int i, opaque = -1;
+
+    SDL_memcpy(formats, SW_RenderDriver.info.texture_formats, sizeof(renderer->info.texture_formats));
+    if (!surface || surface->format->format != SDL_PIXELFORMAT_RGB565) {
+        return;
+    }
+    for (i = 0; i < (int)renderer->info.num_texture_formats; i++) {
+        if (opaque < 0 && !SDL_ISPIXELFORMAT_ALPHA(formats[i])) {
+            opaque = i;
+        }
+        if (formats[i] == SDL_PIXELFORMAT_RGB565) {
+            formats[i] = formats[opaque];
+            formats[opaque] = SDL_PIXELFORMAT_RGB565;
+            return;
+        }
+    }
+}
+#endif
 
 static SDL_Surface *SW_ActivateRenderer(SDL_Renderer *renderer)
 {
@@ -61,6 +147,9 @@ static SDL_Surface *SW_ActivateRenderer(SDL_Renderer *renderer)
         SDL_Surface *surface = SDL_GetWindowSurface(renderer->window);
         if (surface) {
             data->surface = data->window = surface;
+#if defined(WARPUP)
+            WOS_OrderFormats(renderer, surface);
+#endif
         }
     }
     return data->surface;
@@ -73,6 +162,11 @@ static void SW_WindowEvent(SDL_Renderer *renderer, const SDL_WindowEvent *event)
     if (event->event == SDL_WINDOWEVENT_SIZE_CHANGED) {
         data->surface = NULL;
         data->window = NULL;
+#if defined(WARPUP)
+        data->direct = NULL;
+        data->on_card = SDL_FALSE;
+        WOS_OrderFormats(renderer, NULL);
+#endif
     }
 }
 
@@ -135,6 +229,9 @@ static int SW_UpdateTexture(SDL_Renderer *renderer, SDL_Texture *texture,
     int row;
     size_t length;
 
+#if defined(WARPUP)
+    WOS_TextureChanges(renderer, texture);
+#endif
     if (SDL_MUSTLOCK(surface)) {
         SDL_LockSurface(surface);
     }
@@ -144,7 +241,11 @@ static int SW_UpdateTexture(SDL_Renderer *renderer, SDL_Texture *texture,
           rect->x * surface->format->BytesPerPixel;
     length = (size_t)rect->w * surface->format->BytesPerPixel;
     for (row = 0; row < rect->h; ++row) {
+#if defined(WARPUP)
+        WOS_CopyRow(dst, src, (int)length);
+#else
         SDL_memcpy(dst, src, length);
+#endif
         src += pitch;
         dst += surface->pitch;
     }
@@ -159,6 +260,9 @@ static int SW_LockTexture(SDL_Renderer *renderer, SDL_Texture *texture,
 {
     SDL_Surface *surface = (SDL_Surface *)texture->driverdata;
 
+#if defined(WARPUP)
+    WOS_TextureChanges(renderer, texture);
+#endif
     *pixels =
         (void *)((Uint8 *)surface->pixels + rect->y * surface->pitch +
                  rect->x * surface->format->BytesPerPixel);
@@ -178,6 +282,10 @@ static int SW_SetRenderTarget(SDL_Renderer *renderer, SDL_Texture *texture)
 {
     SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
 
+#if defined(WARPUP)
+    WOS_TextureChanges(renderer, texture);
+    data->ready = SDL_FALSE;
+#endif
     if (texture) {
         data->surface = (SDL_Surface *)texture->driverdata;
     } else {
@@ -209,6 +317,206 @@ static int SW_QueueDrawPoints(SDL_Renderer *renderer, SDL_RenderCommand *cmd, co
 
     return 0;
 }
+
+#if defined(WARPUP)
+#define WOS_JOIN_BYTES 8192
+#define WOS_LOOSE 8
+
+typedef Uint32 WOS_ColorWord __attribute__((may_alias));
+
+static SDL_INLINE void *WOS_JoinLast(SDL_Renderer *renderer, SDL_RenderCommandType type, size_t size)
+{
+    SDL_RenderCommand *cmd = renderer->render_commands_tail;
+    const size_t used = renderer->vertex_data_used;
+
+    if (!cmd || cmd->command != type || cmd->data.draw.blend != renderer->blendMode ||
+        *(const WOS_ColorWord *)&cmd->data.draw.r != *(const WOS_ColorWord *)&renderer->color ||
+        used + size > renderer->vertex_data_allocation) {
+        return NULL;
+    }
+    cmd->data.draw.count++;
+    renderer->vertex_data_used = used + size;
+    return (Uint8 *)renderer->vertex_data + used;
+}
+
+static SDL_INLINE int WOS_Joined(SDL_Renderer *renderer)
+{
+    if (renderer->vertex_data_used >= WOS_JOIN_BYTES && SDL_RenderFlush(renderer) < 0) {
+        return -1;
+    }
+    return 1;
+}
+
+static int WOS_AtOnce(SDL_Renderer *renderer, SDL_RenderCommandType kind)
+{
+    SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+    const SDL_RenderCommand *cmd = renderer->render_commands_tail;
+
+    if (!cmd) {
+        if (data->ready && data->kind == kind && data->word == *(const WOS_ColorWord *)&renderer->color) {
+            data->loose = 0;
+        }
+    } else if ((cmd->command == SDL_RENDERCMD_DRAW_POINTS || cmd->command == SDL_RENDERCMD_FILL_RECTS) && cmd->data.draw.count == 1) {
+        data->loose++;
+    } else {
+        data->loose = 0;
+    }
+    if (data->loose < WOS_LOOSE) {
+        return 0;
+    }
+    data->loose = WOS_LOOSE;
+    data->kind = kind;
+    return (cmd && SDL_RenderFlush(renderer) < 0) ? -1 : 1;
+}
+
+static __attribute__((noinline)) void WOS_SetReady(SDL_Renderer *renderer, SDL_Surface *surface)
+{
+    SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+    SDL_Rect area;
+
+    area.x = data->left = (int)SDL_floor(renderer->viewport.x);
+    area.y = data->top = (int)SDL_floor(renderer->viewport.y);
+    area.w = (int)SDL_floor(renderer->viewport.w);
+    area.h = (int)SDL_floor(renderer->viewport.h);
+    if (renderer->clipping_enabled) {
+        SDL_Rect clip;
+        clip.x = (int)SDL_floor(renderer->clip_rect.x) + area.x;
+        clip.y = (int)SDL_floor(renderer->clip_rect.y) + area.y;
+        clip.w = (int)SDL_floor(renderer->clip_rect.w);
+        clip.h = (int)SDL_floor(renderer->clip_rect.h);
+        SDL_IntersectRect(&area, &clip, &area);
+    }
+    SDL_SetClipRect(surface, &area);
+    data->clip = surface->clip_rect;
+    data->word = ~*(const WOS_ColorWord *)&renderer->color;
+    data->ready = SDL_TRUE;
+}
+
+static SDL_Surface *WOS_SurfaceNow(SDL_Renderer *renderer)
+{
+    SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+    SDL_Surface *surface = data->surface;
+
+    if (renderer->render_commands) {
+        return NULL;
+    }
+    if (!surface) {
+        data->ready = SDL_FALSE;
+        surface = SW_ActivateRenderer(renderer);
+        if (!surface) {
+            return NULL;
+        }
+    }
+    if (!data->ready) {
+        WOS_SetReady(renderer, surface);
+    } else if (surface->clip_rect.x != data->clip.x || surface->clip_rect.y != data->clip.y ||
+               surface->clip_rect.w != data->clip.w || surface->clip_rect.h != data->clip.h) {
+        surface->clip_rect = data->clip;
+    }
+    if (data->word != *(const WOS_ColorWord *)&renderer->color) {
+        data->word = *(const WOS_ColorWord *)&renderer->color;
+        data->mapped = SDL_MapRGBA(surface->format, renderer->color.r, renderer->color.g, renderer->color.b, renderer->color.a);
+    }
+    if ((data->direct || data->on_card) && renderer->window && surface == data->window) {
+        WOS_NeedPicture(renderer);
+    }
+    return surface;
+}
+
+static int WOS_DrawPoint(SDL_Renderer *renderer, int x, int y)
+{
+    const SW_RenderData *data = (const SW_RenderData *)renderer->driverdata;
+    SDL_Surface *surface;
+    SDL_Point point;
+
+    if (renderer->batching) {
+        SDL_Point *to = (SDL_Point *)WOS_JoinLast(renderer, SDL_RENDERCMD_DRAW_POINTS, sizeof(SDL_Point));
+        int now;
+        if (to) {
+            to->x = x;
+            to->y = y;
+            return WOS_Joined(renderer);
+        }
+        now = WOS_AtOnce(renderer, SDL_RENDERCMD_DRAW_POINTS);
+        if (now <= 0) {
+            return now;
+        }
+    }
+    surface = WOS_SurfaceNow(renderer);
+    if (!surface) {
+        return 0;
+    }
+    point.x = x + data->left;
+    point.y = y + data->top;
+    if (renderer->blendMode == SDL_BLENDMODE_NONE) {
+        SDL_DrawPoints(surface, &point, 1, data->mapped);
+    } else {
+        SDL_BlendPoints(surface, &point, 1, renderer->blendMode, renderer->color.r, renderer->color.g, renderer->color.b, renderer->color.a);
+    }
+    return 1;
+}
+
+static int WOS_DrawRect(SDL_Renderer *renderer, int x, int y, int w, int h)
+{
+    const SW_RenderData *data = (const SW_RenderData *)renderer->driverdata;
+    SDL_Surface *surface;
+    SDL_Rect rect;
+
+    if (renderer->batching) {
+        SDL_Rect *to = (SDL_Rect *)WOS_JoinLast(renderer, SDL_RENDERCMD_FILL_RECTS, sizeof(SDL_Rect));
+        int now;
+        if (to) {
+            to->x = x;
+            to->y = y;
+            to->w = SDL_max(w, 1);
+            to->h = SDL_max(h, 1);
+            return WOS_Joined(renderer);
+        }
+        now = WOS_AtOnce(renderer, SDL_RENDERCMD_FILL_RECTS);
+        if (now <= 0) {
+            return now;
+        }
+    }
+    surface = WOS_SurfaceNow(renderer);
+    if (!surface) {
+        return 0;
+    }
+    rect.x = x + data->left;
+    rect.y = y + data->top;
+    rect.w = SDL_max(w, 1);
+    rect.h = SDL_max(h, 1);
+    if (renderer->blendMode == SDL_BLENDMODE_NONE) {
+        SDL_FillRects(surface, &rect, 1, data->mapped);
+    } else {
+        SDL_BlendFillRects(surface, &rect, 1, renderer->blendMode, renderer->color.r, renderer->color.g, renderer->color.b, renderer->color.a);
+    }
+    return 1;
+}
+
+static int WOS_AddPoints(SDL_Renderer *renderer, const SDL_Point *points, int count)
+{
+    const size_t used = renderer->vertex_data_used;
+    SDL_Point *to = (SDL_Point *)SDL_AllocateRenderVertices(renderer, count * sizeof(SDL_Point), 0, NULL);
+    Uint32 far = 0;
+    int i;
+
+    if (!to) {
+        return -1;
+    }
+    for (i = count; i > 0; i--, points++, to++) {
+        const int x = points->x, y = points->y;
+        far |= ((Uint32)x + 0x01000000u) | ((Uint32)y + 0x01000000u);
+        to->x = x;
+        to->y = y;
+    }
+    if (far >> 25) {
+        renderer->vertex_data_used = used;
+        return 0;
+    }
+    renderer->render_commands_tail->data.draw.count += count;
+    return 1;
+}
+#endif
 
 static int SW_QueueFillRects(SDL_Renderer *renderer, SDL_RenderCommand *cmd, const SDL_FRect *rects, int count)
 {
@@ -339,6 +647,24 @@ static int SW_RenderCopyEx(SDL_Renderer *renderer, SDL_Surface *surface, SDL_Tex
     if (SDL_MUSTLOCK(src)) {
         SDL_LockSurface(src);
     }
+
+#if defined(WARPUP)
+    if (scale_x == 1.0f && scale_y == 1.0f) {
+        SDL_Rect box;
+        double cangle, sangle;
+        SDL_bool drawn;
+
+        SDLgfx_rotozoomSurfaceSizeTrig(final_rect->w, final_rect->h, angle, center, &box, &cangle, &sangle);
+        drawn = WOS_DrawTurned(src, srcrect, surface, final_rect, &box, angle, cangle, sangle, center, (int)flip,
+                               texture->scaleMode != SDL_ScaleModeNearest ? SDL_TRUE : SDL_FALSE);
+        if (drawn) {
+            if (SDL_MUSTLOCK(src)) {
+                SDL_UnlockSurface(src);
+            }
+            return 0;
+        }
+    }
+#endif
 
     /* Clone the source surface but use its pixel buffer directly.
      * The original source surface must be treated as read-only.
@@ -658,20 +984,86 @@ static void SetDrawState(SDL_Surface *surface, SW_DrawStateCache *drawstate)
     }
 }
 
+#if defined(WARPUP)
+static SDL_bool WOS_IsWholePicture(SDL_Surface *surface, const SDL_RenderCommand *cmd, const void *vertices, SW_DrawStateCache *drawstate)
+{
+    const SDL_Rect *srcrect = (const SDL_Rect *)((const Uint8 *)vertices + cmd->data.draw.first);
+    const SDL_Rect *dstrect = srcrect + 1;
+    const SDL_Surface *src = (const SDL_Surface *)cmd->data.draw.texture->driverdata;
+
+    if (src->format->format != surface->format->format || !src->pixels || (src->flags & SDL_RLEACCEL) ||
+        (cmd->data.draw.r & cmd->data.draw.g & cmd->data.draw.b & cmd->data.draw.a) != 255 ||
+        (cmd->data.draw.blend != SDL_BLENDMODE_NONE && (cmd->data.draw.blend != SDL_BLENDMODE_BLEND || src->format->Amask)) ||
+        srcrect->x || srcrect->y || srcrect->w != surface->w || srcrect->h != surface->h ||
+        src->w != surface->w || src->h != surface->h || dstrect->w != surface->w || dstrect->h != surface->h) {
+        return SDL_FALSE;
+    }
+    SetDrawState(surface, drawstate);
+    return (!(dstrect->x + drawstate->viewport->x) && !(dstrect->y + drawstate->viewport->y) &&
+            surface->clip_rect.w == surface->w && surface->clip_rect.h == surface->h) ? SDL_TRUE : SDL_FALSE;
+}
+
+static SDL_bool WOS_KeepForCard(SDL_Renderer *renderer, const SDL_RenderCommand *cmd, const void *vertices, SW_DrawStateCache *drawstate)
+{
+    SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+
+    switch (cmd->command) {
+    case SDL_RENDERCMD_NO_OP:
+    case SDL_RENDERCMD_SETDRAWCOLOR:
+    case SDL_RENDERCMD_SETVIEWPORT:
+    case SDL_RENDERCMD_SETCLIPRECT:
+        return SDL_FALSE;
+    case SDL_RENDERCMD_CLEAR:
+        data->direct = NULL;
+        data->on_card = SDL_FALSE;
+        return SDL_FALSE;
+    case SDL_RENDERCMD_COPY:
+        if (WOS_IsWholePicture(data->window, cmd, vertices, drawstate)) {
+            data->direct = NULL;
+            data->on_card = SDL_FALSE;
+            if (data->wait > 0) {
+                data->wait--;
+                return SDL_FALSE;
+            }
+            data->direct = cmd->data.draw.texture;
+            data->shown = SDL_FALSE;
+            return SDL_TRUE;
+        }
+        break;
+    default:
+        break;
+    }
+    WOS_NeedPicture(renderer);
+    return SDL_FALSE;
+}
+#endif
+
 static int SW_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd, void *vertices, size_t vertsize)
 {
     SDL_Surface *surface = SW_ActivateRenderer(renderer);
     SW_DrawStateCache drawstate;
+#if defined(WARPUP)
+    const SDL_bool on_window = (renderer->window && surface == ((SW_RenderData *)renderer->driverdata)->window) ? SDL_TRUE : SDL_FALSE;
+#endif
 
     if (!surface) {
         return -1;
     }
+#if defined(WARPUP)
+    ((SW_RenderData *)renderer->driverdata)->ready = SDL_FALSE;
+#endif
 
     drawstate.viewport = NULL;
     drawstate.cliprect = NULL;
     drawstate.surface_cliprect_dirty = SDL_TRUE;
 
     while (cmd) {
+#if defined(WARPUP)
+        if (on_window && WOS_KeepForCard(renderer, cmd, vertices, &drawstate)) {
+            cmd = cmd->next;
+            continue;
+        }
+#endif
         switch (cmd->command) {
             case SDL_RENDERCMD_SETDRAWCOLOR: {
                 break;  /* Not used in this backend. */
@@ -942,6 +1334,11 @@ static int SW_RenderReadPixels(SDL_Renderer *renderer, const SDL_Rect *rect,
     if (!surface) {
         return -1;
     }
+#if defined(WARPUP)
+    if (renderer->window && surface == ((SW_RenderData *)renderer->driverdata)->window) {
+        WOS_NeedPicture(renderer);
+    }
+#endif
 
     /* NOTE: The rect is already adjusted according to the viewport by
      * SDL_RenderReadPixels.
@@ -969,6 +1366,17 @@ static int SW_RenderPresent(SDL_Renderer *renderer)
     if (!window) {
         return -1;
     }
+#if defined(WARPUP)
+    {
+        SW_RenderData *data = (SW_RenderData *)renderer->driverdata;
+
+        if (data->direct && WOS_ShowPicture(window, (const SDL_Surface *)data->direct->driverdata)) {
+            data->shown = SDL_TRUE;
+            return 0;
+        }
+        WOS_NeedPicture(renderer);
+    }
+#endif
     return SDL_UpdateWindowSurface(window);
 }
 
@@ -976,6 +1384,9 @@ static void SW_DestroyTexture(SDL_Renderer *renderer, SDL_Texture *texture)
 {
     SDL_Surface *surface = (SDL_Surface *)texture->driverdata;
 
+#if defined(WARPUP)
+    WOS_TextureChanges(renderer, texture);
+#endif
     SDL_FreeSurface(surface);
 }
 
@@ -1025,6 +1436,11 @@ int SW_CreateRendererForSurface(SDL_Renderer *renderer, SDL_Surface *surface)
     renderer->QueueCopyEx = SW_QueueCopyEx;
     renderer->QueueGeometry = SW_QueueGeometry;
     renderer->RunCommandQueue = SW_RunCommandQueue;
+#if defined(WARPUP)
+    renderer->WOS_DrawPoint = WOS_DrawPoint;
+    renderer->WOS_DrawRect = WOS_DrawRect;
+    renderer->WOS_AddPoints = WOS_AddPoints;
+#endif
     renderer->RenderReadPixels = SW_RenderReadPixels;
     renderer->RenderPresent = SW_RenderPresent;
     renderer->DestroyTexture = SW_DestroyTexture;
@@ -1073,6 +1489,11 @@ static int SW_CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, Uint32 
     {
         int rc = SW_CreateRendererForSurface(renderer, surface);
         DBG_Log("SW_CreateRenderer: ForSurface returned %d", rc);
+#if defined(WARPUP)
+        if (rc == 0) {
+            WOS_OrderFormats(renderer, surface);
+        }
+#endif
         return rc;
     }
 }

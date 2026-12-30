@@ -10,6 +10,7 @@
 #pragma pack(pop)
 
 #include "SDL_wosdraw.h"
+#include "SDL_wosshow.h"
 
 extern void WOS_LockDraw68k(void);
 extern void WOS_UnlockDraw68k(void);
@@ -178,63 +179,67 @@ static int WOS_DrawRects(OS3_WindowData *data, struct BitMap *bm, struct RastPor
 {
     const SDL_Rect all = { 0, 0, w, h };
     const int from = surface->format->BytesPerPixel;
+    SDL_Rect r, box = { 0, 0, 0, 0 };
     WOS_DrawJob job;
-    SDL_Rect r;
-    int bpp, i, n = 0;
+    int bpp, i;
+
+    if (rp && !data->picture_whole) {
+        rects = &all;
+        numrects = 1;
+    }
+    for (i = 0; i < numrects; i++) {
+        if (SDL_IntersectRect(&rects[i], &all, &r)) {
+            SDL_UnionRect(&box, &r, &box);
+        }
+    }
+    if (SDL_RectEmpty(&box)) {
+        return SDL_TRUE;
+    }
 
     job.CyberGfxBase = CyberGfxBase;
     job.GfxBase      = GfxBase;
     job.BitMap       = bm;
     job.RastPort     = rp;
+    job.Base         = 0;
+    job.Pitch        = 0;
+    job.X            = box.x;
+    job.Y            = box.y;
+    job.W            = box.w;
+    job.H            = box.h;
 
-    while (n < numrects) {
-        job.Base     = 0;
-        job.Pitch    = 0;
-        job.NumRects = 0;
-        for (; n < numrects && job.NumRects < WOS_DRAW_RECTS; n++) {
-            if (SDL_IntersectRect(&rects[n], &all, &r)) {
-                job.Rects[job.NumRects].X = r.x;
-                job.Rects[job.NumRects].Y = r.y;
-                job.Rects[job.NumRects].W = r.w;
-                job.Rects[job.NumRects].H = r.h;
-                job.NumRects++;
-            }
-        }
-        if (job.NumRects == 0) {
-            break;
-        }
-
-        if (!WOS_CallDraw((APTR)WOS_LockDraw68k, &job)) {
-            data->no_direct = (job.PixFmt == ~0UL) ? SDL_TRUE : SDL_FALSE;
-            return SDL_FALSE;
-        }
-        bpp = job.Base ? WOS_BytesPerPixel(job.PixFmt) : 0;
-        if (from == 2 && bpp != 2) {
-            bpp = 0;
-        }
-        if (bpp == 0) {
-            job.NumRects = 0;
-            data->no_direct = SDL_TRUE;
-        }
-        for (i = 0; i < job.NumRects; i++) {
-            const WOS_DrawRect *d = &job.Rects[i];
-
-            if (from == 2) {
-                WOS_CopyRect565((Uint8 *)job.Base + d->Y * job.Pitch + d->X * 2, (int)job.Pitch,
-                                (const Uint8 *)surface->pixels + d->Y * surface->pitch + d->X * 2, surface->pitch,
-                                d->W, d->H, job.PixFmt);
-                continue;
-            }
-            WOS_CopyRect((Uint8 *)job.Base + d->Y * job.Pitch + d->X * bpp, (int)job.Pitch,
-                         (const Uint8 *)surface->pixels + d->Y * surface->pitch + d->X * 4, surface->pitch,
-                         d->W, d->H, job.PixFmt);
-        }
-        WOS_CallDraw((APTR)WOS_UnlockDraw68k, &job);
-        if (bpp == 0) {
-            return SDL_FALSE;
-        }
+    if (!WOS_CallDraw((APTR)WOS_LockDraw68k, &job)) {
+        data->no_direct = (job.PixFmt == ~0UL) ? SDL_TRUE : SDL_FALSE;
+        data->picture_whole = SDL_FALSE;
+        return SDL_FALSE;
     }
-    return SDL_TRUE;
+    bpp = job.Base ? WOS_BytesPerPixel(job.PixFmt) : 0;
+    if (from == 2 && bpp != 2) {
+        bpp = 0;
+    }
+    data->card_bytes = bpp;
+    if (bpp == 0) {
+        job.RastPort = NULL;
+        data->no_direct = SDL_TRUE;
+    }
+    for (i = 0; bpp && i < numrects; i++) {
+        if (!SDL_IntersectRect(&rects[i], &all, &r)) {
+            continue;
+        }
+        if (from == 2) {
+            WOS_CopyRect565((Uint8 *)job.Base + r.y * job.Pitch + r.x * 2, (int)job.Pitch,
+                            (const Uint8 *)surface->pixels + r.y * surface->pitch + r.x * 2, surface->pitch,
+                            r.w, r.h, job.PixFmt);
+            continue;
+        }
+        WOS_CopyRect((Uint8 *)job.Base + r.y * job.Pitch + r.x * bpp, (int)job.Pitch,
+                     (const Uint8 *)surface->pixels + r.y * surface->pitch + r.x * 4, surface->pitch,
+                     r.w, r.h, job.PixFmt);
+    }
+    WOS_CallDraw((APTR)WOS_UnlockDraw68k, &job);
+    if (rp) {
+        data->picture_whole = bpp ? SDL_TRUE : SDL_FALSE;
+    }
+    return bpp ? SDL_TRUE : SDL_FALSE;
 }
 
 static SDL_bool WOS_Is16Bit(struct BitMap *bm)
@@ -247,7 +252,6 @@ static SDL_bool WOS_Is16Bit(struct BitMap *bm)
     job.RastPort     = NULL;
     job.Base         = 0;
     job.Pitch        = 0;
-    job.NumRects     = 0;
     if (!WOS_CallDraw((APTR)WOS_LockDraw68k, &job)) {
         return SDL_FALSE;
     }
@@ -307,6 +311,7 @@ int WOS_DrawWindow(OS3_WindowData *data, const SDL_Surface *surface, const SDL_R
     int h = surface->h;
 
     if (data->no_direct) {
+        data->picture_whole = SDL_FALSE;
         return SDL_FALSE;
     }
 
@@ -325,6 +330,48 @@ int WOS_DrawWindow(OS3_WindowData *data, const SDL_Surface *surface, const SDL_R
         }
     }
     return WOS_DrawRects(data, data->picture, win->RPort, surface, w, h, rects, numrects);
+}
+
+SDL_bool WOS_ShowPicture(SDL_Window *window, const SDL_Surface *picture)
+{
+    const SDL_Rect all = { 0, 0, picture->w, picture->h };
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+
+    if (!window->surface_valid || !CyberGfxBase || !data || !data->window ||
+        data->card_bytes != picture->format->BytesPerPixel ||
+        (data->is_fullscreen && (data->window->Width != picture->w || data->window->Height != picture->h))) {
+        return SDL_FALSE;
+    }
+    return WOS_DrawWindow(data, picture, &all, 1) ? SDL_TRUE : SDL_FALSE;
+}
+
+SDL_bool WOS_ReadPicture(SDL_Window *window, SDL_Surface *picture)
+{
+    OS3_WindowData *data = (OS3_WindowData *)window->driverdata;
+    const int bpp = picture->format->BytesPerPixel;
+    WOS_DrawJob job;
+    SDL_bool ok;
+
+    if (!CyberGfxBase || !data || !data->window || !(data->is_fullscreen || data->picture)) {
+        return SDL_FALSE;
+    }
+    job.CyberGfxBase = CyberGfxBase;
+    job.GfxBase      = GfxBase;
+    job.BitMap       = data->is_fullscreen ? data->window->RPort->BitMap : data->picture;
+    job.RastPort     = NULL;
+    job.Base         = 0;
+    job.Pitch        = 0;
+    if (!WOS_CallDraw((APTR)WOS_LockDraw68k, &job)) {
+        return SDL_FALSE;
+    }
+    ok = (job.Base && WOS_BytesPerPixel(job.PixFmt) == bpp) ? SDL_TRUE : SDL_FALSE;
+    if (ok && bpp == 2) {
+        WOS_CopyRect565((Uint8 *)picture->pixels, picture->pitch, (const Uint8 *)job.Base, (int)job.Pitch, picture->w, picture->h, job.PixFmt);
+    } else if (ok) {
+        WOS_CopyRect((Uint8 *)picture->pixels, picture->pitch, (const Uint8 *)job.Base, (int)job.Pitch, picture->w, picture->h, job.PixFmt);
+    }
+    WOS_CallDraw((APTR)WOS_UnlockDraw68k, &job);
+    return ok;
 }
 
 int WOS_DrawBitMap(OS3_WindowData *data, struct BitMap *bm, const SDL_Surface *surface)
@@ -346,6 +393,8 @@ void WOS_QuitDraw(OS3_WindowData *data)
             data->picture = NULL;
         }
         data->no_direct = SDL_FALSE;
+        data->card_bytes = 0;
+        data->picture_whole = SDL_FALSE;
     }
 }
 

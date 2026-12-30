@@ -45,14 +45,10 @@ ULONG WOS_UnlockDraw68k(WOS_DrawJob *job __asm__("a0"))
 {
     struct Library *CyberGfxBase = job->CyberGfxBase;
     struct GfxBase *GfxBase = job->GfxBase;
-    const WOS_DrawRect *r = job->Rects;
-    LONG n;
 
     UnLockBitMap(job->Lock);
     if (job->RastPort) {
-        for (n = job->NumRects; n > 0; n--, r++) {
-            BltBitMapRastPort(job->BitMap, r->X, r->Y, job->RastPort, r->X, r->Y, r->W, r->H, 0xC0);
-        }
+        BltBitMapRastPort(job->BitMap, job->X, job->Y, job->RastPort, job->X, job->Y, job->W, job->H, 0xC0);
     }
     return 1;
 }
