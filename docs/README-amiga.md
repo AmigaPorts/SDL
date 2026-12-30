@@ -38,9 +38,10 @@ docker run --rm -v "$PWD:/work" -w /work \
   cmake --build build-amigaos3-library --target SDL2-amiga-library -j2
 ```
 
-`SDL_AMIGAOS3_AGA=ON` enables the AGA chunky-to-planar implementation and
-requires `vasmm68k_mot`; the image currently supplies it. An RTG-only build can
-set this option to `OFF`.
+`SDL_AMIGAOS3_AGA=ON` enables the Kalms chunky-to-planar assembly and
+requires `vasmm68k_mot`, which the image supplies. The driver uses
+`WriteChunkyPixels` when the screen layout differs from the assembly's
+fixed plane spacing or the option is off.
 
 The AmigaOS 3 audio bootstrap order is Paula, AHI, then dummy. AHI is an
 optional runtime installation and can be selected explicitly with
@@ -103,6 +104,12 @@ The native OS4 interface omits four `va_list` entry points that SFDC's PPC/68K
 compatibility gates cannot marshal. They remain available in the static and
 ELF shared libraries.
 
+Enable `SDL_TESTS` to build `testamigaos4-library` alongside the resident.
+Copy both to the same directory and run the test from the Shell. It opens
+the main interface, draws a green window and closes twice. On systems with
+`graphics.library` 53, SDL uses a software framebuffer. Shaped windows and
+the compositing renderer require version 54.
+
 When `library/amigaos4/sdl2_lib.sfd` changes, regenerate the checked-in files
 under `library/amigaos4/generated/` and
 `library/amigaos4/include/interfaces/` with the pinned SFDC version. CMake's
@@ -154,6 +161,73 @@ name it.
 
 The current `amigadev/crosstools:m68k-amigaos` image does not provide
 `ppc-warpos-gcc`, so it cannot validate this target by itself.
+
+### WarpOS shared libraries
+
+Both models are optional. To build both with tests, first install the OS3
+library into a staging directory as described above. Then use a separate
+build directory for the PPC compiler.
+
+```sh
+cmake -S . -B build-wos-libs \
+  -DCMAKE_TOOLCHAIN_FILE=build-scripts/cmake-toolchain-warpos.cmake \
+  -DCMAKE_BUILD_TYPE=Release -DSDL_TESTS=ON \
+  -DSDL_WARPOS_LIBRARY=ON -DSDL_WARPOS_68K_LIBRARY=ON \
+  -DSDL_WARPOS_68K_LIBRARY_FILE="$PWD/stage/lib/sdl2.library"
+cmake --build build-wos-libs -j2
+cmake --install build-wos-libs --prefix "$PWD/stage-wos"
+```
+
+- `SDL_WARPOS_LIBRARY` builds `warpos-ppc/sdl2.library`. Exec loads a
+  68k resident and SDL runs on the PPC. It needs the WarpOS GCC runtime
+  objects `startupwos.o` and `end.o`, plus `m68k-amigaos-objcopy`.
+  Include `SDL_warpos.h`, open with `SDL_WarpOSOpen("PROGDIR:sdl2.library")`,
+  check for NULL and call through `base->api->SDL_Init(...)`. The resident
+  accepts one client at a time. Stop all SDL work before `SDL_WarpOSClose(base)`.
+- `SDL_WARPOS_68K_LIBRARY` uses Python 3 to generate `SDL_warpos_68k.h`
+  from the OS3 vector descriptions. It reuses the m68k library. The file
+  option copies that binary to `warpos-68k/sdl2.library`. Omit the file
+  option if the client already has a matching OS3 resident. Include the
+  bridge header first to get two-byte structure packing, define
+  `struct Library *SDL2Base;`, assign the result of
+  `SDL_WarpOSOpen68K("PROGDIR:sdl2.library")` and check for NULL. Use
+  `SDL2_Init(...)`, `SDL2_Quit()` and `CloseLibrary(SDL2Base)`. The
+  synchronous Run68K wrappers omit paired-register, floating-point,
+  variadic and callback signatures. Never pass PPC callback addresses
+  through structures such as SDL_AudioSpec. Use queued audio with a NULL
+  callback. Treat 68k RWops as opaque.
+
+Compile clients with `ppc-warpos-gcc` and link with `-lamigawos`.
+Keep the installed `lib/warpos-ppc` and `lib/warpos-68k` directories
+separate. Exec can reuse a resident by name even with an explicit path.
+Use only one model per session and start a fresh guest when switching.
+Each build directory contains a matching `testwarpos-ppc` or
+`testwarpos-68k`. Put the executable and its library together and run it
+with a 250000-byte stack. It draws green twice and returns 0 on success.
+The 68k directory also contains `sdl2test-68k`, `cuckoo.raw` and
+`sdl2test.cfg` for a longer display and audio check.
+
+## MorphOS
+
+The standalone target builds the [BeWorld SDL 2.32.11 port](https://github.com/BeWorld2018/SDL/commit/97154aae2cd21c40b6458c6d0e1d2419ecd49300)
+with its matching native interface and client glue. It has a separate
+source tree and release cycle. Use CMake 3.18 or newer, GNU Make, patch,
+a MorphOS cross SDK with TinyGL and cvinclude.pl, and Perl with Tie::IxHash.
+
+```sh
+cmake -S . -B build-morphos -DSDL_MORPHOS_LIBRARY=ON \
+  -DSDL_MORPHOS_SDK=/path/to/ppc-morphos-sdk
+cmake --build build-morphos
+cmake --install build-morphos --prefix "$PWD/stage-morphos"
+```
+
+For offline builds set `SDL_MORPHOS_ARCHIVE` to a local copy of the
+pinned GitHub tarball. CMake verifies its SHA-256. The build patches the
+CPU family string buffer in the extracted sources and disables shrink
+wrapping with GCC 15 to preserve the library base in RWops calls.
+The install contains `lib/sdl2.library`, `lib/libSDL2.a` and headers.
+Use the staged headers and link MorphOS clients with
+`-noixemul -lSDL2 -lGL -lm`. Make the resident available on LIBS:.
 
 ## Reference implementations and tooling
 
