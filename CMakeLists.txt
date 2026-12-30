@@ -703,7 +703,7 @@ if(USE_GCC OR USE_CLANG OR USE_INTELCC OR USE_QCC)
   endif()
 
   check_c_compiler_flag(-fno-strict-aliasing HAVE_GCC_NO_STRICT_ALIASING)
-  if(HAVE_GCC_NO_STRICT_ALIASING)
+  if(HAVE_GCC_NO_STRICT_ALIASING AND NOT WARPUP)
     list(APPEND EXTRA_CFLAGS "-fno-strict-aliasing")
   endif()
 
@@ -3421,6 +3421,22 @@ endif()
 #     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -MMD -MT \$@")
 #   endif()
 # endif()
+
+if(WARPUP)
+  # Use the C library settings of Makefile.wos
+  file(STRINGS "${SDL2_SOURCE_DIR}/include/SDL_config.h.cmake" _LINES REGEX "^#cmakedefine (HAVE|STDC)_")
+  foreach(_LINE ${_LINES})
+    string(REGEX REPLACE "^#cmakedefine ([A-Za-z0-9_]+).*" "\\1" _NAME "${_LINE}")
+    if(NOT _NAME STREQUAL "HAVE_LIBC")
+      set(${_NAME} 0)
+    endif()
+  endforeach()
+  file(STRINGS "${SDL2_SOURCE_DIR}/include/SDL_config_amigaos3.h" _LINES REGEX "^#define HAVE_")
+  foreach(_LINE ${_LINES})
+    string(REGEX REPLACE "^#define ([A-Za-z0-9_]+).*" "\\1" _NAME "${_LINE}")
+    set(${_NAME} 1)
+  endforeach()
+endif()
 
 # config variables may contain generator expression, so we need to generate SDL_config.h in 2 steps:
 # 1. replace all `#cmakedefine`'s and `@abc@`
