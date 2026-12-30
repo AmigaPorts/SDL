@@ -553,6 +553,10 @@ if(AMIGAOS4 AND SDL_SHARED AND DEFINED PPC_CRT AND NOT PPC_CRT STREQUAL "newlib"
   message_error("AmigaOS 4 .so builds require -DPPC_CRT=newlib")
 endif()
 
+if(WARPUP)
+  option(SDL_WARPOS_LIBRARY "Build a native PPC sdl2.library for WarpOS" OFF)
+  option(SDL_WARPOS_68K_LIBRARY "Build WarpOS bindings for the OS3 sdl2.library" OFF)
+endif()
 if(AMIGAOS3 AND NOT WARPUP)
   set_option(SDL_AMIGAOS3_LIBRARY "Build the AmigaOS 3 sdl2.library wrapper" ON)
   if(SDL_AMIGAOS3_LIBRARY)
@@ -3936,6 +3940,10 @@ if(SDL_STATIC)
   set_property(TARGET SDL2-static PROPERTY INTERFACE_SDL2_SHARED FALSE)
   set_property(TARGET SDL2-static APPEND PROPERTY  COMPATIBLE_INTERFACE_STRING "SDL_VERSION")
   set_property(TARGET SDL2-static PROPERTY INTERFACE_SDL_VERSION "SDL2")
+endif()
+
+if(WARPUP AND (SDL_WARPOS_LIBRARY OR SDL_WARPOS_68K_LIBRARY))
+  include(cmake/sdlwarposlibrary.cmake)
 endif()
 
 if(SDL_AMIGAOS3_LIBRARY)
