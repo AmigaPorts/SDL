@@ -1002,8 +1002,8 @@ int SDL_PrivateLowerBlitScaled(SDL_Surface *src, SDL_Rect *srcrect,
             int is_complex_copy_flags = (src->map->info.flags & complex_copy_flags);
 
             Uint32 flags;
-            Uint8 r, g, b;
-            Uint8 alpha;
+            Uint8 r = 255, g = 255, b = 255;
+            Uint8 alpha = 255;
             SDL_BlendMode blendMode;
 
             /* Save source infos */
@@ -1022,8 +1022,8 @@ int SDL_PrivateLowerBlitScaled(SDL_Surface *src, SDL_Rect *srcrect,
                 int fmt;
                 tmprect.x = 0;
                 tmprect.y = 0;
-                tmprect.w = src->w;
-                tmprect.h = src->h;
+                tmprect.w = srcrect->w;
+                tmprect.h = srcrect->h;
                 if (dst->format->BytesPerPixel == 4 && dst->format->format != SDL_PIXELFORMAT_ARGB2101010) {
                     fmt = dst->format->format;
                 } else {
