@@ -78,6 +78,7 @@ list(APPEND CMAKE_MODULE_PATH "${SDL2_SOURCE_DIR}/cmake")
 include(${SDL2_SOURCE_DIR}/cmake/macros.cmake)
 include(${SDL2_SOURCE_DIR}/cmake/sdlchecks.cmake)
 include(${SDL2_SOURCE_DIR}/cmake/sdlplatform.cmake)
+include(${SDL2_SOURCE_DIR}/cmake/sdlwarpos.cmake)
 include(${SDL2_SOURCE_DIR}/cmake/CheckCPUArchitecture.cmake)
 
 # Enable large file support on 32-bit glibc, so that we can access files
@@ -2593,6 +2594,12 @@ elseif(AMIGA)
     target_compile_definitions(sdl-build-options INTERFACE __AMIGAOS3__)
     if(WARPUP)
       target_compile_definitions(sdl-build-options INTERFACE WARPUP)
+      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${SDL2_SOURCE_DIR}/Makefile.wos" "${SDL2_SOURCE_DIR}/include/SDL_config_amigaos3.h")
+      SDL_GetWarposMakefileVariable(CFLAGS WARPOS_CFLAGS)
+      list(FILTER WARPOS_CFLAGS EXCLUDE REGEX "^-[IO]")
+      target_compile_options(sdl-build-options INTERFACE ${WARPOS_CFLAGS} "-fmacro-prefix-map=${SDL2_SOURCE_DIR}/=")
+      SDL_GetWarposMakefileVariable(M68K_CFLAGS WARPOS_68K_CFLAGS)
       file(GLOB WARPOS_CORE_SOURCES ${SDL2_SOURCE_DIR}/src/core/warpos/*.c)
       list(APPEND SOURCE_FILES ${WARPOS_CORE_SOURCES})
       set_option(SDL_WARPOS_DEBUG "Write the WarpOS debug logs to PROGDIR:" OFF)
@@ -2714,9 +2721,7 @@ elseif(AMIGA)
         add_custom_command(
           OUTPUT "${_OBJECT}"
           COMMAND ${CMAKE_COMMAND} -E make_directory "${SDL2_BINARY_DIR}/68k"
-          COMMAND "${SDL_M68K_C_COMPILER}" -std=gnu99 -O2 -m68020 -mcrt=nix20
-                  -fno-leading-underscore -Wall -Wextra -DWARPUP
-                  -c "${_SOURCE}" -o "${_OBJECT}"
+          COMMAND "${SDL_M68K_C_COMPILER}" ${WARPOS_68K_CFLAGS} -c "${_SOURCE}" -o "${_OBJECT}"
           DEPENDS "${_SOURCE}" ${WARPOS_68K_HEADERS}
           VERBATIM)
         list(APPEND WARPOS_68K_OBJECTS "${_OBJECT}")
@@ -3432,25 +3437,17 @@ endif()
 # endif()
 
 if(WARPUP)
-  # Use the C library settings of Makefile.wos
-  file(STRINGS "${SDL2_SOURCE_DIR}/include/SDL_config.h.cmake" _LINES REGEX "^#cmakedefine (HAVE|STDC)_")
-  foreach(_LINE ${_LINES})
-    string(REGEX REPLACE "^#cmakedefine ([A-Za-z0-9_]+).*" "\\1" _NAME "${_LINE}")
-    if(NOT _NAME STREQUAL "HAVE_LIBC")
-      set(${_NAME} 0)
-    endif()
-  endforeach()
-  file(STRINGS "${SDL2_SOURCE_DIR}/include/SDL_config_amigaos3.h" _LINES REGEX "^#define HAVE_")
-  foreach(_LINE ${_LINES})
-    string(REGEX REPLACE "^#define ([A-Za-z0-9_]+).*" "\\1" _NAME "${_LINE}")
-    set(${_NAME} 1)
-  endforeach()
+  SDL_SortWarposSources()
 endif()
 
 # config variables may contain generator expression, so we need to generate SDL_config.h in 2 steps:
 # 1. replace all `#cmakedefine`'s and `@abc@`
-configure_file("${SDL2_SOURCE_DIR}/include/SDL_config.h.cmake"
-  "${SDL2_BINARY_DIR}/SDL_config.h.intermediate")
+if(WARPUP)
+  SDL_WriteWarposConfig("${SDL2_BINARY_DIR}/SDL_config.h.intermediate")
+else()
+  configure_file("${SDL2_SOURCE_DIR}/include/SDL_config.h.cmake"
+    "${SDL2_BINARY_DIR}/SDL_config.h.intermediate")
+endif()
 # 2. Create the "include-config-${CMAKE_BUILD_TYPE}" folder (fails on older CMake versions when it does not exist)
 string(TOLOWER "${CMAKE_BUILD_TYPE}" lower_build_type)
 execute_process(COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/include-config-${lower_build_type}")
@@ -3510,8 +3507,13 @@ else()
   set(SDL_REVISION "SDL-${SDL_VERSION}-no-vcs")
 endif()
 
-configure_file("${SDL2_SOURCE_DIR}/include/SDL_revision.h.cmake"
-  "${SDL2_BINARY_DIR}/include/SDL2/SDL_revision.h")
+if(WARPUP)
+  configure_file("${SDL2_SOURCE_DIR}/include/SDL_revision.h"
+    "${SDL2_BINARY_DIR}/include/SDL2/SDL_revision.h" COPYONLY)
+else()
+  configure_file("${SDL2_SOURCE_DIR}/include/SDL_revision.h.cmake"
+    "${SDL2_BINARY_DIR}/include/SDL2/SDL_revision.h")
+endif()
 
 # Copy all non-generated headers to "${SDL2_BINARY_DIR}/include/SDL2"
 # This is done to avoid the inclusion of a pre-generated SDL_config.h
@@ -3918,8 +3920,11 @@ if(SDL_STATIC)
   # This picks up all the compiler options and such we've accumulated up to here.
   target_link_libraries(SDL2-static PRIVATE $<BUILD_INTERFACE:sdl-build-options>)
   if(WARPOS_68K_OBJECTS)
+    file(GENERATE OUTPUT "${SDL2_BINARY_DIR}/warpos-$<CONFIG>.cmake"
+      CONTENT "set(SOURCES \"${WARPOS_SOURCES}\")\nset(OBJECTS \"$<TARGET_OBJECTS:SDL2-static>\")\nset(DIR_68K \"${SDL2_BINARY_DIR}/68k\")\n")
     add_custom_command(TARGET SDL2-static POST_BUILD
-      COMMAND "${CMAKE_AR}" rs "$<TARGET_FILE:SDL2-static>" ${WARPOS_68K_OBJECTS}
+      COMMAND ${CMAKE_COMMAND} "-DAR=${CMAKE_AR}" "-DLIBRARY=$<TARGET_FILE:SDL2-static>"
+              "-DLIST=${SDL2_BINARY_DIR}/warpos-$<CONFIG>.cmake" -P "${SDL2_SOURCE_DIR}/cmake/warpos-archive.cmake"
       VERBATIM)
   endif()
   if(NOT ANDROID)
