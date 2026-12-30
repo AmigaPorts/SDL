@@ -27,6 +27,9 @@
 #include "SDL_RLEaccel_c.h"
 #include "SDL_pixels_c.h"
 #include "SDL_yuv_c.h"
+#ifdef WARPUP
+#include "warpos/SDL_wosblit.h"
+#endif
 #include "../render/SDL_sysrender.h"
 
 /* Check to make sure we can safely check multiplication of surface w and pitch and it won't overflow size_t */
@@ -166,7 +169,11 @@ SDL_Surface *SDL_CreateRGBSurfaceWithFormat(Uint32 flags, int width, int height,
             return NULL;
         }
         /* This is important for bitmaps */
+#ifdef WARPUP
+        WOS_ClearPixels(surface->pixels, size);
+#else
         SDL_memset(surface->pixels, 0, size);
+#endif
     }
 
     /* Allocate an empty mapping */
@@ -987,6 +994,13 @@ int SDL_PrivateLowerBlitScaled(SDL_Surface *src, SDL_Rect *srcrect,
             return SDL_LowerBlit(src, srcrect, dst, dstrect);
         }
     } else {
+#ifdef WARPUP
+        if (!(src->map->info.flags & complex_copy_flags & ~SDL_COPY_BLEND) &&
+            WOS_StretchLinear(src, srcrect, dst, dstrect,
+                              ((src->map->info.flags & SDL_COPY_BLEND) && src->format->Amask) ? SDL_TRUE : SDL_FALSE)) {
+            return 0;
+        }
+#endif
         if (!(src->map->info.flags & complex_copy_flags) &&
             src->format->format == dst->format->format &&
             !SDL_ISPIXELFORMAT_INDEXED(src->format->format) &&
