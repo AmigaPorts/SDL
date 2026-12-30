@@ -37,6 +37,7 @@
 #include "SDL_os3video.h"
 #include "SDL_os3window.h"
 #include "SDL_os3framebuffer.h"
+#include "SDL_os3mouse.h"
 #include "../../events/SDL_windowevents_c.h"
 #include "SDL_hints.h"
 #include "SDL_keyboard.h"
@@ -131,6 +132,7 @@ ULONG OS3_FindRTGMode(int want_w, int want_h, int want_depth)
 static void OS3_CloseWindowAndScreen(OS3_WindowData *data)
 {
     if (data->window) {
+        OS3_ForgetPointer(data->window);
         ClearPointer(data->window);
         CloseWindow(data->window);
         data->window = NULL;
@@ -434,6 +436,7 @@ void OS3_SetWindowFullscreen(_THIS, SDL_Window *window,
     /* Close existing window (but NOT the display's fullscreen screen --
      * that's managed by SetDisplayMode) */
     if (data->window) {
+        OS3_ForgetPointer(data->window);
         ClearPointer(data->window);
         CloseWindow(data->window);
         data->window = NULL;

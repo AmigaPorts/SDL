@@ -11,4 +11,8 @@
 extern void OS3_InitMouse(void);
 extern void OS3_QuitMouse(void);
 
+struct Window;
+extern void OS3_ForgetPointer(struct Window *iwin);
+extern void OS3_UpdateRelativeMouse(struct Window *iwin);
+
 #endif /* SDL_os3mouse_h_ */

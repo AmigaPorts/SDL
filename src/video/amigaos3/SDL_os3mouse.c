@@ -30,6 +30,12 @@
 
 #include "SDL_os3video.h"
 #include "SDL_os3mouse.h"
+#include "SDL_os3mouse_68k.h"
+#include "SDL_os3pointers.h"
+#include "SDL_os3events.h"
+#if defined(WARPUP)
+#include "../warpos/SDL_wosevents.h"
+#endif
 #include "../../events/SDL_mouse_c.h"
 #include "../../events/default_cursor.h"
 
@@ -42,6 +48,8 @@ typedef struct {
     int    hot_x;         /* Hot spot X */
     int    hot_y;         /* Hot spot Y */
     Uint32 colors[3];     /* Chosen palette colors as 0x00RRGGBB */
+    int    num_colors;
+    int    pens[3];
 } OS3_CursorData;
 
 /* Forward declarations */
@@ -50,6 +58,9 @@ static SDL_Cursor *OS3_CreateSystemCursor(SDL_SystemCursor id);
 static int  OS3_ShowCursor(SDL_Cursor *cursor);
 static void OS3_FreeCursor(SDL_Cursor *cursor);
 static void OS3_WarpMouse(SDL_Window *window, int x, int y);
+static int  OS3_SetRelativeMouseMode(SDL_bool enabled);
+
+static SDL_bool relative_mouse = SDL_FALSE;
 
 /* ------------------------------------------------------------------ */
 /* Color reduction: find 3 most frequent non-transparent colors       */
@@ -282,6 +293,79 @@ static void OS3_SetSpriteColors(struct Screen *screen,
     }
 }
 
+static void OS3_MatchPens(const Uint32 *colors, int num_colors,
+                          const Uint32 have[3], int pens[3])
+{
+    static const Uint8 orders[6][3] = {
+        { 1, 2, 3 }, { 1, 3, 2 }, { 2, 1, 3 }, { 2, 3, 1 }, { 3, 1, 2 }, { 3, 2, 1 }
+    };
+    Uint32 best = 0xFFFFFFFF;
+    int o, i;
+
+    for (o = 0; o < 6; o++) {
+        Uint32 dist = 0;
+
+        for (i = 0; i < num_colors; i++) {
+            dist += OS3_ColorDistSq(colors[i], have[orders[o][i] - 1]);
+        }
+        if (dist < best) {
+            best = dist;
+            for (i = 0; i < 3; i++) {
+                pens[i] = orders[o][i];
+            }
+        }
+    }
+}
+
+static void OS3_UsePens(OS3_CursorData *data, const int pens[3])
+{
+    UWORD *line = data->sprite_data + 2;
+    int row, i;
+
+    if (data->pens[0] == pens[0] && data->pens[1] == pens[1] && data->pens[2] == pens[2]) {
+        return;
+    }
+
+    for (row = 0; row < data->height; row++, line += 2) {
+        const UWORD plane0 = line[0];
+        const UWORD plane1 = line[1];
+        UWORD pixels[3];
+        UWORD new0 = 0;
+        UWORD new1 = 0;
+
+        pixels[0] = (UWORD)(plane0 & ~plane1);
+        pixels[1] = (UWORD)(plane1 & ~plane0);
+        pixels[2] = (UWORD)(plane0 & plane1);
+        for (i = 0; i < 3; i++) {
+            const UWORD bits = pixels[data->pens[i] - 1];
+
+            if (pens[i] & 1) new0 |= bits;
+            if (pens[i] & 2) new1 |= bits;
+        }
+        line[0] = new0;
+        line[1] = new1;
+    }
+
+    for (i = 0; i < 3; i++) {
+        data->pens[i] = pens[i];
+    }
+}
+
+static void OS3_UseScreenPens(struct Screen *screen, OS3_CursorData *data)
+{
+    ULONG rgb[9];
+    Uint32 have[3];
+    int pens[3];
+    int i;
+
+    GetRGB32(screen->ViewPort.ColorMap, 17UL, 3UL, rgb);
+    for (i = 0; i < 3; i++) {
+        have[i] = ((rgb[i * 3] >> 24) << 16) | ((rgb[i * 3 + 1] >> 24) << 8) | (rgb[i * 3 + 2] >> 24);
+    }
+    OS3_MatchPens(data->colors, data->num_colors, have, pens);
+    OS3_UsePens(data, pens);
+}
+
 /* ------------------------------------------------------------------ */
 /* SDL_Mouse callbacks                                                */
 /* ------------------------------------------------------------------ */
@@ -339,19 +423,96 @@ static SDL_Cursor *OS3_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y)
     data->hot_x       = dst_hx;
     data->hot_y       = dst_hy;
     SDL_memcpy(data->colors, colors, sizeof(data->colors));
+    data->num_colors  = num_colors;
+    data->pens[0]     = 1;
+    data->pens[1]     = 2;
+    data->pens[2]     = 3;
 
     cursor->driverdata = data;
     return cursor;
 }
 
+#define OS3_POINTER_BLACK 0xFF000000
+#define OS3_POINTER_WHITE 0xFFFFFFFF
+
+static Uint32 OS3_ArrowPixel(int x, int y)
+{
+    const int byte = y * (DEFAULT_CWIDTH / 8) + x / 8;
+    const int bit = 0x80 >> (x & 7);
+
+    if (default_cdata[byte] & bit) {
+        return OS3_POINTER_BLACK;
+    }
+    return (default_cmask[byte] & bit) ? OS3_POINTER_WHITE : 0;
+}
+
+static Uint32 OS3_ShapePixel(const OS3_PointerShape *shape, int x, int y)
+{
+    int nx, ny;
+
+    if (shape->rows[y][x] == 'X') {
+        return OS3_POINTER_BLACK;
+    }
+    if (shape->rows[y][x] == '.') {
+        return OS3_POINTER_WHITE;
+    }
+    for (ny = SDL_max(y - 1, 0); ny <= SDL_min(y + 1, 15); ny++) {
+        for (nx = SDL_max(x - 1, 0); nx <= SDL_min(x + 1, 15); nx++) {
+            if (shape->rows[ny][nx] == 'X') {
+                return OS3_POINTER_WHITE;
+            }
+        }
+    }
+    return 0;
+}
+
 static SDL_Cursor *OS3_CreateSystemCursor(SDL_SystemCursor id)
 {
-    /* Use SDL's built-in default cursor data for all system cursor types.
-       Amiga Intuition doesn't have themed system cursors. */
-    (void)id;
-    return SDL_CreateCursor(default_cdata, default_cmask,
-                            DEFAULT_CWIDTH, DEFAULT_CHEIGHT,
-                            DEFAULT_CHOTX, DEFAULT_CHOTY);
+    const OS3_PointerShape *shape = NULL;
+    SDL_Surface *surface;
+    SDL_Cursor *cursor;
+    int x, y, i;
+
+    for (i = 0; i < (int)SDL_arraysize(os3_pointer_shapes); i++) {
+        if (os3_pointer_shapes[i].id == id) {
+            shape = &os3_pointer_shapes[i];
+        }
+    }
+
+    surface = SDL_CreateRGBSurfaceWithFormat(0, 16, 16, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!surface) {
+        return NULL;
+    }
+
+    for (y = 0; y < 16; y++) {
+        Uint32 *row = (Uint32 *)((Uint8 *)surface->pixels + y * surface->pitch);
+
+        for (x = 0; x < 16; x++) {
+            row[x] = shape ? OS3_ShapePixel(shape, x, y) : OS3_ArrowPixel(x, y);
+        }
+    }
+
+    cursor = OS3_CreateCursor(surface, shape ? shape->hot_x : DEFAULT_CHOTX,
+                              shape ? shape->hot_y : DEFAULT_CHOTY);
+    SDL_FreeSurface(surface);
+    return cursor;
+}
+
+static struct Window *os3_pointer_window = NULL;
+
+static void OS3_RestorePointer(const struct Window *keep)
+{
+    if (os3_pointer_window && os3_pointer_window != keep) {
+        ClearPointer(os3_pointer_window);
+        os3_pointer_window = NULL;
+    }
+}
+
+void OS3_ForgetPointer(struct Window *iwin)
+{
+    if (os3_pointer_window == iwin) {
+        os3_pointer_window = NULL;
+    }
 }
 
 static int OS3_ShowCursor(SDL_Cursor *cursor)
@@ -363,7 +524,7 @@ static int OS3_ShowCursor(SDL_Cursor *cursor)
 
     sdl_window = SDL_GetMouseFocus();
     if (!sdl_window) {
-        /* No focused window -- nothing to do, will be applied when focus arrives */
+        OS3_RestorePointer(NULL);
         return 0;
     }
     wdata = (OS3_WindowData *)sdl_window->driverdata;
@@ -372,6 +533,8 @@ static int OS3_ShowCursor(SDL_Cursor *cursor)
     }
     iwin = wdata->window;
     screen = iwin->WScreen;
+    OS3_RestorePointer(iwin);
+    os3_pointer_window = wdata->screen ? NULL : iwin;
 
     if (cursor) {
         OS3_CursorData *data = (OS3_CursorData *)cursor->driverdata;
@@ -381,8 +544,14 @@ static int OS3_ShowCursor(SDL_Cursor *cursor)
             return 0;
         }
 
-        /* Set sprite palette colors on the screen */
-        OS3_SetSpriteColors(screen, data->colors, 3);
+        if (wdata->screen) {
+            static const int own_pens[3] = { 1, 2, 3 };
+
+            OS3_UsePens(data, own_pens);
+            OS3_SetSpriteColors(screen, data->colors, 3);
+        } else {
+            OS3_UseScreenPens(screen, data);
+        }
 
         /* ADCD: xOffset/yOffset are from hot spot to top-left of sprite.
            "For compatibility, the application must specify that the
@@ -428,12 +597,39 @@ static void OS3_FreeCursor(SDL_Cursor *cursor)
 
 static void OS3_WarpMouse(SDL_Window *window, int x, int y)
 {
-    /* Not implemented for Phase 2.
-       Would require moving the mouse via input.device which is complex
-       and rarely needed by SDL2 applications. */
-    (void)window;
-    (void)x;
-    (void)y;
+    const OS3_WindowData *data = (const OS3_WindowData *)window->driverdata;
+
+    if (data && data->window) {
+#if defined(WARPUP)
+        WOS_CallMouse68k((APTR)OS3_WarpMouse68k, data->window, "input.device", x, y);
+#else
+        OS3_WarpMouse68k(data->window, (CONST_STRPTR)"input.device", x, y);
+#endif
+    }
+}
+
+void OS3_UpdateRelativeMouse(struct Window *iwin)
+{
+    const SDL_bool deltas = (iwin->IDCMPFlags & IDCMP_DELTAMOVE) ? SDL_TRUE : SDL_FALSE;
+
+    if (deltas != relative_mouse) {
+#if defined(WARPUP)
+        WOS_CallMouse68k((APTR)OS3_SetDeltaMoves68k, iwin, IntuitionBase, relative_mouse, 0);
+#else
+        OS3_SetDeltaMoves68k(iwin, (APTR)IntuitionBase, relative_mouse);
+#endif
+    }
+}
+
+static int OS3_SetRelativeMouseMode(SDL_bool enabled)
+{
+    struct Window *iwin = OS3_GetFocusWindow();
+
+    relative_mouse = enabled;
+    if (iwin) {
+        OS3_UpdateRelativeMouse(iwin);
+    }
+    return 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -449,6 +645,7 @@ void OS3_InitMouse(void)
     mouse->ShowCursor         = OS3_ShowCursor;
     mouse->FreeCursor         = OS3_FreeCursor;
     mouse->WarpMouse          = OS3_WarpMouse;
+    mouse->SetRelativeMouseMode = OS3_SetRelativeMouseMode;
 
     SDL_SetDefaultCursor(OS3_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW));
 }
@@ -464,6 +661,8 @@ void OS3_QuitMouse(void)
     mouse->ShowCursor         = NULL;
     mouse->FreeCursor         = NULL;
     mouse->WarpMouse          = NULL;
+    mouse->SetRelativeMouseMode = NULL;
+    relative_mouse = SDL_FALSE;
 
     /* Note: the static empty_sprite in OS3_ShowCursor is intentionally
        NOT freed here. It is a tiny 12-byte CHIP RAM allocation that

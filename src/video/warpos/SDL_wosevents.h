@@ -2,7 +2,7 @@
 #define SDL_wosevents_h_
 
 #define WOS_INPUT_MAX   22
-#define WOS_INPUT_CHARS 9
+#define WOS_INPUT_CHARS 8
 #define WOS_JOY_PORTS   2
 
 typedef struct WOS_InputMsg {
@@ -10,6 +10,7 @@ typedef struct WOS_InputMsg {
     UWORD Code;
     WORD  MouseX;
     WORD  MouseY;
+    UBYTE Repeat;
     UBYTE NumChars;
     UBYTE Chars[WOS_INPUT_CHARS];
 } WOS_InputMsg;
@@ -46,5 +47,6 @@ extern ULONG WOS_GetJoyState(int port);
 extern void WOS_NewJoyRound(void);
 extern int WOS_StartStickMouse(void);
 extern void WOS_StopStickMouse(void);
+extern ULONG WOS_CallMouse68k(APTR code, struct Window *window, const void *a1, LONG d0, LONG d1);
 
 #endif /* SDL_wosevents_h_ */

@@ -19,6 +19,7 @@
 
 #include "SDL_os3video.h"
 #include "SDL_os3events.h"
+#include "SDL_os3mouse.h"
 #if defined(WARPUP)
 #include "../warpos/SDL_wosevents.h"
 #endif
@@ -31,6 +32,11 @@
 
 /* Amiga raw key release flag */
 #define AMIGA_KEY_UP  0x80
+
+#define AMIGA_WHEEL_UP    0x7A
+#define AMIGA_WHEEL_DOWN  0x7B
+#define AMIGA_WHEEL_LEFT  0x7C
+#define AMIGA_WHEEL_RIGHT 0x7D
 
 /*
  * Amiga rawkey -> SDL scancode table.
@@ -185,6 +191,25 @@ static void OS3_HandleRawKey(SDL_Window *sdlwin, UWORD code)
         rawcode = code;
     }
 
+    if (state == SDL_PRESSED) {
+        switch (rawcode) {
+        case AMIGA_WHEEL_UP:
+            SDL_SendMouseWheel(sdlwin, 0, 0.0f, 1.0f, SDL_MOUSEWHEEL_NORMAL);
+            return;
+        case AMIGA_WHEEL_DOWN:
+            SDL_SendMouseWheel(sdlwin, 0, 0.0f, -1.0f, SDL_MOUSEWHEEL_NORMAL);
+            return;
+        case AMIGA_WHEEL_LEFT:
+            SDL_SendMouseWheel(sdlwin, 0, -1.0f, 0.0f, SDL_MOUSEWHEEL_NORMAL);
+            return;
+        case AMIGA_WHEEL_RIGHT:
+            SDL_SendMouseWheel(sdlwin, 0, 1.0f, 0.0f, SDL_MOUSEWHEEL_NORMAL);
+            return;
+        default:
+            break;
+        }
+    }
+
     if (rawcode >= 0x78) {
         return; /* out of table */
     }
@@ -197,8 +222,16 @@ static void OS3_HandleRawKey(SDL_Window *sdlwin, UWORD code)
     SDL_SendKeyboardKey(state, scancode);
 }
 
+static SDL_bool OS3_IsStrayRepeat(UWORD code)
+{
+    const UWORD rawcode = code & ~AMIGA_KEY_UP;
+    const SDL_Scancode scancode = rawcode < 0x78 ? os3_scancode_table[rawcode] : SDL_SCANCODE_UNKNOWN;
+
+    return (scancode != SDL_SCANCODE_UNKNOWN && !SDL_GetKeyboardState(NULL)[scancode]) ? SDL_TRUE : SDL_FALSE;
+}
+
 /* Translate IDCMP_MOUSEBUTTONS code to SDL mouse button event. */
-static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code)
+static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code, SDL_bool deltas, int x, int y)
 {
     Uint8  state;
     Uint8  button;
@@ -219,6 +252,12 @@ static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code)
     default:             return;
     }
 
+    if (!deltas) {
+        SDL_SendMouseMotion(sdlwin, 0, 0, x, y);
+    }
+    if (state == SDL_PRESSED && SDL_GetMouseFocus() != sdlwin) {
+        return;
+    }
     SDL_SendMouseButton(sdlwin, 0, state, button);
 }
 
@@ -243,6 +282,8 @@ void OS3_PumpEvents(_THIS)
     ULONG  class;
     UWORD  code;
     WORD   mousex, mousey;
+    SDL_bool deltas = SDL_FALSE;
+    SDL_bool repeat;
     struct Window *intuiwin;
 
 #if defined(WARPUP)
@@ -267,6 +308,10 @@ void OS3_PumpEvents(_THIS)
             code   = input->Code;
             mousex = input->MouseX;
             mousey = input->MouseY;
+            repeat = input->Repeat ? SDL_TRUE : SDL_FALSE;
+            if (batch.next == 1) {
+                deltas = (intuiwin->IDCMPFlags & IDCMP_DELTAMOVE) ? SDL_TRUE : SDL_FALSE;
+            }
 #else
         while ((imsg = (struct IntuiMessage *)GetMsg(intuiwin->UserPort)) != NULL) {
             /* Copy fields BEFORE ReplyMsg -- message memory is Intuition's */
@@ -274,6 +319,8 @@ void OS3_PumpEvents(_THIS)
             code   = imsg->Code;
             mousex = imsg->MouseX;
             mousey = imsg->MouseY;
+            repeat = (imsg->Qualifier & IEQUALIFIER_REPEAT) ? SDL_TRUE : SDL_FALSE;
+            deltas = (intuiwin->IDCMPFlags & IDCMP_DELTAMOVE) ? SDL_TRUE : SDL_FALSE;
 
             /* CRITICAL: reply immediately so Intuition can reuse the message */
             ReplyMsg((struct Message *)imsg);
@@ -282,6 +329,9 @@ void OS3_PumpEvents(_THIS)
             /* Now process the copied data */
             switch (class) {
             case IDCMP_RAWKEY:
+                if (repeat && OS3_IsStrayRepeat(code)) {
+                    break;
+                }
                 OS3_HandleRawKey(sdlwin, code);
 #if defined(WARPUP)
                 WOS_SendText(input);
@@ -289,12 +339,19 @@ void OS3_PumpEvents(_THIS)
                 break;
 
             case IDCMP_MOUSEBUTTONS:
-                OS3_HandleMouseButton(sdlwin, code);
+                OS3_HandleMouseButton(sdlwin, code, deltas,
+                                      (int)mousex - (int)intuiwin->BorderLeft,
+                                      (int)mousey - (int)intuiwin->BorderTop);
                 break;
 
             case IDCMP_MOUSEMOVE:
-                /* WA_GimmeZeroZero: coordinates are relative to inner area */
-                SDL_SendMouseMotion(sdlwin, 0, 0, (int)mousex, (int)mousey);
+                if (deltas) {
+                    SDL_SendMouseMotion(sdlwin, 0, 1, (int)mousex, (int)mousey);
+                } else {
+                    SDL_SendMouseMotion(sdlwin, 0, 0,
+                                        (int)mousex - (int)intuiwin->BorderLeft,
+                                        (int)mousey - (int)intuiwin->BorderTop);
+                }
                 break;
 
             case IDCMP_CLOSEWINDOW:
@@ -308,11 +365,14 @@ void OS3_PumpEvents(_THIS)
                 break;
 
             case IDCMP_ACTIVEWINDOW:
-                SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_FOCUS_GAINED, 0, 0);
+                SDL_SetKeyboardFocus(sdlwin);
+                OS3_UpdateRelativeMouse(intuiwin);
                 break;
 
             case IDCMP_INACTIVEWINDOW:
-                SDL_SendWindowEvent(sdlwin, SDL_WINDOWEVENT_FOCUS_LOST, 0, 0);
+                if (SDL_GetKeyboardFocus() == sdlwin) {
+                    SDL_SetKeyboardFocus(NULL);
+                }
                 break;
 
             default:
