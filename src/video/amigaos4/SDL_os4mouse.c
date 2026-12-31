@@ -478,7 +478,27 @@ OS4_ShowCursor(SDL_Cursor *cursor)
         object = OS4_GetHiddenCursorObject();
     }
 
-    OS4_SetPointerForEachWindow(type, object);
+    // The active window's pointer is shown everywhere on the screen, so only the
+    // window under the mouse gets the program's cursor. The others get it when the
+    // mouse enters them, see OS4_UpdateMousePointer(). They must not keep an
+    // earlier cursor either: the program may free it.
+    SDL_VideoDevice *device = SDL_GetVideoDevice();
+    SDL_Window *focus = SDL_GetMouseFocus();
+    SDL_Window *sdlwin;
+
+    for (sdlwin = device->windows; sdlwin; sdlwin = sdlwin->next) {
+        SDL_WindowData *windowData = sdlwin->driverdata;
+
+        if (!windowData) {
+            continue;
+        }
+
+        if (sdlwin == focus) {
+            OS4_SetPointerObjectOrTypeForWindow(windowData->syswin, type, object);
+        } else {
+            OS4_ResetCursorForWindow(windowData->syswin);
+        }
+    }
 
     return 0;
 }
