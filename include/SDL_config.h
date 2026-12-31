@@ -43,6 +43,8 @@
 #include "SDL_config_android.h"
 #elif defined(__OS2__)
 #include "SDL_config_os2.h"
+#elif defined(__MORPHOS__)
+#include "SDL_config_morphos.h"
 #elif defined(__EMSCRIPTEN__)
 #include "SDL_config_emscripten.h"
 #elif defined(__NGAGE__)

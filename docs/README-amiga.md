@@ -209,25 +209,31 @@ The 68k directory also contains `sdl2test-68k`, `cuckoo.raw` and
 
 ## MorphOS
 
-The standalone target builds the [BeWorld SDL 2.32.11 port](https://github.com/BeWorld2018/SDL/commit/97154aae2cd21c40b6458c6d0e1d2419ecd49300)
-with its matching native interface and client glue. It has a separate
-source tree and release cycle. Use CMake 3.18 or newer, GNU Make, patch,
-a MorphOS cross SDK with TinyGL and cvinclude.pl, and Perl with Tie::IxHash.
+The MorphOS backend is part of this SDL source tree. It incorporates
+[BeWorld's release-2.32.x-MOS work](https://github.com/BeWorld2018/SDL/commit/97154aae2cd21c40b6458c6d0e1d2419ecd49300).
+CMake compiles the current SDL core, native drivers, resident and client
+glue directly from the checkout. The library version 53.23 identifies the
+MorphOS interface. Use `testver` to check the SDL version at runtime.
+
+Use CMake 3.18 or newer, a MorphOS cross SDK with TinyGL and cvinclude.pl,
+and Perl with Tie::IxHash. Start with a clean build directory. No source
+archive or network access is needed.
 
 ```sh
 cmake -S . -B build-morphos -DSDL_MORPHOS_LIBRARY=ON \
-  -DSDL_MORPHOS_SDK=/path/to/ppc-morphos-sdk
-cmake --build build-morphos
+  -DSDL_MORPHOS_SDK=/path/to/ppc-morphos-sdk \
+  -DCMAKE_BUILD_TYPE=Release -DSDL_TESTS=ON
+cmake --build build-morphos -j4
 cmake --install build-morphos --prefix "$PWD/stage-morphos"
 ```
 
-For offline builds set `SDL_MORPHOS_ARCHIVE` to a local copy of the
-pinned GitHub tarball. CMake verifies its SHA-256. The build patches the
-CPU family string buffer in the extracted sources and disables shrink
-wrapping with GCC 15 to preserve the library base in RWops calls.
-The install contains `lib/sdl2.library`, `lib/libSDL2.a` and headers.
-Use the staged headers and link MorphOS clients with
-`-noixemul -lSDL2 -lGL -lm`. Make the resident available on LIBS:.
+The install includes `lib/sdl2.library`, the matching `lib/libSDL2.a`
+client glue, headers and `bin/sdl2-config`. Use the staged headers and
+link clients with `-noixemul -lSDL2 -lGL -lm`. Make the resident available
+on LIBS: in a fresh session. Run `testver`, `testlocale`, `testsem 2` and
+`testautomation --filter Video` with a 500000-byte stack. For file I/O and
+audio conversion run `testresample cuckoo.wav RAM:out.wav 22050 2` with
+the WAV from the test directory.
 
 ## Reference implementations and tooling
 

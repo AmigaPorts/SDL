@@ -50,6 +50,9 @@
 #pragma pack(pop)
 #endif
 #endif
+#if defined(__MORPHOS__)
+#include <proto/exec.h>
+#endif
 
 #include "stdlib/SDL_vacopy.h"
 
@@ -584,6 +587,8 @@ static void SDLCALL SDL_LogOutput(void *userdata, int category, SDL_LogPriority 
             (void)fclose(pFile);
         }
     }
+#elif defined(__MORPHOS__)
+    NewRawDoFmt("%s: %s\n", (APTR)1, NULL, SDL_priority_prefixes[priority], message);
 #elif defined(__3DS__)
     {
         FILE *pFile;

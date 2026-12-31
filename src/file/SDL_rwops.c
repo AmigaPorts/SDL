@@ -71,6 +71,28 @@
 #include "nacl_io/nacl_io.h"
 #endif
 
+#ifdef __MORPHOS__
+#include "../core/morphos/SDL_library.h"
+#include "../core/morphos/SDL_misc.h"
+#include <proto/dos.h>
+
+#undef SDLCALL
+#define SDLCALL __saveds
+
+/* This function must preserve all registers except r13 */
+asm
+("\n"
+"	.section \".text\"\n"
+"	.align 2\n"
+"	.type __restore_r13, @function\n"
+"__restore_r13:\n"
+"	lwz 13, 24(3)\n"
+"	blr\n"
+"__end__restore_r13:\n"
+"	.size __restore_r13, __end__restore_r13 - __restore_r13\n"
+);
+#endif
+
 #if defined(__WIN32__) || defined(__GDK__)
 
 /* Functions to read/write Win32 API file pointers */
@@ -315,7 +337,241 @@ static int SDLCALL windows_file_close(SDL_RWops *context)
 }
 #endif /* defined(__WIN32__) || defined(__GDK__) */
 
-#ifdef HAVE_STDIO_H
+#ifdef __MORPHOS__
+static int
+morphos_file_open(SDL_RWops *context, const char *filename, const char *mode)
+{
+    int flag_r, flag_w, flag_p, flag_a;
+    int rc = -1;
+
+    /* "r" = reading, file must exist */
+    /* "w" = writing, truncate existing, file may not exist */
+    /* "r+"= reading or writing, file must exist            */
+    /* "a" = writing, append file may not exist             */
+    /* "a+"= append + read, file may not exist              */
+    /* "w+" = read, write, truncate. file may not exist    */
+
+    flag_r = strchr(mode, 'r') ? 1 : 0;
+    flag_w = strchr(mode, 'w') ? 1 : 0;
+    flag_p = strchr(mode, '+') ? 1 : 0;
+    flag_a = strchr(mode, 'a') ? 1 : 0;
+
+    if (flag_r || flag_w || flag_a)
+    {
+        size_t mode = MODE_OLDFILE;
+        BPTR fh;
+
+        if (flag_a)
+        {
+            mode = MODE_READWRITE;
+        }
+        else if (flag_w)
+        {
+            mode = MODE_NEWFILE;
+        }
+
+        fh = Open(filename, mode);
+
+        context->hidden.morphosio.Writable = (flag_w || flag_a || flag_p) ? 1 : 0;
+        context->hidden.morphosio.Readable = (flag_r || flag_p) ? 1 : 0;
+
+        context->hidden.morphosio.autoclose = 1;
+        context->hidden.morphosio.fp.dos = fh;
+
+        if (fh)
+        {
+            rc = 0;
+
+            context->hidden.morphosio.AppendMode = 0;
+            context->hidden.morphosio.NoSeek = 0;
+            context->hidden.morphosio.IsAtEnd = 0;
+
+            if (flag_a)
+            {
+                context->hidden.morphosio.AppendMode = 1;
+
+                if (!flag_p)
+                {
+                    context->hidden.morphosio.NoSeek = 1;
+                    /* If this fails, morphos_file_write() seeks again instead of writing at 0 */
+                    if (Seek64(fh, 0, OFFSET_END) != -1)
+                        context->hidden.morphosio.IsAtEnd = 1;
+                }
+            }
+        }
+        else
+        {
+            char reason[80];
+
+            Fault(IoErr(), NULL, reason, sizeof(reason));
+            SDL_SetError("Couldn't open %s: %s", filename, reason);
+        }
+    }
+    else
+    {
+        SDL_SetError("Unknown open mode '%s'", mode);
+    }
+
+    return rc;
+}
+
+static Sint64 SDLCALL
+morphos_file_size(SDL_RWops * context)
+{
+    struct FileInfoBlock fib;
+
+    if (ExamineFH64(context->hidden.morphosio.fp.dos, &fib, TAG_DONE))
+        return fib.fib_Size64;
+
+    return -1;
+}
+
+static Sint64 SDLCALL
+morphos_file_seek(SDL_RWops *context, Sint64 offset, int whence)
+{
+    Sint64 rc = -1;
+
+    if (context->hidden.morphosio.NoSeek)
+    {
+        /* "a": every write goes to the end, only telling the position makes sense */
+        if (whence == RW_SEEK_CUR && offset == 0)
+            return Seek64(context->hidden.morphosio.fp.dos, 0, OFFSET_CURRENT);
+
+        return SDL_SetError("Can't seek in a file opened in append mode");
+    }
+    else
+    {
+        LONG how = OFFSET_BEGINNING;
+
+        switch (whence)
+        {
+			case RW_SEEK_SET: how = OFFSET_BEGINNING; break;
+            case RW_SEEK_CUR: how = OFFSET_CURRENT; break;
+            case RW_SEEK_END: how = OFFSET_END; break;
+
+			default: return SDL_SetError("Unknown value for 'whence'");
+        }
+
+        context->hidden.morphosio.IsAtEnd = 0;
+
+        if (Seek64(context->hidden.morphosio.fp.dos, offset, how) == -1)
+        {
+            SDL_Error(SDL_EFSEEK);
+        }
+        else
+        {
+            if (how == OFFSET_END && offset == 0)
+                context->hidden.morphosio.IsAtEnd = 1;
+
+            rc = Seek64(context->hidden.morphosio.fp.dos, 0, OFFSET_CURRENT);
+        }
+    }
+
+    return rc;
+}
+
+static size_t SDLCALL
+morphos_file_read(SDL_RWops *context, void *ptr, size_t size, size_t maxnum)
+{
+    LONG result;
+
+    if (size == 0 || maxnum == 0 || !context->hidden.morphosio.Readable)
+        return 0;
+
+    /* Read() returns -1 on error; a short read is just the end of the file */
+    result = Read(context->hidden.morphosio.fp.dos, ptr, size * maxnum);
+    if (result < 0)
+    {
+        SDL_Error(SDL_EFREAD);
+        return 0;
+    }
+
+    return (size_t)result / size;
+}
+
+static size_t SDLCALL
+morphos_file_write(SDL_RWops *context, const void *ptr, size_t size, size_t num)
+{
+    size_t wnum = 0;
+    //D("[%s]\n", __FUNCTION__);
+
+    if (size != 0 && num != 0 && context->hidden.morphosio.Writable)
+    {
+        size_t wsize;
+        LONG result;
+
+        if (context->hidden.morphosio.AppendMode && !context->hidden.morphosio.IsAtEnd)
+        {
+            if (Seek64(context->hidden.morphosio.fp.dos, 0, OFFSET_END) == -1)
+            {
+                SDL_Error(SDL_EFSEEK);
+                return 0;
+            }
+
+            context->hidden.morphosio.IsAtEnd = 1;
+        }
+
+        wsize = size * num;
+
+        /* Write() returns -1 on error */
+        result = Write(context->hidden.morphosio.fp.dos, (APTR)ptr, wsize);
+        if (result < 0)
+        {
+            SDL_Error(SDL_EFWRITE);
+            return 0;
+        }
+        if ((size_t)result != wsize)
+        {
+            SDL_Error(SDL_EFWRITE);
+        }
+
+        wnum = (size_t)result / size;
+    }
+
+    return wnum;
+}
+
+static int SDLCALL
+morphos_file_close(SDL_RWops *context)
+{
+    int status = 0;
+
+    if (context->hidden.morphosio.fp.dos != 0 && context->hidden.morphosio.autoclose)
+    {
+        /* Close() flushes: report a failed write like stdio_close() */
+        if (!Close(context->hidden.morphosio.fp.dos))
+            status = SDL_Error(SDL_EFWRITE);
+    }
+
+    SDL_FreeRW(context);
+    return status;
+}
+
+SDL_RWops * SDL_RWFromFP_clib_REAL(void *fp,
+                             int autoclose,
+                             Sint64 (*size)(struct SDL_RWops *),
+                             Sint64 (*seek)(struct SDL_RWops *, Sint64, int),
+                             size_t (*read)(struct SDL_RWops *, void *, size_t, size_t),
+                             size_t (*write)(struct SDL_RWops *, const void *, size_t, size_t),
+                             int (*close)(struct SDL_RWops *))
+{
+    SDL_RWops *rwops;
+    D("[%s]\n", __FUNCTION__);
+
+    rwops = SDL_AllocRW();
+    if ( rwops != NULL ) {
+        rwops->size = size;
+        rwops->seek = seek;
+        rwops->read = read;
+        rwops->write = write;
+        rwops->close = close;
+        rwops->type = SDL_RWOPS_STDFILE;
+        rwops->hidden.morphosio.fp.libc = fp;
+        rwops->hidden.morphosio.autoclose = autoclose;
+    }
+    return(rwops);
+}
+#elif defined(HAVE_STDIO_H)
 
 #ifdef HAVE_FOPEN64
 #define fopen fopen64
@@ -538,7 +794,7 @@ static int SDLCALL mem_close(SDL_RWops *context)
 
 /* Functions to create SDL_RWops structures from various data sources */
 
-#if defined(HAVE_STDIO_H) && !(defined(__WIN32__) || defined(__GDK__))
+#if !defined(__MORPHOS__) && defined(HAVE_STDIO_H) && !(defined(__WIN32__) || defined(__GDK__))
 static SDL_bool IsRegularFileOrPipe(FILE *f)
 {
     #ifdef __WINRT__
@@ -634,6 +890,25 @@ SDL_RWops *SDL_RWFromFile(const char *file, const char *mode)
     rwops->write = windows_file_write;
     rwops->close = windows_file_close;
     rwops->type = SDL_RWOPS_WINFILE;
+#elif defined(__MORPHOS__)
+    rwops = SDL_AllocRW();
+    if (!rwops)
+        return NULL; /* SDL_SetError already setup by SDL_AllocRW() */
+
+    rwops->size  = morphos_file_size;
+    rwops->seek  = morphos_file_seek;
+    rwops->read  = morphos_file_read;
+    rwops->write = morphos_file_write;
+    rwops->close = morphos_file_close;
+    rwops->type = SDL_RWOPS_MORPHOSFILE;
+
+    /* The path goes to dos.library as given: AmigaDOS paths ("/" is the
+       parent directory) are what MorphOS programs use */
+    if (morphos_file_open(rwops, file, mode) < 0)
+    {
+        SDL_FreeRW(rwops);
+        return NULL;
+    }
 #elif defined(HAVE_STDIO_H)
     {
 #if defined(__APPLE__) && !defined(SDL_FILE_DISABLED) // TODO: add dummy?
@@ -663,7 +938,7 @@ SDL_RWops *SDL_RWFromFile(const char *file, const char *mode)
     return rwops;
 }
 
-#ifdef HAVE_STDIO_H
+#if defined(HAVE_STDIO_H) && !defined(__MORPHOS__)
 SDL_RWops *SDL_RWFromFP(FILE * fp, SDL_bool autoclose)
 {
     SDL_RWops *rwops = NULL;
@@ -751,6 +1026,10 @@ SDL_RWops *SDL_AllocRW(void)
     if (!area) {
         SDL_OutOfMemory();
     } else {
+#if defined(__MORPHOS__)
+        register APTR DataSeg __asm("r13");
+        area->r13 = DataSeg;
+#endif
         area->type = SDL_RWOPS_UNKNOWN;
     }
     return area;

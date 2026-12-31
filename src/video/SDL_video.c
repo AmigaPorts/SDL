@@ -143,6 +143,9 @@ static VideoBootStrap *bootstrap[] = {
 #ifdef SDL_VIDEO_DRIVER_AMIGAOS4
     &OS4_bootstrap,
 #endif
+#ifdef SDL_VIDEO_DRIVER_MORPHOS
+    &MORPHOS_bootstrap,
+#endif
 #ifdef SDL_VIDEO_DRIVER_QNX
     &QNX_bootstrap,
 #endif
@@ -1357,6 +1360,10 @@ int SDL_SetWindowDisplayMode(SDL_Window *window, const SDL_DisplayMode *mode)
                 }
 #endif
             }
+#if defined(__MORPHOS__)
+            // Force window on new screen
+            _this->SetWindowFullscreen(_this, window, SDL_GetDisplayForWindow(window), SDL_TRUE);
+#endif
         }
     }
 #endif
@@ -2805,6 +2812,9 @@ static SDL_bool ShouldAttemptTextureFramebuffer(void)
 #if defined(__EMSCRIPTEN__)
         attempt_texture_framebuffer = SDL_FALSE;
 #endif
+#if defined(__MORPHOS__)
+		attempt_texture_framebuffer = SDL_FALSE;
+#endif
     }
     return attempt_texture_framebuffer;
 }
@@ -3344,7 +3354,9 @@ void SDL_OnWindowFocusGained(SDL_Window *window)
 
 static SDL_bool ShouldMinimizeOnFocusLoss(SDL_Window *window)
 {
+#ifndef __MORPHOS__
     const char *hint;
+#endif
 
     if (!(window->flags & SDL_WINDOW_FULLSCREEN) || window->is_destroying) {
         return SDL_FALSE;
@@ -3367,6 +3379,7 @@ static SDL_bool ShouldMinimizeOnFocusLoss(SDL_Window *window)
     }
 #endif
 
+#ifndef __MORPHOS__
     /* Real fullscreen windows should minimize on focus loss so the desktop video mode is restored */
     hint = SDL_GetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS);
     if (!hint || !*hint || SDL_strcasecmp(hint, "auto") == 0) {
@@ -3377,6 +3390,8 @@ static SDL_bool ShouldMinimizeOnFocusLoss(SDL_Window *window)
             return SDL_TRUE;
         }
     }
+#endif
+
     return SDL_GetHintBoolean(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, SDL_FALSE);
 }
 
@@ -3445,7 +3460,12 @@ void SDL_DestroyWindow(SDL_Window *window)
     /* Make no context current if this is the current context window */
     if (window->flags & SDL_WINDOW_OPENGL) {
         if (_this->current_glwin == window) {
+#ifdef __MORPHOS__
+            // Hack to kill context before destroy window (in case when user doesnt call SDL_GL_DeleteContext !)
+            SDL_GL_DeleteContext(_this->current_glctx);
+#else
             SDL_GL_MakeCurrent(window, NULL);
+#endif
         }
     }
 

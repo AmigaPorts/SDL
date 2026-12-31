@@ -256,6 +256,9 @@ extern SDL_JoystickDriver SDL_VITA_JoystickDriver;
 extern SDL_JoystickDriver SDL_N3DS_JoystickDriver;
 extern SDL_JoystickDriver SDL_AMIGAOS3_JoystickDriver;
 
+#ifdef SDL_JOYSTICK_MORPHOS
+extern SDL_JoystickDriver SDL_MOS_JoystickDriver;
+#endif
 /* Ends C function definitions when using C++ */
 #ifdef __cplusplus
 }

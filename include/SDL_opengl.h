@@ -35,7 +35,11 @@
 /* We really need the system headers for MiniGL */
 
 #include <GL/gl.h>
+#include "SDL_opengl_glext.h"
+#elif defined(__MORPHOS__)
 
+#include <tgl/gl.h>
+#include <tgl/glu.h>
 #include "SDL_opengl_glext.h"
 
 #else
@@ -2130,7 +2134,7 @@ typedef void (APIENTRYP PFNGLMULTITEXCOORD4SVARBPROC) (GLenum target, const GLsh
 
 #endif /* !__IPHONEOS__ */
 
-#endif /* __AMIGAOS4__ */
+#endif /* AmigaOS 4 / MorphOS */
 
 #endif /* SDL_opengl_h_ */
 

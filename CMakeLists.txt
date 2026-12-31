@@ -6,7 +6,13 @@ endif()
 set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 
 cmake_minimum_required(VERSION 3.0.0...4.0)
-option(SDL_MORPHOS_LIBRARY "Build the standalone BeWorld MorphOS sdl2.library and client SDK" OFF)
+# See docs/release_checklist.md
+set(SDL_MAJOR_VERSION 2)
+set(SDL_MINOR_VERSION 33)
+set(SDL_MICRO_VERSION 0)
+set(SDL_VERSION "${SDL_MAJOR_VERSION}.${SDL_MINOR_VERSION}.${SDL_MICRO_VERSION}")
+
+option(SDL_MORPHOS_LIBRARY "Build the native MorphOS sdl2.library and client SDK" OFF)
 if(SDL_MORPHOS_LIBRARY)
   project(SDL2MorphOS NONE)
   include(cmake/sdlmorphos.cmake)
@@ -93,12 +99,6 @@ check_symbol_exists("__GLIBC__" "stdlib.h" LIBC_IS_GLIBC)
 if (LIBC_IS_GLIBC AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     add_definitions(-D_FILE_OFFSET_BITS=64)
 endif()
-
-# See docs/release_checklist.md
-set(SDL_MAJOR_VERSION 2)
-set(SDL_MINOR_VERSION 33)
-set(SDL_MICRO_VERSION 0)
-set(SDL_VERSION "${SDL_MAJOR_VERSION}.${SDL_MINOR_VERSION}.${SDL_MICRO_VERSION}")
 
 # Set defaults preventing destination file conflicts
 set(SDL_CMAKE_DEBUG_POSTFIX "d"

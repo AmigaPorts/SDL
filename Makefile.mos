@@ -1,0 +1,141 @@
+# Makefile to build the SDL2 library MORPHOS
+#
+# You need tinygl.library 53.8+ and last SDK with last tinyGL SDK
+
+#
+# Enable debug with -D__SDL_DEBUG
+#
+
+SDL_VERSION = $(shell awk '/^#define SDL_(MAJOR_VERSION|MINOR_VERSION|PATCHLEVEL) / {print $$3}' include/SDL_version.h | paste -sd. -)
+CDEFS   = -DAROS_ALMOST_COMPATIBLE -DBUILD_SDL2_LIBRARY
+CC      = ppc-morphos-gcc-9 -noixemul
+AMIGADATE = $(shell date +"%-d.%-m.%Y")
+INCLUDE = -I./include -D__AMIGADATE__=\"$(AMIGADATE)\"
+CFLAGS  = -mcpu=750 -mtune=7450 -O3 $(INCLUDE) -mresident32 -Wall -Wno-pointer-sign -fno-strict-aliasing $(CDEFS)
+ifeq ($(shell $(CC) -dumpversion | cut -d. -f1),15)
+CFLAGS += -fno-shrink-wrap
+endif
+AR      = ppc-morphos-ar
+
+ECHE = echo -e
+BOLD = \033[1m
+NRML = \033[22m
+
+COMPILING = @$(ECHE) "compiling $(BOLD)$@$(NRML)..."
+LINKING = @$(ECHE) "linking $(BOLD)$@$(NRML)..."
+STRIPPING = @$(ECHE) "stripping $(BOLD)$@$(NRML)..."
+ARCHIVING = @$(ECHE) "archiving $(BOLD)$@$(NRML)..."
+HEADERING = @$(ECHE) "creating headers files $(BOLD)$@$(NRML)..."
+
+TARGET  = libSDL2.a
+LIBRARY = sdl2.library
+
+SOURCES = \
+	src/*.c \
+	src/atomic/*.c \
+	src/audio/*.c \
+	src/audio/ahi/*.c \
+	src/cpuinfo/*.c \
+	src/events/*.c \
+	src/file/*.c \
+	src/filesystem/morphos/*.c \
+	src/joystick/*.c \
+	src/joystick/morphos/*.c \
+	src/power/*.c \
+	src/power/morphos/*.c \
+	src/render/*.c \
+	src/render/software/*.c \
+	src/render/opengl/*.c \
+	src/render/morphos/*.c \
+	src/stdlib/*.c \
+	src/thread/*.c \
+	src/thread/morphos/*.c \
+	src/thread/generic/SDL_syscond.c \
+	src/thread/generic/SDL_systls.c \
+	src/timer/*.c \
+	src/timer/morphos/*.c \
+	src/video/*.c \
+	src/video/dummy/*.c \
+	src/video/morphos/*.c \
+	src/video/yuv2rgb/*.c \
+	src/misc/*.c \
+	src/misc/morphos/*.c \
+	src/locale/*.c \
+	src/locale/morphos/*.c \
+	src/haptic/*.c \
+	src/haptic/dummy/*.c \
+#	src/loadso/dlopen/*.c
+#	src/sensor/*.c \
+#	src/sensor/dummy/*.c \
+#	src/hidapi/*.c \
+
+CORESOURCES = src/core/morphos/*.c
+COREOBJECTS = $(shell echo $(CORESOURCES) | sed -e 's,\.c,\.o,g')
+
+OBJECTS = $(shell echo $(SOURCES) | sed -e 's,\.c,\.o,g')
+
+all: $(LIBRARY) lib
+
+sdk: $(LIBRARY) lib
+	mkdir -p /gg/usr/local/bin
+	mkdir -p /gg/usr/local/include/SDL2
+	mkdir -p /gg/usr/local/lib
+	mkdir -p /gg/usr/local/lib/libb32
+	cp include/*.h /gg/usr/local/include/SDL2
+	cp src/core/morphos/devenv/lib/libSDL2.a /gg/usr/local/lib/libSDL2.a
+	cp src/core/morphos/devenv/lib/libb32/libSDL2.a /gg/usr/local/lib/libb32/libSDL2.a
+	sed -e 's/@bin_prefix_relpath@/../g' -e 's/@exec_prefix@/$${prefix}/g' \
+	    -e 's|@libdir@|$${exec_prefix}/lib|g' -e 's|@includedir@|$${prefix}/include|g' \
+	    -e 's/@ENABLE_STATIC_FALSE@/#/g' -e 's/@ENABLE_SHARED_TRUE@/#/g' \
+	    -e 's/@ENABLE_STATIC_TRUE@//g' -e 's/@ENABLE_SHARED_FALSE@//g' \
+	    -e 's/@SDL_VERSION@/$(SDL_VERSION)/g' -e 's/@SDL_CFLAGS@/-noixemul/g' \
+	    -e 's/@SDL_LIBS@/-noixemul -lSDL2 -lGL -lm/g' -e 's/@SDL_STATIC_LIBS@//g' \
+	    sdl2-config.in >/gg/usr/local/bin/sdl2-config
+	chmod +x /gg/usr/local/bin/sdl2-config
+
+headers:
+	$(HEADERING)
+	/gg/bin/cvinclude.pl --fd=src/core/morphos/sdk/fd/sdl2_lib.fd --clib=src/core/morphos/sdk/clib/sdl2_protos.h --proto=src/core/morphos/sdk/proto/sdl2.h
+	/gg/bin/cvinclude.pl --fd=src/core/morphos/sdk/fd/sdl2_lib.fd --clib=src/core/morphos/sdk/clib/sdl2_protos.h --inline=src/core/morphos/sdk/ppcinline/sdl2.h
+	@perl -pe "s/va_list  __t__p1 = __p1;/va_list __t__p1;\\\\\n\t\tva_copy(__t__p1, __p1);/g" src/core/morphos/sdk/ppcinline/sdl2.h > src/core/morphos/sdk/ppcinline/sdl2tmp.h
+	@perl -pe "s/va_list  __t__p2 = __p2;/va_list __t__p2;\\\\\n\t\tva_copy(__t__p2, __p2);/g" src/core/morphos/sdk/ppcinline/sdl2tmp.h > src/core/morphos/sdk/ppcinline/sdl2.h
+	@perl -pe "s/va_list  __t__p3 = __p3;/va_list __t__p3;\\\\\n\t\tva_copy(__t__p3, __p3);/g" src/core/morphos/sdk/ppcinline/sdl2.h > src/core/morphos/sdk/ppcinline/sdl2tmp.h
+	@rm src/core/morphos/sdk/ppcinline/sdl2.h
+	@mv src/core/morphos/sdk/ppcinline/sdl2tmp.h src/core/morphos/sdk/ppcinline/sdl2.h
+
+lib:
+	@cd src/core/morphos/devenv; if ! $(MAKE) lib; then exit 1; fi;
+
+install: $(LIBRARY) lib
+	cp $(LIBRARY) Libs:
+	-flushlib $(LIBRARY)
+
+src/video/SDL_blit_N.o: src/video/SDL_blit_N.c
+	$(CC) $(CFLAGS) -fvec -maltivec -faltivec -mabi=altivec -o $@ -c src/video/SDL_blit_N.c
+
+src/render/morphos/SDL_render_overlay_altivec.o: src/render/morphos/SDL_render_overlay_altivec.c src/render/morphos/SDL_render_overlay_altivec.h
+	$(CC) $(CFLAGS) -fvec -maltivec -faltivec -mabi=altivec -o $@ -c $<
+
+src/core/morphos/SDL_cpu.o: src/core/morphos/SDL_cpu.c
+	$(CC) $(CFLAGS) -fvec -maltivec -faltivec -mabi=altivec -o $@ -c $^
+
+src/core/morphos/SDL_library.o: src/core/morphos/SDL_library.c src/core/morphos/SDL_library.h src/core/morphos/SDL_stubs.h
+	$(COMPILING)
+	@$(CC) -mcpu=750 $(INCLUDE) -Wall -fno-strict-aliasing -DAROS_ALMOST_COMPATIBLE -o $@ -c $*.c
+
+$(TARGET): $(OBJECTS)
+	$(ARCHIVING)
+	@$(AR) crvs $@ $^
+
+$(LIBRARY): $(TARGET) $(COREOBJECTS)
+	$(LINKING)
+	@$(CC) -nostartfiles -mresident32 -Wl,-Map=sdl2.map $(COREOBJECTS) -o $@.db -L. -lSDL2 -lm
+	$(STRIPPING)
+	@ppc-morphos-strip -o $@ --remove-section=.comment $@.db
+
+clean:
+	rm -f $(LIBRARY) $(TARGET) $(OBJECTS) $(COREOBJECTS) *.db *.s
+	@cd src/core/morphos/devenv; if ! $(MAKE) lib; then exit 1; fi;
+
+dump:
+	ppc-morphos-objdump --disassemble-all --reloc $(LIBRARY).db >$(LIBRARY).s
