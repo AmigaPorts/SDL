@@ -181,8 +181,8 @@ OS4_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y)
         NULL,
         POINTERCLASS,
         POINTERA_BitMap, &fallbackPointerBitMap,
-        POINTERA_XOffset, hot_x,
-        POINTERA_YOffset, hot_y,
+        POINTERA_XOffset, -hot_x, // From the hot spot to the image's corner
+        POINTERA_YOffset, -hot_y,
         POINTERA_WordWidth, 1,
         POINTERA_XResolution, POINTERXRESN_SCREENRES,
         POINTERA_YResolution, POINTERYRESN_SCREENRES,
