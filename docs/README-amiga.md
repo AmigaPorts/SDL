@@ -243,6 +243,35 @@ with a 250000-byte stack. It draws green twice and returns 0 on success.
 The 68k directory also contains `sdl2test-68k`, `cuckoo.raw` and
 `sdl2test.cfg` for a longer display and audio check.
 
+### Repeating WarpOS tests in FS-UAE
+
+Use a private A4000/PPC guest with CyberStorm PPC, WarpUP 5.1 and the
+CyberStorm version of `warpHW.library`. For the video tests, start the
+Picasso96 `uaegfx` monitor and set `Stack 500000` in the guest Shell.
+Write the Video log to the guest RAM disk. Continuous output to a
+host-backed volume has stalled during this suite. From a writable test
+directory, run `testautomation >RAM:result --filter Video --seed RTXCHKAPABOAH8QI`.
+Check `Echo $RC` before using `C:Copy RAM:result video.log` to save the
+log. Expect 26 passes and exit code 0. Repeat with seed
+`2Z1ATK1Q6PF9FQ9A` and a different log filename.
+
+On Linux, if a run stalls, start FS-UAE on one available host CPU and
+repeat the same seed. For example, use `taskset -c 11 fs-uae test.fs-uae`
+if CPU 11 is available. Record the affinity setting and seed alongside
+the result. CPU affinity alone did not prevent every stall.
+
+FS-UAE 3.2.35 with QEMU-UAE 3.8.9 can raise a PowerPC exception when
+launching a second PPC executable in the same boot. This also occurred
+when running the same build of WarpUP's Hello World example twice.
+Use a fresh boot per executable to check each program independently.
+
+To check SDL_mixer and SDL_sound in one boot, run
+`playwave cuckoo.wav` first. After it exits, copy the second executable
+with `C:Copy playsound RAM:playsound` and run `RAM:playsound cuckoo.wav`
+from the directory containing the WAV. Check `Echo $RC` immediately
+after each program. This workaround changes the guest memory layout.
+Test direct launches separately when investigating the exception.
+
 ## MorphOS
 
 The MorphOS backend is part of this SDL source tree. It incorporates
