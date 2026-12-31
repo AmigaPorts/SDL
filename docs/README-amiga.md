@@ -50,10 +50,35 @@ optional runtime installation and can be selected explicitly with
 while producing no sound, so audio still needs testing on a working AHI
 installation or real hardware.
 
+For a capture test, set `SDL_HINT_AUDIODRIVER` to `"ahi"` before
+`SDL_Init` if the C runtime does not import the shell environment.
+On a half-duplex AHI unit, pause playback before starting capture and
+pause capture before resuming playback. In `testaudiocapture`, hold the
+left mouse button to record, release it to play back and press Escape to
+quit. A red, green, red sequence checks the state transitions. Verify
+the recorded samples separately, especially with an emulated input.
+
+On OS3 and WarpOS, `checkkeys` exercises the system keymap. Type a
+lowercase letter, a shifted letter and a space, then a Ctrl shortcut.
+The printable keys should produce UTF-8 text events. The shortcut should
+only produce key events. If Shell output takes focus from an RTG window,
+run the test with `Run >NIL: <NIL: SYS:checkkeys >NIL:` from a test
+volume containing the binary at its root.
+
 The existing `build.sh` workflow remains available for the classic native
 library and packaging. CMake is the portable build-system entry point.
 
 ## AmigaOS 4
+
+The OS4 compositing renderer needs `graphics.library` 54. On a stock
+4.1 Final Edition system with version 53, the Video and Render tests
+use software rendering. Test hardware compositing separately on a
+version 54 system.
+
+When a newlib installation contains both the static archive and the
+ELF shared object, CMake consumers whose toolchain disables shared
+libraries use the static archive. The native `sdl2.library` has its
+own SDK and calling convention.
 
 The image defaults to clib2, which builds the static library:
 
