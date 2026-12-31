@@ -720,6 +720,8 @@ const char *SDL_GetPlatform(void)
     return "WarpOS";
 #elif defined(__MORPHOS__)
     return "MorphOS";
+#elif defined(__AMIGAOS3__)
+    return "AmigaOS 3";
 #elif defined(__VITA__)
     return "PlayStation Vita";
 #elif defined(__NGAGE__)
