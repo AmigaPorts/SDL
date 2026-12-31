@@ -3888,6 +3888,12 @@ if(SDL_SHARED)
   if(AMIGAOS4)
     # GCC defaults to -Bstatic for executables, even with newlib.
     target_link_options(SDL2 INTERFACE -use-dynld)
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+      # The OS4 GCC 11.5 libgcc.so has unresolved __gthread_* imports.
+      # Resolve GCC helpers from the archive after the objects, then
+      # resume dynamic linking for newlib and omit the unused libgcc.so.
+      target_link_libraries(SDL2 PUBLIC "-Wl,--as-needed,-Bstatic,-lgcc,-Bdynamic")
+    endif()
   endif()
   target_include_directories(SDL2 PUBLIC
       "$<BUILD_INTERFACE:${SDL2_BINARY_DIR}/include>"

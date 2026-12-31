@@ -103,6 +103,17 @@ docker run --rm -v "$PWD:/work" -w /work \
   cmake --build build-amigaos4-so -j2
 ```
 
+For an ELF client, use newlib too. The AmigaDev toolchain defaults to
+static-only targets, so enable shared libraries in the client project
+after `project()` and before `find_package(SDL2 CONFIG REQUIRED)` with
+`set_property(GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS TRUE)`.
+Link the client to `SDL2::SDL2`. This target selects the dynamic loader
+and resolves GCC helpers from the archive to avoid unresolved
+`__gthread_*` symbols in the GCC 11.5 shared runtime. Make the installed
+`libSDL2-2.33.so` available on `SOBJS:` in the guest. For example, run
+`Assign SOBJS: SDLTEST: ADD` for a test CD named SDLTEST with the shared
+object in its root.
+
 The native AmigaOS 4 `.library` format is a separate option and also requires
 newlib:
 
