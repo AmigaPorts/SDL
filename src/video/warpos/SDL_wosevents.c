@@ -12,7 +12,7 @@
 
 #include "SDL_joystick.h"
 #include "SDL_keyboard.h"
-#include "../../events/SDL_keyboard_c.h"
+#include "../amigaos3/SDL_os3keyboard.h"
 #include "../../joystick/amigaos3/SDL_os3stickmouse.h"
 #include "../amigaos3/SDL_os3events.h"
 #include "../amigaos3/SDL_os3mouse.h"
@@ -20,28 +20,11 @@
 
 extern void WOS_GetInput68k(void);
 
-static struct Library *keymap_base = NULL;
-
 static struct Library *joy_base = NULL;
 static ULONG joy_mask = 0;
 static ULONG joy_state[WOS_JOY_PORTS];
 static SDL_bool joy_fresh = SDL_FALSE;
 static struct OS3_StickMouse *stick_mouse = NULL;
-
-void WOS_InitInput(void)
-{
-    if (!keymap_base) {
-        keymap_base = OpenLibrary((CONST_STRPTR)"keymap.library", 36UL);
-    }
-}
-
-void WOS_QuitInput(void)
-{
-    if (keymap_base) {
-        CloseLibrary(keymap_base);
-        keymap_base = NULL;
-    }
-}
 
 static int WOS_FetchInput(struct MsgPort *port, WOS_InputMsg *msgs, int max, WOS_InputBatch *batch)
 {
@@ -68,7 +51,7 @@ static int WOS_FetchInput(struct MsgPort *port, WOS_InputMsg *msgs, int max, WOS
     args.PP_StackSize = 0;
     args.PP_Regs[PPREG_A0] = (ULONG)port;
     args.PP_Regs[PPREG_A1] = (ULONG)msgs;
-    args.PP_Regs[PPREG_A2] = SDL_IsTextInputActive() ? (ULONG)keymap_base : 0;
+    args.PP_Regs[PPREG_A2] = SDL_IsTextInputActive() ? (ULONG)OS3_KeymapBase : 0;
     args.PP_Regs[PPREG_A3] = read_joy ? (ULONG)&joy : 0;
     args.PP_Regs[PPREG_D0] = (ULONG)max;
     args.PP_Regs[PPREG_D1] = (ULONG)OS3_GetMouseGrab();
@@ -176,30 +159,6 @@ const WOS_InputMsg *WOS_NextInput(WOS_InputBatch *batch, struct MsgPort *port)
         }
     }
     return &batch->msgs[batch->next++];
-}
-
-void WOS_SendText(const WOS_InputMsg *msg)
-{
-    char text[WOS_INPUT_CHARS * 2 + 1];
-    int i, len = 0;
-
-    for (i = 0; i < msg->NumChars; i++) {
-        const UBYTE c = msg->Chars[i];
-
-        if (c < 0x20 || (c >= 0x7F && c < 0xA0)) {
-            return;
-        }
-        if (c < 0x80) {
-            text[len++] = (char)c;
-        } else {
-            text[len++] = (char)(0xC0 | (c >> 6));
-            text[len++] = (char)(0x80 | (c & 0x3F));
-        }
-    }
-    if (len > 0) {
-        text[len] = '\0';
-        SDL_SendKeyboardText(text);
-    }
 }
 
 #endif /* SDL_VIDEO_DRIVER_AMIGAOS3 && WARPUP */

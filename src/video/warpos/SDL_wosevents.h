@@ -1,8 +1,9 @@
 #ifndef SDL_wosevents_h_
 #define SDL_wosevents_h_
 
+#include "../amigaos3/SDL_os3keyboard.h"
+
 #define WOS_INPUT_MAX   20
-#define WOS_INPUT_CHARS 8
 #define WOS_JOY_PORTS   2
 #define WOS_INPUT_DROP  0x10000
 
@@ -12,8 +13,7 @@ typedef struct WOS_InputMsg {
     WORD  MouseX;
     WORD  MouseY;
     UBYTE Repeat;
-    UBYTE NumChars;
-    UBYTE Chars[WOS_INPUT_CHARS];
+    OS3_KeyText Text;
 } WOS_InputMsg;
 
 _Static_assert(sizeof(WOS_InputMsg) == 20, "WOS_InputMsg is shared between the 68k and the PPC");
@@ -43,10 +43,7 @@ typedef struct WOS_JoyRead {
 
 _Static_assert(sizeof(WOS_JoyRead) == 24, "WOS_JoyRead is shared between the 68k and the PPC");
 
-extern void WOS_InitInput(void);
-extern void WOS_QuitInput(void);
 extern const WOS_InputMsg *WOS_NextInput(WOS_InputBatch *batch, struct MsgPort *port);
-extern void WOS_SendText(const WOS_InputMsg *msg);
 extern void WOS_SetJoyPorts(struct Library *lowlevel, ULONG mask);
 extern ULONG WOS_GetJoyState(int port);
 extern void WOS_NewJoyRound(void);

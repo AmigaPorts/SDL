@@ -366,9 +366,7 @@ static int OS3_VideoInit(_THIS)
 
     OS3_InitMouse();
     OS3_InitKeyboard();
-#if defined(WARPUP)
-    WOS_InitInput();
-#endif
+    OS3_InitInput();
 
     return 0;
 }
@@ -377,9 +375,7 @@ static void OS3_VideoQuit(_THIS)
 {
     int i;
 
-#if defined(WARPUP)
-    WOS_QuitInput();
-#endif
+    OS3_QuitInput();
     OS3_QuitMouse();
 
     for (i = 0; i < _this->num_displays; i++) {

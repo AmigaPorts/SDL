@@ -24,6 +24,8 @@
 #include "SDL_os3window.h"
 #if defined(WARPUP)
 #include "../warpos/SDL_wosevents.h"
+#else
+#include "SDL_os3keyboard_68k.h"
 #endif
 #include "../../events/SDL_events_c.h"
 #include "../../events/SDL_keyboard_c.h"
@@ -276,6 +278,30 @@ struct Window *OS3_GetFocusWindow(void)
     return data ? data->window : NULL;
 }
 
+static void OS3_SendText(const OS3_KeyText *msg)
+{
+    char text[OS3_INPUT_CHARS * 2 + 1];
+    int i, len = 0;
+
+    for (i = 0; i < msg->NumChars; i++) {
+        const UBYTE c = msg->Chars[i];
+
+        if (c < 0x20 || (c >= 0x7F && c < 0xA0)) {
+            return;
+        }
+        if (c < 0x80) {
+            text[len++] = (char)c;
+        } else {
+            text[len++] = (char)(0xC0 | (c >> 6));
+            text[len++] = (char)(0x80 | (c & 0x3F));
+        }
+    }
+    if (len > 0) {
+        text[len] = '\0';
+        SDL_SendKeyboardText(text);
+    }
+}
+
 void OS3_PumpEvents(_THIS)
 {
     SDL_Window      *sdlwin;
@@ -285,6 +311,7 @@ void OS3_PumpEvents(_THIS)
     const WOS_InputMsg *input;
 #else
     struct IntuiMessage *imsg;
+    OS3_KeyText text;
 #endif
     ULONG  class;
     UWORD  code;
@@ -343,12 +370,13 @@ void OS3_PumpEvents(_THIS)
                 mousey = intuiwin->TopEdge;
             }
 
-            /* CRITICAL: reply immediately so Intuition can reuse the message */
-            ReplyMsg((struct Message *)imsg);
             if (class == IDCMP_RAWKEY && (code & OS3_GRAB_KEY)) {
                 class = IDCMP_MOUSEBUTTONS;
                 code &= OS3_GRAB_KEY - 1;
+            } else if (class == IDCMP_RAWKEY) {
+                OS3_MapText(SDL_IsTextInputActive() ? OS3_KeymapBase : NULL, imsg, &text);
             }
+            ReplyMsg((struct Message *)imsg);
 #endif
 
             /* Now process the copied data */
@@ -359,7 +387,9 @@ void OS3_PumpEvents(_THIS)
                 }
                 OS3_HandleRawKey(sdlwin, code);
 #if defined(WARPUP)
-                WOS_SendText(input);
+                OS3_SendText(&input->Text);
+#else
+                OS3_SendText(&text);
 #endif
                 break;
 
