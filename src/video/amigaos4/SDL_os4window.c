@@ -849,6 +849,7 @@ void OS4_SetWindowFullscreen(_THIS, SDL_Window *window, SDL_VideoDisplay *displa
     data->syswin = OS4_CreateSystemWindow(_this, window, fullscreen ? display : NULL);
 
     if (data->syswin) {
+        OS4_SetWindowTitle(_this, window);
         OS4_CreateControls(_this, window);
 
         if (window->flags & SDL_WINDOW_HIDDEN) {
@@ -1223,6 +1224,7 @@ OS4_RecreateWindow(_THIS, SDL_Window *window)
     data->syswin = OS4_CreateSystemWindow(_this, window, NULL);
 
     if (data->syswin) {
+        OS4_SetWindowTitle(_this, window);
         OS4_CreateControls(_this, window);
 
         // Make sure the new window is active
