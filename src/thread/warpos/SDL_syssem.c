@@ -3,6 +3,7 @@
 #if SDL_THREAD_WARPOS
 
 #include "SDL_thread.h"
+#include "SDL_atomic.h"
 
 #pragma pack(push,2)
 #include <exec/types.h>
@@ -27,7 +28,10 @@ typedef struct WOS_SemWaiter
 
 struct SDL_semaphore
 {
-    struct SignalSemaphorePPC lock;
+    /* A second WarpUP wait queue for this lock can stall timed waiters
+       under contention. Only hold the lock while updating semaphore
+       state, never across WaitTime. */
+    SDL_SpinLock lock;
     Uint32 count;
     WOS_SemWaiter *head;
     WOS_SemWaiter *tail;
@@ -71,21 +75,13 @@ SDL_sem *SDL_CreateSemaphore(Uint32 initial_value)
         SDL_OutOfMemory();
         return NULL;
     }
-    if (!InitSemaphorePPC(&sem->lock)) {
-        SDL_free(sem);
-        SDL_SetError("InitSemaphorePPC failed");
-        return NULL;
-    }
     sem->count = initial_value;
     return sem;
 }
 
 void SDL_DestroySemaphore(SDL_sem *sem)
 {
-    if (sem) {
-        FreeSemaphorePPC(&sem->lock);
-        SDL_free(sem);
-    }
+    SDL_free(sem);
 }
 
 int SDL_SemTryWait(SDL_sem *sem)
@@ -95,12 +91,12 @@ int SDL_SemTryWait(SDL_sem *sem)
     if (!sem) {
         return SDL_InvalidParamError("sem");
     }
-    ObtainSemaphorePPC(&sem->lock);
+    SDL_AtomicLock(&sem->lock);
     if (sem->count > 0) {
         sem->count--;
         result = 0;
     }
-    ReleaseSemaphorePPC(&sem->lock);
+    SDL_AtomicUnlock(&sem->lock);
     return result;
 }
 
@@ -115,20 +111,20 @@ int SDL_SemWaitTimeout(SDL_sem *sem, Uint32 timeout)
         return SDL_InvalidParamError("sem");
     }
 
-    ObtainSemaphorePPC(&sem->lock);
+    SDL_AtomicLock(&sem->lock);
     if (sem->count > 0) {
         sem->count--;
-        ReleaseSemaphorePPC(&sem->lock);
+        SDL_AtomicUnlock(&sem->lock);
         return 0;
     }
     if (timeout == 0) {
-        ReleaseSemaphorePPC(&sem->lock);
+        SDL_AtomicUnlock(&sem->lock);
         return SDL_MUTEX_TIMEDOUT;
     }
 
     sigbit = AllocSignalPPC(-1);
     if (sigbit == -1) {
-        ReleaseSemaphorePPC(&sem->lock);
+        SDL_AtomicUnlock(&sem->lock);
         return SDL_SetError("AllocSignalPPC failed");
     }
     if (timeout != SDL_MUTEX_MAXWAIT) {
@@ -164,11 +160,11 @@ int SDL_SemWaitTimeout(SDL_sem *sem, Uint32 timeout)
                 wait_us = (ULONG)(deadline - now);
             }
         }
-        ReleaseSemaphorePPC(&sem->lock);
+        SDL_AtomicUnlock(&sem->lock);
         WaitTime(w.sigmask, wait_us);
-        ObtainSemaphorePPC(&sem->lock);
+        SDL_AtomicLock(&sem->lock);
     }
-    ReleaseSemaphorePPC(&sem->lock);
+    SDL_AtomicUnlock(&sem->lock);
 
     SetSignalPPC(0, w.sigmask);
     FreeSignalPPC(sigbit);
@@ -188,9 +184,9 @@ Uint32 SDL_SemValue(SDL_sem *sem)
         SDL_InvalidParamError("sem");
         return 0;
     }
-    ObtainSemaphorePPC(&sem->lock);
+    SDL_AtomicLock(&sem->lock);
     value = sem->count;
-    ReleaseSemaphorePPC(&sem->lock);
+    SDL_AtomicUnlock(&sem->lock);
     return value;
 }
 
@@ -201,7 +197,7 @@ int SDL_SemPost(SDL_sem *sem)
     if (!sem) {
         return SDL_InvalidParamError("sem");
     }
-    ObtainSemaphorePPC(&sem->lock);
+    SDL_AtomicLock(&sem->lock);
     w = sem->head;
     if (w) {
         sem->head = w->next;
@@ -213,7 +209,7 @@ int SDL_SemPost(SDL_sem *sem)
     } else {
         sem->count++;
     }
-    ReleaseSemaphorePPC(&sem->lock);
+    SDL_AtomicUnlock(&sem->lock);
     return 0;
 }
 
