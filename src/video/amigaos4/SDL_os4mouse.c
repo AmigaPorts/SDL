@@ -23,6 +23,7 @@
 #ifdef SDL_VIDEO_DRIVER_AMIGAOS4
 
 #include <proto/exec.h>
+#include <proto/graphics.h>
 #include <proto/intuition.h>
 #include <intuition/pointerclass.h>
 
@@ -46,11 +47,8 @@ typedef struct SDL_CursorData
     ULONG type;
     Object *object;
     Uint32 *imageData;
+    struct BitMap *fallbackBitMap;
 } SDL_CursorData;
-
-static UWORD fallbackPointerData[2 * 16] = { 0 };
-
-static struct BitMap fallbackPointerBitMap = { 2, 16, 0, 2, 0, { (PLANEPTR)fallbackPointerData, (PLANEPTR)(fallbackPointerData + 16) } };
 
 OS4_GlobalMouseState globalMouseState;
 
@@ -58,12 +56,11 @@ static Uint32
 OS4_GetDoubleClickTimeInMillis(_THIS)
 {
     struct Preferences preferences;
-    Uint32 interval;
 
     IIntuition->GetPrefs(&preferences, sizeof(preferences));
 
-    interval = preferences.DoubleClick.Seconds * 1000 +
-               preferences.DoubleClick.Microseconds / 1000;
+    const Uint32 interval = preferences.DoubleClick.Seconds * 1000 +
+                            preferences.DoubleClick.Microseconds / 1000;
 
     dprintf("Doubleclick time %u ms\n", interval);
 
@@ -146,6 +143,73 @@ OS4_CopyImageData(SDL_Surface *surface)
     return buffer;
 }
 
+static struct BitMap *OS4_CreateFallbackBitMap(SDL_Surface *surface, uint16 wordWidth)
+{
+    enum EPen {
+        background = 0,
+        middle = 1,
+        dark = 2,
+        light = 3
+    };
+
+    struct BitMap *bitmap = IGraphics->AllocBitMap(wordWidth * 16, surface->h, 2, BMF_CLEAR, NULL);
+
+    if (!bitmap) {
+        SDL_SetError("Failed to allocate fallback bitmap");
+        return NULL;
+    }
+
+    if (SDL_MUSTLOCK(surface)) {
+        SDL_LockSurface(surface);
+    }
+
+    struct RastPort rp;
+    IGraphics->InitRastPort(&rp);
+    rp.BitMap = bitmap;
+
+    Uint8 *source = surface->pixels;
+
+    for (int y = 0; y < surface->h; y++) {
+        for (int x = 0; x < surface->w; x++) {
+            // BitMap was cleared with pen 0. Use pens 1-3 to
+            // approximate the given surface
+            const int offset = x * 4;
+            const Uint8 a = source[offset];
+            if (a < 128) {
+                continue;
+            }
+
+            const Uint8 r = source[offset + 1];
+            const Uint8 g = source[offset + 2];
+            const Uint8 b = source[offset + 3];
+            const float total = (r + g + b) / 765.0f;
+
+            ULONG pen;
+
+            if (total < 0.33f) {
+                pen = dark;
+            } else if (total < 0.66f) {
+                pen = middle;
+            } else {
+                pen = light;
+            }
+
+            IGraphics->SetAPen(&rp, pen);
+
+            if (IGraphics->WritePixel(&rp, x, y) != 0) {
+                dprintf("WritePixel failed\n");
+            }
+        }
+        source += surface->pitch;
+    }
+
+    if (SDL_MUSTLOCK(surface)) {
+        SDL_UnlockSurface(surface);
+    }
+
+    return bitmap;
+}
+
 static SDL_Cursor *
 OS4_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y)
 {
@@ -175,15 +239,24 @@ OS4_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y)
         return NULL;
     }
 
-    /* We need to pass some compatibility parameters
-    even though we are going to use just ARGB pointer */
+    const uint16 wordWidth = (surface->w + 15) / 16;
+
+    struct BitMap *fallbackBitMap = OS4_CreateFallbackBitMap(surface, wordWidth);
+
+    if (!fallbackBitMap) {
+        SDL_free(buffer);
+        SDL_free(cursor->driverdata);
+        SDL_free(cursor);
+        return NULL;
+    }
+
     Object *object = IIntuition->NewObject(
         NULL,
         POINTERCLASS,
-        POINTERA_BitMap, &fallbackPointerBitMap,
-        POINTERA_XOffset, hot_x,
-        POINTERA_YOffset, hot_y,
-        POINTERA_WordWidth, 1,
+        POINTERA_BitMap, fallbackBitMap,
+        POINTERA_XOffset, -hot_x,
+        POINTERA_YOffset, -hot_y,
+        POINTERA_WordWidth, wordWidth,
         POINTERA_XResolution, POINTERXRESN_SCREENRES,
         POINTERA_YResolution, POINTERYRESN_SCREENRES,
         POINTERA_ImageData, buffer,
@@ -196,6 +269,7 @@ OS4_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y)
         SDL_free(buffer);
         SDL_free(cursor->driverdata);
         SDL_free(cursor);
+        IGraphics->FreeBitMap(fallbackBitMap);
         return NULL;
     }
 
@@ -203,6 +277,7 @@ OS4_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y)
     SDL_CursorData *data = cursor->driverdata;
     data->object = object;
     data->imageData = buffer;
+    data->fallbackBitMap = fallbackBitMap;
 
     return cursor;
 }
@@ -434,6 +509,11 @@ OS4_FreeCursor(SDL_Cursor *cursor)
     if (data->imageData) {
         SDL_free(data->imageData);
         data->imageData = NULL;
+    }
+
+    if (data->fallbackBitMap) {
+        IGraphics->FreeBitMap(data->fallbackBitMap);
+        data->fallbackBitMap = NULL;
     }
 
     SDL_free(data);
