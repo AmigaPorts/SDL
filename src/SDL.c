@@ -27,6 +27,11 @@
 #elif !defined(__WINRT__)
 #include <unistd.h> /* _exit(), etc. */
 #endif
+
+/* On AmigaOS 3.x, IEEE math library bases (MathIeeeSingBasBase etc.)
+ * are defined in libstubs.a and auto-opened by libnix's __initlibraries().
+ * Programs MUST link with -lstubs -lm for float operations to work.
+ * See ADCD ch.35 and crash-pattern: float division on 68030 without FPU. */
 #if defined(__OS2__)
 #include "core/os2/SDL_os2.h"
 #endif
@@ -39,6 +44,10 @@
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
+#endif
+
+#ifdef __MORPHOS__
+#include <proto/exec.h>
 #endif
 
 /* Initialization code for SDL */
@@ -104,6 +113,15 @@ SDL_NORETURN void SDL_ExitProcess(int exitcode)
     exit(exitcode);
 #elif defined(__HAIKU__)  /* Haiku has _Exit, but it's not marked noreturn. */
     _exit(exitcode);
+#elif defined(__MORPHOS__)
+    extern void (*morphos_exit)(int exitcode);
+    /* NULL for apps linked with an old libSDL2.a or with libSDL2-nc.a */
+    if (morphos_exit) {
+        morphos_exit(exitcode);
+    }
+    for (;;) {
+        Wait(0);
+    }
 #elif defined(HAVE__EXIT) /* Upper case _Exit() */
     _Exit(exitcode);
 #else
@@ -213,12 +231,55 @@ static void SDL_QuitMainThread(void)
     SDL_main_thread_initialized = SDL_FALSE;
 }
 
+#if defined(__AMIGAOS3__)
+static SDL_threadID SDL_exit_thread = 0;
+
+#if !defined(WARPUP)
+__attribute__((destructor))
+#endif
+static void SDL_QuitAtExit(void)
+{
+    if (SDL_ThreadID() != SDL_exit_thread) {
+        return;
+    }
+#if !defined(SDL_TIMERS_DISABLED) && !defined(SDL_TIMER_DUMMY)
+    SDL_TimerQuit();
+#endif
+#ifndef SDL_AUDIO_DISABLED
+    if (!SDL_WasInit(SDL_INIT_AUDIO)) {
+        SDL_AudioQuit();
+    }
+#endif
+#ifndef SDL_VIDEO_DISABLED
+    if (!SDL_WasInit(SDL_INIT_VIDEO)) {
+        SDL_VideoQuit();
+    }
+#endif
+    if (SDL_WasInit(0)) {
+        SDL_Quit();
+    }
+}
+
+#if defined(WARPUP)
+static void *const SDL_exit_entry[2] __attribute__((section(".fini"), used)) = { (void *)SDL_QuitAtExit, (void *)205 };
+#endif
+
+void SDL_EnableQuitAtExit(void)
+{
+    if (!SDL_exit_thread) {
+        SDL_exit_thread = SDL_ThreadID();
+    }
+}
+#endif
+
 int SDL_InitSubSystem(Uint32 flags)
 {
     Uint32 flags_initialized = 0;
 
 #if defined(__AMIGAOS4__)
     OS4_INIT();
+#elif defined(__MORPHOS__)
+    SDL_InitMainThread();
 #endif
 
     if (!SDL_MainIsReady) {
@@ -227,6 +288,10 @@ int SDL_InitSubSystem(Uint32 flags)
 
     /* Clear the error message */
     SDL_ClearError();
+
+#if defined(__AMIGAOS3__)
+    SDL_EnableQuitAtExit();
+#endif
 
 #ifdef SDL_USE_LIBDBUS
     SDL_DBus_Init();
@@ -381,7 +446,7 @@ int SDL_InitSubSystem(Uint32 flags)
         }
         SDL_PrivateSubsystemRefCountIncr(SDL_INIT_SENSOR);
         flags_initialized |= SDL_INIT_SENSOR;
-#else
+#elif !defined(__MORPHOS__)
         SDL_SetError("SDL not built with sensor support");
         goto quit_and_error;
 #endif
@@ -651,6 +716,12 @@ const char *SDL_GetPlatform(void)
     return "PlayStation Portable";
 #elif defined(__AMIGAOS4__)
     return "AmigaOS 4";
+#elif defined(WARPUP)
+    return "WarpOS";
+#elif defined(__MORPHOS__)
+    return "MorphOS";
+#elif defined(__AMIGAOS3__)
+    return "AmigaOS 3";
 #elif defined(__VITA__)
     return "PlayStation Vita";
 #elif defined(__NGAGE__)

@@ -132,6 +132,14 @@ static const AudioBootStrap *const bootstrap[] = {
 #ifdef SDL_AUDIO_DRIVER_OS2
     &OS2AUDIO_bootstrap,
 #endif
+#ifdef SDL_AUDIO_DRIVER_PAULA
+    &OS3PAULA_bootstrap,
+#endif
+#if defined(SDL_AUDIO_DRIVER_AHI) && defined(__MORPHOS__)
+    &AHIAUD_bootstrap,
+#elif defined(SDL_AUDIO_DRIVER_AHI)
+    &OS3AHI_bootstrap,
+#endif
 #ifdef SDL_AUDIO_DRIVER_DISK
     &DISKAUDIO_bootstrap,
 #endif
@@ -965,6 +973,10 @@ int SDL_AudioInit(const char *driver_name)
 {
     int i;
     SDL_bool initialized = SDL_FALSE, tried_to_init = SDL_FALSE;
+
+#if defined(__AMIGAOS3__)
+    SDL_EnableQuitAtExit();
+#endif
 
     if (SDL_GetCurrentAudioDriver()) {
         SDL_AudioQuit(); /* shutdown driver if already running. */

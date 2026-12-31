@@ -88,7 +88,9 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+#ifndef __MORPHOS__
     (void)signal(SIGSEGV, SIG_DFL);
+#endif
     for (i = 0; i < NUMTHREADS; i++) {
         char name[64];
         (void)SDL_snprintf(name, sizeof(name), "Parent%d", i);

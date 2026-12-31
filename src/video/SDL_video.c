@@ -143,6 +143,9 @@ static VideoBootStrap *bootstrap[] = {
 #ifdef SDL_VIDEO_DRIVER_AMIGAOS4
     &OS4_bootstrap,
 #endif
+#ifdef SDL_VIDEO_DRIVER_MORPHOS
+    &MORPHOS_bootstrap,
+#endif
 #ifdef SDL_VIDEO_DRIVER_QNX
     &QNX_bootstrap,
 #endif
@@ -152,6 +155,9 @@ static VideoBootStrap *bootstrap[] = {
 #endif
 #ifdef SDL_VIDEO_DRIVER_NGAGE
     &NGAGE_bootstrap,
+#endif
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS3
+    &OS3_bootstrap,
 #endif
 #ifdef SDL_VIDEO_DRIVER_OFFSCREEN
     &OFFSCREEN_bootstrap,
@@ -1333,6 +1339,10 @@ int SDL_SetWindowDisplayMode(SDL_Window *window, const SDL_DisplayMode *mode)
     if (FULLSCREEN_VISIBLE(window) && (window->flags & SDL_WINDOW_FULLSCREEN_DESKTOP) != SDL_WINDOW_FULLSCREEN_DESKTOP) {
         SDL_DisplayMode fullscreen_mode;
         if (SDL_GetWindowDisplayMode(window, &fullscreen_mode) == 0) {
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS3
+            SDL_VideoDisplay *display = SDL_GetDisplayForWindow(window);
+            const SDL_DisplayMode previous_mode = display->current_mode;
+#endif
             if (SDL_SetDisplayModeForDisplay(SDL_GetDisplayForWindow(window), &fullscreen_mode) == 0) {
 #ifndef __ANDROID__
                 /* Android may not resize the window to exactly what our fullscreen mode is, especially on
@@ -1342,7 +1352,18 @@ int SDL_SetWindowDisplayMode(SDL_Window *window, const SDL_DisplayMode *mode)
                  */
                 SDL_SendWindowEvent(window, SDL_WINDOWEVENT_RESIZED, fullscreen_mode.w, fullscreen_mode.h);
 #endif
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS3
+                if (_this->SetWindowFullscreen &&
+                    SDL_memcmp(&previous_mode, &display->current_mode, sizeof(previous_mode)) != 0) {
+                    _this->SetWindowFullscreen(_this, window, display, SDL_TRUE);
+                    SDL_OnWindowResized(window);
+                }
+#endif
             }
+#if defined(__MORPHOS__)
+            // Force window on new screen
+            _this->SetWindowFullscreen(_this, window, SDL_GetDisplayForWindow(window), SDL_TRUE);
+#endif
         }
     }
 #endif
@@ -1620,7 +1641,7 @@ static int SDL_UpdateFullscreenMode(SDL_Window *window, SDL_bool fullscreen)
     return 0;
 }
 
-#ifdef __AMIGAOS4__
+#if defined(__AMIGAOS4__) || defined(SDL_VIDEO_DRIVER_AMIGAOS3)
     /* Without this hack, SDL would trigger us to open a window before screen which causes unnecessary
     work, because then we would have to close the window first and re-open it on the custom screen */
     #define CREATE_FLAGS \
@@ -1879,6 +1900,9 @@ on the backend side, after we know the screen size. */
     }
     _this->windows = window;
 
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS3
+    window->is_hiding = (flags & SDL_WINDOW_HIDDEN) ? SDL_TRUE : SDL_FALSE;
+#endif
 #if defined(__AMIGAOS4__)
     if (flags & SDL_WINDOW_FULLSCREEN) {
         /* Create screen before window */
@@ -1898,6 +1922,9 @@ on the backend side, after we know the screen size. */
         SDL_DestroyWindow(window);
         return NULL;
     }
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS3
+    window->is_hiding = SDL_FALSE;
+#endif
 
     /* Clear minimized if not on windows, only windows handles it at create rather than FinishWindowCreation,
      * but it's important or window focus will get broken on windows!
@@ -2785,6 +2812,9 @@ static SDL_bool ShouldAttemptTextureFramebuffer(void)
 #if defined(__EMSCRIPTEN__)
         attempt_texture_framebuffer = SDL_FALSE;
 #endif
+#if defined(__MORPHOS__)
+		attempt_texture_framebuffer = SDL_FALSE;
+#endif
     }
     return attempt_texture_framebuffer;
 }
@@ -3324,7 +3354,9 @@ void SDL_OnWindowFocusGained(SDL_Window *window)
 
 static SDL_bool ShouldMinimizeOnFocusLoss(SDL_Window *window)
 {
+#ifndef __MORPHOS__
     const char *hint;
+#endif
 
     if (!(window->flags & SDL_WINDOW_FULLSCREEN) || window->is_destroying) {
         return SDL_FALSE;
@@ -3347,6 +3379,7 @@ static SDL_bool ShouldMinimizeOnFocusLoss(SDL_Window *window)
     }
 #endif
 
+#ifndef __MORPHOS__
     /* Real fullscreen windows should minimize on focus loss so the desktop video mode is restored */
     hint = SDL_GetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS);
     if (!hint || !*hint || SDL_strcasecmp(hint, "auto") == 0) {
@@ -3357,6 +3390,8 @@ static SDL_bool ShouldMinimizeOnFocusLoss(SDL_Window *window)
             return SDL_TRUE;
         }
     }
+#endif
+
     return SDL_GetHintBoolean(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, SDL_FALSE);
 }
 
@@ -3425,7 +3460,12 @@ void SDL_DestroyWindow(SDL_Window *window)
     /* Make no context current if this is the current context window */
     if (window->flags & SDL_WINDOW_OPENGL) {
         if (_this->current_glwin == window) {
+#ifdef __MORPHOS__
+            // Hack to kill context before destroy window (in case when user doesnt call SDL_GL_DeleteContext !)
+            SDL_GL_DeleteContext(_this->current_glctx);
+#else
             SDL_GL_MakeCurrent(window, NULL);
+#endif
         }
     }
 

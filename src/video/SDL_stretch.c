@@ -23,6 +23,9 @@
 #include "SDL_video.h"
 #include "SDL_blit.h"
 #include "SDL_render.h"
+#ifdef WARPUP
+#include "warpos/SDL_wosblit.h"
+#endif
 
 static int SDL_LowerSoftStretchNearest(SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, const SDL_Rect *dstrect);
 static int SDL_LowerSoftStretchLinear(SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, const SDL_Rect *dstrect);
@@ -809,6 +812,12 @@ int SDL_LowerSoftStretchLinear(SDL_Surface *s, const SDL_Rect *srcrect,
     Uint32 *src = (Uint32 *)((Uint8 *)s->pixels + srcrect->x * 4 + srcrect->y * src_pitch);
     Uint32 *dst = (Uint32 *)((Uint8 *)d->pixels + dstrect->x * 4 + dstrect->y * dst_pitch);
 
+#ifdef WARPUP
+    if (WOS_StretchLinear(s, srcrect, d, dstrect, SDL_FALSE)) {
+        return 0;
+    }
+#endif
+
 #if defined(HAVE_NEON_INTRINSICS)
     if (ret == -1 && hasNEON()) {
         ret = scale_mat_NEON(src, src_w, src_h, src_pitch, dst, dst_w, dst_h, dst_pitch);
@@ -909,6 +918,58 @@ static int scale_mat_nearest_3(const Uint32 *src_ptr, int src_w, int src_h, int 
     return 0;
 }
 
+#ifdef WARPUP
+static int scale_mat_nearest_4(const Uint32 *src_ptr, int src_w, int src_h, int src_pitch,
+                               Uint32 *dst, int dst_w, int dst_h, int dst_pitch)
+{
+    const Uint32 incx = ((Uint32)src_w << 16) / (Uint32)dst_w;
+    const Uint32 incy = ((Uint32)src_h << 16) / (Uint32)dst_h;
+    const int dst_gap = dst_pitch - 4 * dst_w;
+    Uint32 posy = incy / 2;
+
+    while (dst_h--) {
+        const Uint32 *src = (const Uint32 *)((const Uint8 *)src_ptr + (posy >> 16) * (Uint32)src_pitch);
+        Uint32 posx = incx / 2;
+        int n = dst_w;
+
+        while (((uintptr_t)dst & 31) && n) {
+            *dst++ = src[posx >> 16];
+            posx += incx;
+            --n;
+        }
+        while (n >= 8) {
+            const Uint32 p0 = src[posx >> 16];
+            const Uint32 p1 = src[(posx += incx) >> 16];
+            const Uint32 p2 = src[(posx += incx) >> 16];
+            const Uint32 p3 = src[(posx += incx) >> 16];
+            const Uint32 p4 = src[(posx += incx) >> 16];
+            const Uint32 p5 = src[(posx += incx) >> 16];
+            const Uint32 p6 = src[(posx += incx) >> 16];
+            const Uint32 p7 = src[(posx += incx) >> 16];
+
+            __asm__ __volatile__("dcbz 0,%0" : : "r" (dst) : "memory");
+            dst[0] = p0;
+            dst[1] = p1;
+            dst[2] = p2;
+            dst[3] = p3;
+            dst[4] = p4;
+            dst[5] = p5;
+            dst[6] = p6;
+            dst[7] = p7;
+            posx += incx;
+            dst += 8;
+            n -= 8;
+        }
+        while (n--) {
+            *dst++ = src[posx >> 16];
+            posx += incx;
+        }
+        posy += incy;
+        dst = (Uint32 *)((Uint8 *)dst + dst_gap);
+    }
+    return 0;
+}
+#else
 static int scale_mat_nearest_4(const Uint32 *src_ptr, int src_w, int src_h, int src_pitch,
                                Uint32 *dst, int dst_w, int dst_h, int dst_pitch)
 {
@@ -928,6 +989,7 @@ static int scale_mat_nearest_4(const Uint32 *src_ptr, int src_w, int src_h, int 
     }
     return 0;
 }
+#endif
 
 int SDL_LowerSoftStretchNearest(SDL_Surface *s, const SDL_Rect *srcrect,
                                 SDL_Surface *d, const SDL_Rect *dstrect)

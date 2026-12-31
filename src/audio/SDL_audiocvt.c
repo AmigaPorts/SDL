@@ -196,6 +196,101 @@ static Sint32 ResamplerPadding(const Sint32 inrate, const Sint32 outrate)
     return RESAMPLER_SAMPLES_PER_ZERO_CROSSING;
 }
 
+#ifdef WARPUP
+#define WOS_TAPS (RESAMPLER_FILTER_SIZE / RESAMPLER_SAMPLES_PER_ZERO_CROSSING + 1)
+
+static int WOS_SetTaps(float *taps, int index, float interpolation)
+{
+    int n = 0;
+
+    for (; index < RESAMPLER_FILTER_SIZE; index += RESAMPLER_SAMPLES_PER_ZERO_CROSSING) {
+        taps[n++] = ResamplerFilter[index] + (interpolation * ResamplerFilterDifference[index]);
+    }
+    return n;
+}
+
+static int WOS_ResampleAudio(const int chans, const int inrate, const int outrate,
+                             const float *lpadding, const float *rpadding,
+                             const float *inbuf, const int inframes,
+                             float *outbuf, const int outframes)
+{
+    const int paddinglen = ResamplerPadding(inrate, outrate);
+    int a = inrate, b = outrate, phases, advance, phase, i, j, chan;
+
+    while (b) {
+        const int rest = a % b;
+        a = b;
+        b = rest;
+    }
+    phases = outrate / a;
+    advance = inrate / a;
+    for (phase = 0; phase < phases && phase < outframes; phase++) {
+        const int srcfraction = (int)(((Sint64)phase) * inrate % outrate);
+        const float interpolation1 = ((float)srcfraction) / ((float)outrate);
+        int srcindex = (int)((Sint64)phase * inrate / outrate);
+        float left[WOS_TAPS], right[WOS_TAPS];
+        const int lefts = WOS_SetTaps(left, ((Sint32)srcfraction) * RESAMPLER_SAMPLES_PER_ZERO_CROSSING / outrate, interpolation1);
+        const int rights = WOS_SetTaps(right, ((Sint32)(outrate - srcfraction)) * RESAMPLER_SAMPLES_PER_ZERO_CROSSING / outrate, 1.0f - interpolation1);
+
+        for (i = phase; i < outframes; i += phases, srcindex += advance) {
+            float *dst = outbuf + i * chans;
+
+            if (srcindex - lefts < -1 || srcindex + rights >= inframes) {
+                for (chan = 0; chan < chans; chan++) {
+                    float outsample = 0.0f;
+
+                    for (j = 0; j < lefts; j++) {
+                        const int srcframe = srcindex - j;
+                        const float insample = (srcframe < 0) ? lpadding[((paddinglen + srcframe) * chans) + chan] : inbuf[(srcframe * chans) + chan];
+                        outsample += insample * left[j];
+                    }
+                    for (j = 0; j < rights; j++) {
+                        const int srcframe = srcindex + 1 + j;
+                        const float insample = (srcframe >= inframes) ? rpadding[((srcframe - inframes) * chans) + chan] : inbuf[(srcframe * chans) + chan];
+                        outsample += insample * right[j];
+                    }
+                    dst[chan] = outsample;
+                }
+            } else if (chans == 2) {
+                const float *src = inbuf + srcindex * 2;
+                float first = 0.0f, second = 0.0f;
+
+                for (j = 0; j < lefts; j++) {
+                    first += src[0] * left[j];
+                    second += src[1] * left[j];
+                    src -= 2;
+                }
+                src = inbuf + srcindex * 2 + 2;
+                for (j = 0; j < rights; j++) {
+                    first += src[0] * right[j];
+                    second += src[1] * right[j];
+                    src += 2;
+                }
+                dst[0] = first;
+                dst[1] = second;
+            } else {
+                for (chan = 0; chan < chans; chan++) {
+                    const float *src = inbuf + srcindex * chans + chan;
+                    float outsample = 0.0f;
+
+                    for (j = 0; j < lefts; j++) {
+                        outsample += *src * left[j];
+                        src -= chans;
+                    }
+                    src = inbuf + (srcindex + 1) * chans + chan;
+                    for (j = 0; j < rights; j++) {
+                        outsample += *src * right[j];
+                        src += chans;
+                    }
+                    dst[chan] = outsample;
+                }
+            }
+        }
+    }
+    return outframes * chans * (int)sizeof(float);
+}
+#endif
+
 /* lpadding and rpadding are expected to be buffers of (ResamplePadding(inrate, outrate) * chans * sizeof(float)) bytes. */
 static int SDL_ResampleAudio(const int chans, const int inrate, const int outrate,
                              const float *lpadding, const float *rpadding,
@@ -217,6 +312,12 @@ static int SDL_ResampleAudio(const int chans, const int inrate, const int outrat
     const int outframes = SDL_min(wantedoutframes, maxoutframes);
     float *dst = outbuf;
     int i, j, chan;
+
+#ifdef WARPUP
+    if (outframes > 0) {
+        return WOS_ResampleAudio(chans, inrate, outrate, lpadding, rpadding, inbuf, inframes, outbuf, outframes);
+    }
+#endif
 
     for (i = 0; i < outframes; i++) {
         const int srcindex = (int)((Sint64)i * inrate / outrate);

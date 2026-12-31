@@ -153,10 +153,16 @@ void SDL_Generic_InitTLSData(void)
 
 SDL_TLSData *SDL_Generic_GetTLSData(void)
 {
-    SDL_threadID thread = SDL_ThreadID();
+    SDL_threadID thread;
     SDL_TLSEntry *entry;
     SDL_TLSData *storage = NULL;
 
+    /* A first error query can precede SDL_Init. Locking a NULL mutex
+       would report another error and recurse into this lookup. */
+    if (!SDL_generic_TLS_mutex) {
+        return NULL;
+    }
+    thread = SDL_ThreadID();
     SDL_LockMutex(SDL_generic_TLS_mutex);
     for (entry = SDL_generic_TLS; entry; entry = entry->next) {
         if (entry->thread == thread) {

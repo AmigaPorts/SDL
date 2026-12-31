@@ -140,6 +140,9 @@ static const SDL_RenderDriver *render_drivers[] = {
 #if SDL_VIDEO_RENDER_VITA_GXM
     &VITA_GXM_RenderDriver,
 #endif
+#ifdef SDL_VIDEO_RENDER_MOS_OVERLAY
+    &MOS_OVERLAY_RenderDriver,
+#endif
 #if SDL_VIDEO_RENDER_SW
     &SW_RenderDriver
 #endif
@@ -249,6 +252,10 @@ static SDL_INLINE void DebugLogRenderCommands(const SDL_RenderCommand *cmd)
 #endif
 }
 
+#ifdef WARPUP
+#define WOS_MAX_RENDER_COMMANDS 128
+#endif
+
 static int FlushRenderCommands(SDL_Renderer *renderer)
 {
     int retval;
@@ -272,6 +279,9 @@ static int FlushRenderCommands(SDL_Renderer *renderer)
         renderer->render_commands = NULL;
     }
     renderer->vertex_data_used = 0;
+#ifdef WARPUP
+    renderer->render_command_count = 0;
+#endif
     renderer->render_command_generation++;
     renderer->color_queued = SDL_FALSE;
     renderer->viewport_queued = SDL_FALSE;
@@ -291,6 +301,11 @@ static int FlushRenderCommandsIfTextureNeeded(SDL_Texture *texture)
 
 static SDL_INLINE int FlushRenderCommandsIfNotBatching(SDL_Renderer *renderer)
 {
+#ifdef WARPUP
+    if (renderer->render_command_count >= WOS_MAX_RENDER_COMMANDS) {
+        return FlushRenderCommands(renderer);
+    }
+#endif
     return renderer->batching ? 0 : FlushRenderCommands(renderer);
 }
 
@@ -358,6 +373,9 @@ static SDL_RenderCommand *AllocateRenderCommand(SDL_Renderer *renderer)
         renderer->render_commands = retval;
     }
     renderer->render_commands_tail = retval;
+#ifdef WARPUP
+    renderer->render_command_count++;
+#endif
 
     return retval;
 }
@@ -938,7 +956,11 @@ static SDL_RenderLineMethod SDL_GetRenderLineMethod(void)
     case 3:
         return SDL_RENDERLINEMETHOD_GEOMETRY;
     default:
+#ifdef WARPUP
+        return SDL_RENDERLINEMETHOD_LINES;
+#else
         return SDL_RENDERLINEMETHOD_POINTS;
+#endif
     }
 }
 
@@ -1099,6 +1121,8 @@ SDL_Renderer *SDL_CreateRenderer(SDL_Window *window, int index, Uint32 flags)
         }
     }
 
+    DBG_Log("SDL_CreateRenderer: driver returned %d", rc);
+
     if (flags & SDL_RENDERER_PRESENTVSYNC) {
         renderer->wanted_vsync = SDL_TRUE;
 
@@ -1107,9 +1131,12 @@ SDL_Renderer *SDL_CreateRenderer(SDL_Window *window, int index, Uint32 flags)
             renderer->info.flags |= SDL_RENDERER_PRESENTVSYNC;
         }
     }
+    DBG_Log("SDL_CreateRenderer: calculating vsync interval");
     SDL_CalculateSimulatedVSyncInterval(renderer, window);
 
+    DBG_Log("SDL_CreateRenderer: verifying draw queue");
     VerifyDrawQueueFunctions(renderer);
+    DBG_Log("SDL_CreateRenderer: draw queue OK");
 
     /* let app/user override batching decisions. */
     if (renderer->always_batch) {
@@ -1118,14 +1145,19 @@ SDL_Renderer *SDL_CreateRenderer(SDL_Window *window, int index, Uint32 flags)
         batching = SDL_GetHintBoolean(SDL_HINT_RENDER_BATCHING, SDL_TRUE);
     }
 
+    DBG_Log("SDL_CreateRenderer: sizeof(SDL_Renderer)=%lu renderer=%p",
+            (unsigned long)sizeof(*renderer), (void*)renderer);
     renderer->batching = batching;
     renderer->magic = &renderer_magic;
     renderer->window = window;
+    DBG_Log("SDL_CreateRenderer: creating target_mutex");
     renderer->target_mutex = SDL_CreateMutex();
+    DBG_Log("SDL_CreateRenderer: setting scale (float)");
     renderer->scale.x = 1.0f;
     renderer->scale.y = 1.0f;
     renderer->dpi_scale.x = 1.0f;
     renderer->dpi_scale.y = 1.0f;
+    DBG_Log("SDL_CreateRenderer: setting rect_index_order");
 
     /* Default value, if not specified by the renderer back-end */
     if (renderer->rect_index_order[0] == 0 && renderer->rect_index_order[1] == 0) {
@@ -1140,18 +1172,29 @@ SDL_Renderer *SDL_CreateRenderer(SDL_Window *window, int index, Uint32 flags)
     /* new textures start at zero, so we start at 1 so first render doesn't flush by accident. */
     renderer->render_command_generation = 1;
 
+    DBG_Log("SDL_CreateRenderer: GetOutputSize fptr=%p driverdata=%p",
+            (void*)(size_t)renderer->GetOutputSize, (void*)renderer->driverdata);
+
     if (renderer->GetOutputSize) {
         int window_w, window_h;
         int output_w, output_h;
+        DBG_Log("SDL_CreateRenderer: calling GetOutputSize...");
         if (renderer->GetOutputSize(renderer, &output_w, &output_h) == 0) {
+            DBG_Log("SDL_CreateRenderer: output=%dx%d, getting window size",
+                    output_w, output_h);
             SDL_GetWindowSize(renderer->window, &window_w, &window_h);
+            DBG_Log("SDL_CreateRenderer: window=%dx%d output=%dx%d",
+                    window_w, window_h, output_w, output_h);
             renderer->dpi_scale.x = (float)window_w / output_w;
             renderer->dpi_scale.y = (float)window_h / output_h;
+            DBG_Log("SDL_CreateRenderer: dpi_scale done");
         }
     }
 
+    DBG_Log("SDL_CreateRenderer: setting relative_scaling");
     renderer->relative_scaling = SDL_GetHintBoolean(SDL_HINT_MOUSE_RELATIVE_SCALING, SDL_TRUE);
 
+    DBG_Log("SDL_CreateRenderer: setting line_method");
     renderer->line_method = SDL_GetRenderLineMethod();
 
     if (SDL_GetWindowFlags(window) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) {
@@ -1162,10 +1205,13 @@ SDL_Renderer *SDL_CreateRenderer(SDL_Window *window, int index, Uint32 flags)
 
     SDL_SetWindowData(window, SDL_WINDOWRENDERDATA, renderer);
 
+    DBG_Log("SDL_CreateRenderer: setting viewport");
     SDL_RenderSetViewport(renderer, NULL);
 
+    DBG_Log("SDL_CreateRenderer: adding event watch");
     SDL_AddEventWatch(SDL_RendererEventWatch, renderer);
 
+    DBG_Log("SDL_CreateRenderer: SUCCESS renderer=%p", (void*)renderer);
     SDL_LogInfo(SDL_LOG_CATEGORY_RENDER,
                 "Created renderer: %s", renderer->info.name);
 
@@ -2724,9 +2770,38 @@ int SDL_RenderClear(SDL_Renderer *renderer)
 /* !!! FIXME: delete all the duplicate code for the integer versions in 2.1,
    !!! FIXME:  making the floating point versions the only available APIs. */
 
+#ifdef WARPUP
+#define WOS_EXACT 0x01000000u
+
+static SDL_INLINE SDL_bool WOS_IsExact(int a, int b)
+{
+    return ((((Uint32)a + WOS_EXACT) | ((Uint32)b + WOS_EXACT)) < 2 * WOS_EXACT) ? SDL_TRUE : SDL_FALSE;
+}
+
+static SDL_INLINE SDL_bool WOS_IsUnscaled(const SDL_Renderer *renderer)
+{
+#if DONT_DRAW_WHILE_HIDDEN
+    if (renderer->hidden) {
+        return SDL_FALSE;
+    }
+#endif
+    return (renderer->scale.x == 1.0f && renderer->scale.y == 1.0f) ? SDL_TRUE : SDL_FALSE;
+}
+#endif
+
 int SDL_RenderDrawPoint(SDL_Renderer *renderer, int x, int y)
 {
     SDL_FPoint fpoint;
+#ifdef WARPUP
+    CHECK_RENDERER_MAGIC(renderer, -1);
+
+    if (renderer->WOS_DrawPoint && WOS_IsExact(x, y) && WOS_IsUnscaled(renderer)) {
+        const int done = renderer->WOS_DrawPoint(renderer, x, y);
+        if (done) {
+            return done < 0 ? done : 0;
+        }
+    }
+#endif
     fpoint.x = (float)x;
     fpoint.y = (float)y;
     return SDL_RenderDrawPointsF(renderer, &fpoint, 1);
@@ -2735,6 +2810,16 @@ int SDL_RenderDrawPoint(SDL_Renderer *renderer, int x, int y)
 int SDL_RenderDrawPointF(SDL_Renderer *renderer, float x, float y)
 {
     SDL_FPoint fpoint;
+#ifdef WARPUP
+    CHECK_RENDERER_MAGIC(renderer, -1);
+
+    if (renderer->WOS_DrawPoint && WOS_IsUnscaled(renderer)) {
+        const int done = renderer->WOS_DrawPoint(renderer, (int)x, (int)y);
+        if (done) {
+            return done < 0 ? done : 0;
+        }
+    }
+#endif
     fpoint.x = x;
     fpoint.y = y;
     return SDL_RenderDrawPointsF(renderer, &fpoint, 1);
@@ -2798,6 +2883,24 @@ int SDL_RenderDrawPoints(SDL_Renderer *renderer,
     if (renderer->scale.x != 1.0f || renderer->scale.y != 1.0f) {
         retval = RenderDrawPointsWithRects(renderer, points, count);
     } else {
+#ifdef WARPUP
+        if (count > 1 && renderer->WOS_AddPoints) {
+            SDL_FPoint first;
+            int done;
+
+            first.x = (float)points->x;
+            first.y = (float)points->y;
+            if (QueueCmdDrawPoints(renderer, &first, 1) < 0) {
+                return -1;
+            }
+            points++;
+            count--;
+            done = renderer->WOS_AddPoints(renderer, points, count);
+            if (done) {
+                return done < 0 ? done : FlushRenderCommandsIfNotBatching(renderer);
+            }
+        }
+#endif
         fpoints = SDL_small_alloc(SDL_FPoint, count, &isstack);
         if (!fpoints) {
             return SDL_OutOfMemory();
@@ -3172,7 +3275,7 @@ int SDL_RenderDrawLinesF(SDL_Renderer *renderer,
     *ptr_indices++ = cur_index + i3; \
     num_indices += 3;
 
-                /* closed polyline, don´t draw twice the point */
+                /* closed polyline, donÂ´t draw twice the point */
                 if (i || is_looping == 0) {
                     ADD_TRIANGLE(4, 5, 6)
                     ADD_TRIANGLE(4, 6, 7)
@@ -3358,6 +3461,15 @@ int SDL_RenderFillRect(SDL_Renderer *renderer, const SDL_Rect *rect)
 
     CHECK_RENDERER_MAGIC(renderer, -1);
 
+#ifdef WARPUP
+    if (rect && renderer->WOS_DrawRect && WOS_IsExact(rect->x, rect->y) && WOS_IsExact(rect->w, rect->h) && WOS_IsUnscaled(renderer)) {
+        const int done = renderer->WOS_DrawRect(renderer, rect->x, rect->y, rect->w, rect->h);
+        if (done) {
+            return done < 0 ? done : 0;
+        }
+    }
+#endif
+
     /* If 'rect' == NULL, then outline the whole surface */
     if (rect) {
         frect.x = (float)rect->x;
@@ -3375,6 +3487,15 @@ int SDL_RenderFillRectF(SDL_Renderer *renderer, const SDL_FRect *rect)
     SDL_FRect frect;
 
     CHECK_RENDERER_MAGIC(renderer, -1);
+
+#ifdef WARPUP
+    if (rect && renderer->WOS_DrawRect && WOS_IsUnscaled(renderer)) {
+        const int done = renderer->WOS_DrawRect(renderer, (int)rect->x, (int)rect->y, (int)rect->w, (int)rect->h);
+        if (done) {
+            return done < 0 ? done : 0;
+        }
+    }
+#endif
 
     /* If 'rect' == NULL, then outline the whole surface */
     if (!rect) {
@@ -4143,6 +4264,11 @@ static int SDLCALL SDL_SW_RenderGeometryRaw(SDL_Renderer *renderer,
     }
 
 end:
+#ifdef WARPUP
+    if (texture) {
+        texture->last_command_generation = renderer->render_command_generation;
+    }
+#endif
     /* Restore */
     SDL_SetRenderDrawBlendMode(renderer, blendMode);
     SDL_SetRenderDrawColor(renderer, r, g, b, a);
@@ -4334,10 +4460,20 @@ static void SDL_RenderSimulateVSync(SDL_Renderer *renderer)
 void SDL_RenderPresent(SDL_Renderer *renderer)
 {
     SDL_bool presented = SDL_TRUE;
+#if defined(SDL_OS3_DEBUG) || defined(SDL_WOS_DEBUG)
+    static int rp_frame = 0;
+    Uint32 rp_t0, rp_t1, rp_t2;
+#endif
 
     CHECK_RENDERER_MAGIC(renderer, );
 
+#if defined(SDL_OS3_DEBUG) || defined(SDL_WOS_DEBUG)
+    rp_t0 = SDL_GetTicks();
+#endif
     FlushRenderCommands(renderer); /* time to send everything to the GPU! */
+#if defined(SDL_OS3_DEBUG) || defined(SDL_WOS_DEBUG)
+    rp_t1 = SDL_GetTicks();
+#endif
 
 #if DONT_DRAW_WHILE_HIDDEN
     /* Don't present while we're hidden */
@@ -4348,6 +4484,16 @@ void SDL_RenderPresent(SDL_Renderer *renderer)
         if (renderer->RenderPresent(renderer) < 0) {
         presented = SDL_FALSE;
     }
+#if defined(SDL_OS3_DEBUG) || defined(SDL_WOS_DEBUG)
+    rp_t2 = SDL_GetTicks();
+    if (rp_frame < 10) {
+        SDL_Log("RP%d: flush=%lu present=%lu total=%lu",
+            rp_frame, (unsigned long)(rp_t1 - rp_t0),
+            (unsigned long)(rp_t2 - rp_t1),
+            (unsigned long)(rp_t2 - rp_t0));
+    }
+    ++rp_frame;
+#endif
 
     if (renderer->simulate_vsync ||
         (!presented && renderer->wanted_vsync)) {

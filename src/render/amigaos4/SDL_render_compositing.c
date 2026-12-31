@@ -1169,6 +1169,10 @@ int OS4_CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, Uint32 flags)
 {
     OS4_RenderData *data;
 
+    if (!IGraphics || IGraphics->Data.LibBase->lib_Version < 54) {
+        return SDL_Unsupported();
+    }
+
     dprintf("Creating renderer for '%s' (flags 0x%x)\n", window->title, flags);
 
     data = (OS4_RenderData *)SDL_calloc(1, sizeof(*data));

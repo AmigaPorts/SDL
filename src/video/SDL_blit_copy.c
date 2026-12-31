@@ -23,6 +23,9 @@
 #include "SDL_video.h"
 #include "SDL_blit.h"
 #include "SDL_blit_copy.h"
+#ifdef WARPUP
+#include "warpos/SDL_wosblit.h"
+#endif
 
 #ifdef __SSE__
 /* This assumes 16-byte aligned src and dst */
@@ -153,7 +156,11 @@ void SDL_BlitCopy(SDL_BlitInfo *info)
 #endif
 
     while (h--) {
+#ifdef WARPUP
+        WOS_CopyRow(dst, src, w);
+#else
         SDL_memcpy(dst, src, w);
+#endif
         src += srcskip;
         dst += dstskip;
     }

@@ -65,6 +65,12 @@
 #include <proto/exec.h>
 #include <exec/exectags.h>
 #endif
+#ifdef __MORPHOS__
+#include <stdlib.h>
+#include <exec/execbase.h>
+#include <exec/system.h>
+#include <proto/exec.h>
+#endif
 
 #if defined(__QNXNTO__)
 #include <sys/syspage.h>
@@ -135,7 +141,7 @@
     !((defined(__MACOSX__) && (defined(__ppc__) || defined(__ppc64__))) || (defined(__OpenBSD__) && defined(__powerpc__))) && \
     !(defined(__FreeBSD__) && defined(__powerpc__)) && \
     !(defined(__LINUX__) && defined(__powerpc__) && defined(HAVE_GETAUXVAL)) && \
-    defined(SDL_ALTIVEC_BLITTERS) && defined(HAVE_SETJMP)
+    defined(SDL_ALTIVEC_BLITTERS) && defined(HAVE_SETJMP) && !defined(__MORPHOS__)
 /* This is the brute force way of detecting instruction sets...
    the idea is borrowed from the libmpeg2 library - thanks!
  */
@@ -370,6 +376,13 @@ static int CPU_haveAltiVec(void)
         IExec->GetCPUInfoTags(GCIT_VectorUnit, &vec_unit, TAG_DONE);
         altivec = (vec_unit == VECTORTYPE_ALTIVEC);
     }
+#elif defined(__MORPHOS__)
+        ULONG has_altivec;
+        if (NewGetSystemAttrs(&has_altivec, sizeof(has_altivec), SYSTEMINFOTYPE_PPC_ALTIVEC, TAG_DONE))
+        {
+          if (has_altivec)
+            altivec = 1;
+        }
 #elif defined(__LINUX__) && defined(__powerpc__) && defined(HAVE_GETAUXVAL)
     altivec = getauxval(AT_HWCAP) & PPC_FEATURE_HAS_ALTIVEC;
 #elif defined(SDL_ALTIVEC_BLITTERS) && defined(HAVE_SETJMP)
@@ -709,6 +722,9 @@ int SDL_GetCPUCount(void)
                             &SDL_CPUCount, sizeof(SDL_CPUCount) );
         }
 #endif
+#ifdef __MORPHOS__
+	NewGetSystemAttrs(&SDL_CPUCount, sizeof(SDL_CPUCount), SYSTEMINFOTYPE_CPUCOUNT, TAG_DONE);
+#endif
 #endif
         /* There has to be at least 1, right? :) */
         if (SDL_CPUCount <= 0) {
@@ -950,6 +966,9 @@ int SDL_GetCPUCacheLineSize(void)
         }
 #elif defined(__FreeBSD__) && defined(CACHE_LINE_SIZE)
         cacheline_size = CACHE_LINE_SIZE;
+#elif defined(__MORPHOS__)
+        extern u_int32_t DataL1LineSize;
+        cacheline_size = DataL1LineSize;
 #endif
     }
     return cacheline_size;
@@ -1175,6 +1194,11 @@ int SDL_GetSystemRAM(void)
             if (_kernel_swi(OS_Memory, &regs, &regs) == NULL) {
                 SDL_SystemRAM = (int)(regs.r[1] * regs.r[2] / (1024 * 1024));
             }
+        }
+#endif
+#ifdef __MORPHOS__
+        if (SDL_SystemRAM <= 0) {
+            SDL_SystemRAM = AvailMem(MEMF_TOTAL) / (1024 * 1024);
         }
 #endif
 #ifdef __VITA__

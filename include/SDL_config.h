@@ -43,10 +43,14 @@
 #include "SDL_config_android.h"
 #elif defined(__OS2__)
 #include "SDL_config_os2.h"
+#elif defined(__MORPHOS__)
+#include "SDL_config_morphos.h"
 #elif defined(__EMSCRIPTEN__)
 #include "SDL_config_emscripten.h"
 #elif defined(__NGAGE__)
 #include "SDL_config_ngage.h"
+#elif defined(__AMIGAOS3__)
+#include "SDL_config_amigaos3.h"
 #elif defined(__AMIGAOS4__)
 #include "SDL_config_amigaos4.h"
 #else

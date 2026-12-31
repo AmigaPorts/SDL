@@ -1,11 +1,14 @@
-Generative AI, including large language models (LLMs), should not be used in
-any way when contributing to SDL.
+# AI use in AmigaPorts/SDL
 
-We want our code to be art. We want to interact with real humans. Please don't
-submit AI-generated comments or code in bug reports or pull requests. We
-understand some people consider AI to be a useful tool, but we want to connect
-with you, not your computer.
+This fork allows AI tools, including Claude Code and Codex, for development,
+testing, documentation, code review, and discussion. Contributions may include
+AI-generated code and comments.
 
-Any pull request to this project will ask you to confirm that you are the
-author and that you are contributing your changes under the zlib license.
+Contributors are responsible for what they submit. Review generated work,
+verify technical claims, and report what you tested and what remains untested.
+Respect attribution and license notices and make sure you have the right to
+contribute the changes under the [zlib license](LICENSE.txt).
+
+This permission applies to AmigaPorts/SDL only. Follow upstream SDL's own
+contribution rules when submitting work there.
 

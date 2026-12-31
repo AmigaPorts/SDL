@@ -28,6 +28,12 @@
 #include "SDL_mutex.h"
 #include "SDL_yuv_sw_c.h"
 
+#if defined(WARPUP) && !defined(SDL_WOS_DEBUG)
+#define DBG_Log(...) do {} while (0)
+#else
+#define DBG_Log SDL_Log
+#endif
+
 /* Set up for C function definitions, even when using C++ */
 #ifdef __cplusplus
 extern "C" {
@@ -270,6 +276,12 @@ struct SDL_Renderer
     SDL_RenderCommand *render_commands_tail;
     SDL_RenderCommand *render_commands_pool;
     Uint32 render_command_generation;
+#ifdef WARPUP
+    Uint32 render_command_count;
+    int (*WOS_DrawPoint)(SDL_Renderer *renderer, int x, int y);
+    int (*WOS_DrawRect)(SDL_Renderer *renderer, int x, int y, int w, int h);
+    int (*WOS_AddPoints)(SDL_Renderer *renderer, const SDL_Point *points, int count);
+#endif
     Uint32 last_queued_color;
     SDL_DRect last_queued_viewport;
     SDL_DRect last_queued_cliprect;
@@ -305,6 +317,7 @@ extern SDL_RenderDriver GLES2_RenderDriver;
 extern SDL_RenderDriver GLES_RenderDriver;
 extern SDL_RenderDriver DirectFB_RenderDriver;
 extern SDL_RenderDriver METAL_RenderDriver;
+extern SDL_RenderDriver MOS_OVERLAY_RenderDriver;
 extern SDL_RenderDriver PS2_RenderDriver;
 extern SDL_RenderDriver PSP_RenderDriver;
 extern SDL_RenderDriver OS4_RenderDriver;

@@ -36,6 +36,13 @@
 #endif
 
 #define SDL_MAX_SMALL_ALLOC_STACKSIZE          128
+#ifdef WARPUP
+#define SDL_small_alloc(type, count, pisstack) ((*(pisstack) = ((sizeof(type) * (count)) < SDL_MAX_SMALL_ALLOC_STACKSIZE)), (*(pisstack) ? (type *)__builtin_alloca(sizeof(type) * (count)) : (type *)SDL_malloc(sizeof(type) * (count))))
+#define SDL_small_free(ptr, isstack) \
+    if (!(isstack)) {                \
+        SDL_free(ptr);               \
+    }
+#else
 #define SDL_small_alloc(type, count, pisstack) ((*(pisstack) = ((sizeof(type) * (count)) < SDL_MAX_SMALL_ALLOC_STACKSIZE)), (*(pisstack) ? SDL_stack_alloc(type, count) : (type *)SDL_malloc(sizeof(type) * (count))))
 #define SDL_small_free(ptr, isstack) \
     if ((isstack)) {                 \
@@ -43,6 +50,7 @@
     } else {                         \
         SDL_free(ptr);               \
     }
+#endif
 
 #include "dynapi/SDL_dynapi.h"
 
@@ -160,6 +168,9 @@
 #ifndef SDL_VIDEO_RENDER_VITA_GXM
 #define SDL_VIDEO_RENDER_VITA_GXM 0
 #endif
+#ifndef SDL_VIDEO_RENDER_AMIGAOS4
+#define SDL_VIDEO_RENDER_AMIGAOS4 0
+#endif
 #else /* define all as 0 */
 #undef SDL_VIDEO_RENDER_SW
 #define SDL_VIDEO_RENDER_SW 0
@@ -185,6 +196,8 @@
 #define SDL_VIDEO_RENDER_PSP 0
 #undef SDL_VIDEO_RENDER_VITA_GXM
 #define SDL_VIDEO_RENDER_VITA_GXM 0
+#undef SDL_VIDEO_RENDER_AMIGAOS4
+#define SDL_VIDEO_RENDER_AMIGAOS4 0
 #endif /* SDL_RENDER_DISABLED */
 
 #define SDL_HAS_RENDER_DRIVER \
@@ -209,6 +222,9 @@
 #include "SDL_log.h"
 
 extern void SDL_InitMainThread(void);
+#if defined(__AMIGAOS3__)
+extern void SDL_EnableQuitAtExit(void);
+#endif
 
 #endif /* SDL_internal_h_ */
 

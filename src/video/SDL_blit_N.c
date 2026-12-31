@@ -27,6 +27,9 @@
 #include "SDL_cpuinfo.h"
 #include "SDL_blit.h"
 #include "SDL_blit_copy.h"
+#ifdef WARPUP
+#include "warpos/SDL_wosblit.h"
+#endif
 
 /* General optimized routines that write char by char */
 #define HAVE_FAST_WRITE_INT8 1
@@ -66,6 +69,24 @@ static size_t GetL3CacheSize(void)
     }
 
     return result;
+}
+#elif defined(__MORPHOS__)
+#include <exec/system.h>
+#include <proto/exec.h>
+
+static size_t
+SDL_IsG5(void)
+{
+    size_t is_g5 = 0;
+    char cpu_family[32] = { 0 };
+
+    if (NewGetSystemAttrsA(cpu_family, sizeof(cpu_family) - 1, SYSTEMINFOTYPE_CPUFAMILYNAME, NULL))
+    {
+        if (stricmp(cpu_family, "G5") == 0)
+            is_g5 = 1;
+    }
+
+    return is_g5;
 }
 #else
 static size_t GetL3CacheSize(void)
@@ -896,8 +917,12 @@ static enum blit_features GetBlitFeatures(void)
                         /* Feature 2 is has-AltiVec */
                         | ((SDL_HasAltiVec()) ? BLIT_FEATURE_HAS_ALTIVEC : 0)
                         /* Feature 4 is dont-use-prefetch */
+#if defined(__MORPHOS__)
+                        | ((SDL_IsG5()) ? BLIT_FEATURE_ALTIVEC_DONT_USE_PREFETCH : 0));
+#else
                         /* !!!! FIXME: Check for G5 or later, not the cache size! Always prefetch on a G4. */
                         | ((GetL3CacheSize() == 0) ? BLIT_FEATURE_ALTIVEC_DONT_USE_PREFETCH : 0));
+#endif
         }
     }
     return features;
@@ -2198,6 +2223,11 @@ static void Blit4to4MaskAlpha(SDL_BlitInfo *info)
         /* RGB->RGBA, SET_ALPHA */
         Uint32 mask = ((Uint32)info->a >> dstfmt->Aloss) << dstfmt->Ashift;
 
+#ifdef WARPUP
+        if (WOS_CopySetAlpha(info, mask)) {
+            return;
+        }
+#endif
         while (height--) {
             /* *INDENT-OFF* */ /* clang-format off */
             DUFFS_LOOP_TRIVIAL(
@@ -3424,6 +3454,11 @@ SDL_BlitFunc SDL_CalculateBlitN(SDL_Surface *surface)
                     blitfun = BlitNtoNCopyAlpha;
                 }
             }
+#ifdef WARPUP
+            if ((blitfun == BlitNtoN || blitfun == BlitNtoNCopyAlpha) && WOS_CanConvert(srcfmt, dstfmt, SDL_FALSE)) {
+                blitfun = WOS_Convert;
+            }
+#endif
         }
         return blitfun;
 
@@ -3436,6 +3471,10 @@ SDL_BlitFunc SDL_CalculateBlitN(SDL_Surface *surface)
             return Blit2to2Key;
         } else if (dstfmt->BytesPerPixel == 1) {
             return BlitNto1Key;
+#ifdef WARPUP
+        } else if (WOS_CanConvert(srcfmt, dstfmt, SDL_TRUE)) {
+            return WOS_Convert;
+#endif
         } else {
 #ifdef SDL_ALTIVEC_BLITTERS
             if ((srcfmt->BytesPerPixel == 4) && (dstfmt->BytesPerPixel == 4) && SDL_HasAltiVec()) {

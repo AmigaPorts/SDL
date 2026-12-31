@@ -28,6 +28,9 @@
 #include "SDL_blit_slow.h"
 #include "SDL_RLEaccel_c.h"
 #include "SDL_pixels_c.h"
+#ifdef WARPUP
+#include "warpos/SDL_wosblit.h"
+#endif
 
 /* The general purpose software blit routine */
 static int SDLCALL SDL_SoftBlit(SDL_Surface *src, SDL_Rect *srcrect,
@@ -223,6 +226,16 @@ int SDL_CalculateBlit(SDL_Surface *surface)
 #endif
 
     /* Choose a standard blit function */
+#ifdef WARPUP
+    if (WOS_IsPlainCopy(surface->format, dst->format, map->info.flags)) {
+        const int flags = map->info.flags;
+        map->info.flags &= ~SDL_COPY_BLEND;
+        blit = map->identity ? SDL_BlitCopy : SDL_CalculateBlitN(surface);
+        map->info.flags = flags;
+    } else if (WOS_CanMix(surface->format, dst->format, map->info.flags)) {
+        blit = WOS_BlitMix;
+    } else
+#endif
     if (map->identity && !(map->info.flags & ~SDL_COPY_RLE_DESIRED)) {
         blit = SDL_BlitCopy;
     } else if (surface->format->Rloss > 8 || dst->format->Rloss > 8) {
@@ -258,6 +271,12 @@ int SDL_CalculateBlit(SDL_Surface *surface)
         blit =
             SDL_ChooseBlitFunc(src_format, dst_format, map->info.flags,
                                SDL_GeneratedBlitFuncTable);
+    }
+#endif
+
+#ifdef WARPUP
+    if (!blit && WOS_CanMix565(surface->format, dst->format, map->info.flags)) {
+        blit = WOS_BlitMix;
     }
 #endif
 
