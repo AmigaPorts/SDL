@@ -32,32 +32,31 @@
 #include <dos/dos.h>
 
 #define MUTEX_SIGNAL SIGBREAKF_CTRL_F
-#define BREAK_SIGNAL SIGBREAKF_CTRL_C
 
 struct SDL_semaphore
 {
-    APTR mutex; // Protects the control block
-    Uint32 count; // Current value
+    APTR mutex;             // Protects the control block
+    Uint32 count;           // Current value
     struct MinList waiters; // Task waiting on this semaphore
 };
 
 typedef struct OS4_WaiterNode
 {
     struct MinNode node;
-    struct Task* task;
+    struct Task *task;
+    BOOL queued;
 } OS4_WaiterNode;
 
 SDL_sem *
 SDL_CreateSemaphore(Uint32 initial_value)
 {
-    SDL_sem* sem = (SDL_sem *) SDL_malloc(sizeof(*sem));
+    SDL_sem *sem = (SDL_sem *)SDL_malloc(sizeof(*sem));
     if (sem) {
         sem->mutex = IExec->AllocSysObjectTags(ASOT_MUTEX,
-            ASOMUTEX_Recursive, TRUE,
-            TAG_DONE);
+                                               ASOMUTEX_Recursive, TRUE,
+                                               TAG_DONE);
 
         if (!sem->mutex) {
-            dprintf("Failed to allocate mutex\n");
             SDL_SetError("Failed to allocate mutex");
             SDL_free(sem);
             return NULL;
@@ -67,15 +66,14 @@ SDL_CreateSemaphore(Uint32 initial_value)
 
         sem->count = initial_value;
 
-        dprintf("Created semaphore %p with count %d\n", sem, sem->count);
+        dprintf("Created semaphore %p with count %u\n", sem, sem->count);
     } else {
         SDL_OutOfMemory();
     }
     return (sem);
 }
 
-void
-SDL_DestroySemaphore(SDL_sem * sem)
+void SDL_DestroySemaphore(SDL_sem *sem)
 {
     if (sem) {
         dprintf("Destroying semaphore %p\n", sem);
@@ -83,19 +81,14 @@ SDL_DestroySemaphore(SDL_sem * sem)
         if (sem->mutex) {
             IExec->MutexObtain(sem->mutex);
 
-			if (!IsMinListEmpty(&sem->waiters)) {
+            if (!IsMinListEmpty(&sem->waiters)) {
                 dprintf("Semaphore %p has waiters\n", sem);
 
-                OS4_WaiterNode* node;
+                OS4_WaiterNode *node;
 
                 while ((node = (OS4_WaiterNode *)IExec->RemHead((struct List *)&sem->waiters))) {
-                    dprintf("Interrupting waiting task %p\n", node->task);
-
-                    IExec->Signal(node->task, BREAK_SIGNAL);
-
-                    /* Reschedule tasks */
-                    IExec->MutexRelease(sem->mutex);
-                    IExec->MutexObtain(sem->mutex);
+                    dprintf("Removing waiting task %p\n", node->task);
+                    node->queued = FALSE;
                 }
             }
 
@@ -108,21 +101,48 @@ SDL_DestroySemaphore(SDL_sem * sem)
     }
 }
 
-int
-SDL_SemWaitTimeout(SDL_sem * sem, Uint32 timeout)
+int SDL_SemWaitTimeout(SDL_sem *sem, Uint32 timeout)
 {
     if (!sem) {
         return SDL_SetError("Passed a NULL sem");
     }
 
+    if (!sem->mutex) {
+        return SDL_SetError("Mutex is NULL");
+    }
+
     BOOL wait = TRUE;
 
-    struct Task* task = IExec->FindTask(NULL);
+    struct Task *task = IExec->FindTask(NULL);
 
     ULONG alarmSignal = 0;
+    OS4_TimerInstance *timer = NULL;
+    OS4_TimerInstance temp;
+    BOOL tempTimer = FALSE;
 
-    if (timeout > 0) {
-        alarmSignal = OS4_TimerSetAlarm(OS4_ThreadGetTimer(), timeout);
+    if (timeout > 0 && timeout != SDL_MUTEX_MAXWAIT) {
+        timer = OS4_ThreadGetTimer();
+        if (!timer) {
+            // Create timer for foreign threads
+            if (!OS4_TimerCreate(&temp)) {
+                if (SDL_SemTryWait(sem) == 0) {
+                    return 0;
+                }
+                return SDL_SetError("Failed to create timer");
+            }
+            timer = &temp;
+            tempTimer = TRUE;
+        }
+        alarmSignal = OS4_TimerSetAlarm(timer, timeout);
+        if (alarmSignal == 0) {
+            if (tempTimer) {
+                OS4_TimerDestroy(&temp);
+            }
+            if (SDL_SemTryWait(sem) == 0) {
+                return 0;
+            }
+            return SDL_SetError("Failed to set alarm");
+        }
     }
 
     while (wait) {
@@ -135,33 +155,52 @@ SDL_SemWaitTimeout(SDL_sem * sem, Uint32 timeout)
             wait = FALSE;
         } else {
             if (timeout == 0) {
-                //dprintf("Semaphore %p trying timed out\n", sem);
+                // dprintf("Semaphore %p trying timed out\n", sem);
                 IExec->MutexRelease(sem->mutex);
                 return SDL_MUTEX_TIMEDOUT;
             }
 
             node.task = task;
+            node.queued = TRUE;
             IExec->AddTail((struct List *)&sem->waiters, (struct Node *)&node);
         }
 
         IExec->MutexRelease(sem->mutex);
 
         if (wait) {
-            //dprintf("Semaphore %p signals before wait 0x%X, count %u\n", sem, IExec->SetSignal(0L, 0L), sem->count);
+            // dprintf("Semaphore %p signals before wait 0x%X, count %u\n", sem, IExec->SetSignal(0L, 0L), sem->count);
 
-            const ULONG signals = IExec->Wait(MUTEX_SIGNAL | BREAK_SIGNAL | alarmSignal);
+            const ULONG signals = IExec->Wait(MUTEX_SIGNAL | alarmSignal);
 
             IExec->MutexObtain(sem->mutex);
-            IExec->Remove((struct Node *)&node);
-            IExec->MutexRelease(sem->mutex);
 
-            if (signals & BREAK_SIGNAL) {
-                dprintf("Semaphore %p interrupted\n", sem);
-                return SDL_MUTEX_TIMEDOUT;
+            if (node.queued) {
+                IExec->Remove((struct Node *)&node);
+                node.queued = FALSE;
             }
 
+            if (sem->count > 0) {
+                sem->count--;
+                IExec->MutexRelease(sem->mutex);
+                if (timer) {
+                    OS4_TimerClearAlarm(timer);
+                    if (tempTimer) {
+                        OS4_TimerDestroy(&temp);
+                    }
+                }
+                return 0;
+            }
+
+            IExec->MutexRelease(sem->mutex);
+
             if (signals & alarmSignal) {
-                //dprintf("Semaphore %p timer triggered\n");
+                // dprintf("Semaphore %p timer triggered\n");
+                if (timer) {
+                    OS4_TimerClearAlarm(timer);
+                    if (tempTimer) {
+                        OS4_TimerDestroy(&temp);
+                    }
+                }
                 return SDL_MUTEX_TIMEDOUT;
             }
 
@@ -171,63 +210,80 @@ SDL_SemWaitTimeout(SDL_sem * sem, Uint32 timeout)
         }
     }
 
-    if (timeout) {
-        OS4_TimerClearAlarm(OS4_ThreadGetTimer());
+    if (timer) {
+        OS4_TimerClearAlarm(timer);
+        if (tempTimer) {
+            OS4_TimerDestroy(&temp);
+        }
     }
 
-    //dprintf("Semaphore %p obtained\n", sem);
+    // dprintf("Semaphore %p obtained\n", sem);
 
     return 0;
 }
 
-int
-SDL_SemTryWait(SDL_sem * sem)
+int SDL_SemTryWait(SDL_sem *sem)
 {
     return SDL_SemWaitTimeout(sem, 0);
 }
 
-int
-SDL_SemWait(SDL_sem * sem)
+int SDL_SemWait(SDL_sem *sem)
 {
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 
     return SDL_SemWaitTimeout(sem, SDL_MUTEX_MAXWAIT);
 }
 
 /* Returns the current count of the semaphore */
 Uint32
-SDL_SemValue(SDL_sem * sem)
+SDL_SemValue(SDL_sem *sem)
 {
+    Uint32 value;
+
     if (!sem) {
         SDL_SetError("Passed a NULL sem");
         return 0;
     }
-    return (Uint32)sem->count;
+
+    if (!sem->mutex) {
+        dprintf("Mutex is NULL\n");
+        return 0;
+    }
+
+    IExec->MutexObtain(sem->mutex);
+    value = sem->count;
+    IExec->MutexRelease(sem->mutex);
+
+    return value;
 }
 
-int
-SDL_SemPost(SDL_sem * sem)
+int SDL_SemPost(SDL_sem *sem)
 {
     if (!sem) {
         return SDL_SetError("Passed a NULL sem");
     }
 
-    //dprintf("Called\n");
+    if (!sem->mutex) {
+        return SDL_SetError("Mutex is NULL");
+    }
+
+    // dprintf("Called\n");
 
     IExec->MutexObtain(sem->mutex);
 
-    if (++sem->count == 1) {
-        OS4_WaiterNode* node = (OS4_WaiterNode *)IExec->RemHead((struct List *)&sem->waiters);
+    sem->count++;
 
-        if (node) {
-            dprintf("Signalling task %p for semaphore %p\n", node->task, sem);
-            IExec->Signal(node->task, MUTEX_SIGNAL);
-        }
+    OS4_WaiterNode *node = (OS4_WaiterNode *)IExec->RemHead((struct List *)&sem->waiters);
+
+    if (node) {
+        node->queued = FALSE;
+        dprintf("Signalling task %p for semaphore %p\n", node->task, sem);
+        IExec->Signal(node->task, MUTEX_SIGNAL);
     }
 
-    IExec->MutexRelease(sem->mutex);
+    // dprintf("Semaphore %p value %u\n", sem, sem->count);
 
-    dprintf("Semaphore %p value %u\n", sem, sem->count);
+    IExec->MutexRelease(sem->mutex);
 
     return 0;
 }
@@ -235,4 +291,3 @@ SDL_SemPost(SDL_sem * sem)
 #endif /* SDL_THREAD_AMIGAOS4 */
 
 /* vi: set ts=4 sw=4 expandtab: */
-

@@ -22,6 +22,9 @@
 
 #ifdef HAVE_OPENGL
 
+#ifdef __MORPHOS__
+#define _NO_PPCINLINE
+#endif
 #include "SDL_opengl.h"
 
 typedef struct GL_Context

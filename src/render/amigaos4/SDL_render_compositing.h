@@ -42,9 +42,9 @@ typedef struct
     SDL_bool vsyncEnabled;
 } OS4_RenderData;
 
-extern struct BitMap * OS4_ActivateRenderer(SDL_Renderer * renderer);
-extern struct BitMap * OS4_AllocBitMap(SDL_Renderer * renderer, int width, int height, int depth, PIX_FMT format, const char* const reason);
-extern SDL_bool OS4_IsColorModEnabled(SDL_Texture * texture);
+extern struct BitMap *OS4_ActivateRenderer(SDL_Renderer *renderer);
+extern struct BitMap *OS4_AllocBitMap(SDL_Renderer *renderer, int width, int height, int depth, PIX_FMT format, const char *const reason);
+extern SDL_bool OS4_IsColorModEnabled(SDL_Texture *texture);
 
 #endif
 

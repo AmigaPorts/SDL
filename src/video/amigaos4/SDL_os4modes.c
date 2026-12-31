@@ -20,7 +20,7 @@
 */
 #include "../../SDL_internal.h"
 
-#if SDL_VIDEO_DRIVER_AMIGAOS4
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS4
 
 #include <proto/graphics.h>
 #include <proto/intuition.h>
@@ -30,8 +30,28 @@
 
 #include "../../main/amigaos4/SDL_os4debug.h"
 
+static Uint32
+OS4_FormatForDepth(ULONG depth)
+{
+    if (depth > 0 && depth <= 8) {
+        return SDL_PIXELFORMAT_INDEX8;
+    }
+    switch (depth) {
+    case 32:
+        return SDL_PIXELFORMAT_ARGB8888;
+    case 24:
+        return SDL_PIXELFORMAT_RGB888;
+    case 16:
+        return SDL_PIXELFORMAT_RGB565;
+    case 15:
+        return SDL_PIXELFORMAT_RGB555;
+    default:
+        return SDL_PIXELFORMAT_UNKNOWN;
+    }
+}
+
 static SDL_bool
-OS4_GetDisplayMode(_THIS, ULONG id, SDL_DisplayMode * mode)
+OS4_GetDisplayMode(_THIS, ULONG id, SDL_DisplayMode *mode)
 {
     SDL_DisplayModeData *data;
     APTR handle;
@@ -54,7 +74,7 @@ OS4_GetDisplayMode(_THIS, ULONG id, SDL_DisplayMode * mode)
         return SDL_FALSE;
     }
 
-    data = (SDL_DisplayModeData *) SDL_malloc(sizeof(*data));
+    data = (SDL_DisplayModeData *)SDL_malloc(sizeof(*data));
     if (!data) {
         dprintf("Failed to allocate memory\n");
         return SDL_FALSE;
@@ -75,23 +95,7 @@ OS4_GetDisplayMode(_THIS, ULONG id, SDL_DisplayMode * mode)
                 id, id, mode->w, mode->h, diminfo.MaxDepth, dispinfo.PixelFormat);
 
         // TODO: could map PixelFormat to SDL_PIXELFORMAT directly
-        switch (diminfo.MaxDepth) {
-        case 32:
-            mode->format = SDL_PIXELFORMAT_ARGB8888;
-            break;
-        case 24:
-            mode->format = SDL_PIXELFORMAT_RGB888;
-            break;
-        case 16:
-            mode->format = SDL_PIXELFORMAT_RGB565;
-            break;
-        case 15:
-            mode->format = SDL_PIXELFORMAT_RGB555;
-            break;
-        case 8:
-            mode->format = SDL_PIXELFORMAT_INDEX8;
-            break;
-        }
+        mode->format = OS4_FormatForDepth(diminfo.MaxDepth);
     }
 
     mode->driverdata = data;
@@ -102,7 +106,7 @@ OS4_GetDisplayMode(_THIS, ULONG id, SDL_DisplayMode * mode)
 static SDL_bool
 OS4_LockPubScreen(_THIS)
 {
-    SDL_VideoData *data = (SDL_VideoData *) _this->driverdata;
+    SDL_VideoData *data = (SDL_VideoData *)_this->driverdata;
 
     dprintf("Locking public screen\n");
 
@@ -120,7 +124,7 @@ OS4_LockPubScreen(_THIS)
 static void
 OS4_UnlockPubScreen(_THIS)
 {
-    SDL_VideoData *data = (SDL_VideoData *) _this->driverdata;
+    SDL_VideoData *data = (SDL_VideoData *)_this->driverdata;
 
     if (data->publicScreen) {
         dprintf("Unlocking public screen %p\n", data->publicScreen);
@@ -130,10 +134,9 @@ OS4_UnlockPubScreen(_THIS)
     }
 }
 
-int
-OS4_InitModes(_THIS)
+int OS4_InitModes(_THIS)
 {
-    SDL_VideoData *data = (SDL_VideoData *) _this->driverdata;
+    SDL_VideoData *data = (SDL_VideoData *)_this->driverdata;
     SDL_VideoDisplay display;
     SDL_DisplayMode current_mode;
     SDL_DisplayData *displaydata;
@@ -141,7 +144,7 @@ OS4_InitModes(_THIS)
 
     dprintf("Called\n");
 
-    displaydata = (SDL_DisplayData *) SDL_malloc(sizeof(*displaydata));
+    displaydata = (SDL_DisplayData *)SDL_malloc(sizeof(*displaydata));
     if (!displaydata) {
         return SDL_OutOfMemory();
     }
@@ -158,6 +161,13 @@ OS4_InitModes(_THIS)
         return SDL_SetError("Couldn't get display mode\n");
     }
 
+    /* Older drivers can omit the RTG flag for the active Workbench mode.
+       Query its actual bitmap without advertising unsupported screen modes. */
+    if (current_mode.format == SDL_PIXELFORMAT_UNKNOWN) {
+        ULONG depth = IGraphics->GetBitMapAttr(data->publicScreen->RastPort.BitMap, BMA_DEPTH);
+        current_mode.format = OS4_FormatForDepth(depth);
+    }
+
     /* OS4 has no multi-monitor support */
     SDL_zero(display);
     display.desktop_mode = current_mode;
@@ -170,10 +180,9 @@ OS4_InitModes(_THIS)
     return 0;
 }
 
-int
-OS4_GetDisplayBounds(_THIS, SDL_VideoDisplay * display, SDL_Rect * rect)
+int OS4_GetDisplayBounds(_THIS, SDL_VideoDisplay *display, SDL_Rect *rect)
 {
-    SDL_DisplayModeData *data = (SDL_DisplayModeData *) display->current_mode.driverdata;
+    SDL_DisplayModeData *data = (SDL_DisplayModeData *)display->current_mode.driverdata;
 
     rect->x = data->x;
     rect->y = data->y;
@@ -185,8 +194,7 @@ OS4_GetDisplayBounds(_THIS, SDL_VideoDisplay * display, SDL_Rect * rect)
     return 0;
 }
 
-void
-OS4_GetDisplayModes(_THIS, SDL_VideoDisplay * display)
+void OS4_GetDisplayModes(_THIS, SDL_VideoDisplay *display)
 {
     SDL_DisplayMode mode;
     ULONG id = INVALID_ID;
@@ -209,11 +217,10 @@ OS4_GetDisplayModes(_THIS, SDL_VideoDisplay * display)
     }
 }
 
-void
-OS4_CloseScreen(_THIS, struct Screen * screen)
+void OS4_CloseScreen(_THIS, struct Screen *screen)
 {
     if (screen) {
-        SDL_VideoData *data = (SDL_VideoData *) _this->driverdata;
+        SDL_VideoData *data = (SDL_VideoData *)_this->driverdata;
 
         if (screen != data->publicScreen) {
             dprintf("Closing screen %p\n", screen);
@@ -232,77 +239,62 @@ OS4_CloseScreen(_THIS, struct Screen * screen)
     }
 }
 
-int
-OS4_SetDisplayMode(_THIS, SDL_VideoDisplay * display, SDL_DisplayMode * mode)
+int OS4_SetDisplayMode(_THIS, SDL_VideoDisplay *display, SDL_DisplayMode *mode)
 {
-    SDL_VideoData *driverdata = (SDL_VideoData *) _this->driverdata;
-    SDL_DisplayData *displaydata = (SDL_DisplayData *) display->driverdata;
-    SDL_DisplayModeData *data = (SDL_DisplayModeData *) mode->driverdata;
+    SDL_VideoData *driverdata = (SDL_VideoData *)_this->driverdata;
+    SDL_DisplayData *displaydata = (SDL_DisplayData *)display->driverdata;
+    SDL_DisplayModeData *data = (SDL_DisplayModeData *)mode->driverdata;
     ULONG openError = 0;
     int bpp = SDL_BITSPERPIXEL(mode->format);
 
-    if (SDL_memcmp(mode, &display->desktop_mode, sizeof(SDL_DisplayMode)) == 0) {
-        // Don't create another "Workbench"
-        dprintf("Desktop mode passed\n");
-
-        //TODO: should we check the current display ID and reopen the screen when needed?
-        return 0;
-    }
-
     displaydata->screen = IIntuition->OpenScreenTags(NULL,
-        SA_Width,       mode->w,
-        SA_Height,      mode->h,
-        SA_Depth,       bpp,
-        SA_DisplayID,   data->modeid,
-        SA_Quiet,       TRUE,
-        SA_Title,       driverdata->appName,
-        SA_ShowTitle,   FALSE,
-        SA_ErrorCode,   &openError,
-        SA_LikeWorkbench, TRUE,
-        SA_Compositing, FALSE,
-        TAG_DONE);
+                                                     SA_Width, mode->w,
+                                                     SA_Height, mode->h,
+                                                     SA_Depth, bpp,
+                                                     SA_DisplayID, data->modeid,
+                                                     SA_Quiet, TRUE,
+                                                     SA_Title, driverdata->appName,
+                                                     SA_ShowTitle, FALSE,
+                                                     SA_ErrorCode, &openError,
+                                                     SA_LikeWorkbench, TRUE,
+                                                     SA_Compositing, FALSE,
+                                                     SA_Behind, TRUE,
+                                                     TAG_DONE);
 
     dprintf("Opened screen id 0x%lX (%lu): %d*%d*%d (address %p)\n",
-        data->modeid, data->modeid, mode->w, mode->h, bpp, displaydata->screen);
+            data->modeid, data->modeid, mode->w, mode->h, bpp, displaydata->screen);
 
     if (!displaydata->screen) {
         switch (openError) {
-            case OSERR_NOMONITOR:
-                SDL_SetError("Monitor for display mode not available");
-                break;
-            case OSERR_NOCHIPS:
-                SDL_SetError("Newer custom chips required");
-                break;
-            case OSERR_NOMEM:
-            case OSERR_NOCHIPMEM:
-                SDL_OutOfMemory();
-                break;
-            case OSERR_PUBNOTUNIQUE:
-                SDL_SetError("Public screen name not unique");
-                break;
-            case OSERR_UNKNOWNMODE:
-            case OSERR_TOODEEP:
-                SDL_SetError("Unknown display mode");
-                break;
-            case OSERR_ATTACHFAIL:
-                SDL_SetError("Attachment failed");
-                break;
-            default:
-                SDL_SetError("OpenScreen failed");
-                break;
+        case OSERR_NOMONITOR:
+            return SDL_SetError("Monitor for display mode not available");
+        case OSERR_NOCHIPS:
+            return SDL_SetError("Newer custom chips required");
+        case OSERR_NOMEM:
+        case OSERR_NOCHIPMEM:
+            return SDL_OutOfMemory();
+        case OSERR_PUBNOTUNIQUE:
+            return SDL_SetError("Public screen name not unique");
+        case OSERR_UNKNOWNMODE:
+        case OSERR_TOODEEP:
+            return SDL_SetError("Unknown display mode");
+        case OSERR_ATTACHFAIL:
+            return SDL_SetError("Attachment failed");
+        default:
+            return SDL_SetError("OpenScreen failed");
         }
-        return -1;
     }
 
     // Paint it black (it helps in cases where window doesn't fill the screen)
     // ...do we need a backfill hook?
-    IGraphics->RectFillColor(&displaydata->screen->RastPort, 0, 0, mode->w - 1, mode->h - 1, 0xFF000000);
+    if (IGraphics->Data.LibBase->lib_Version >= 54) {
+        IGraphics->RectFillColor(&displaydata->screen->RastPort, 0, 0, mode->w - 1, mode->h - 1, 0xFF000000);
+    }
 
     return 0;
 }
 
-void
-OS4_QuitModes(_THIS)
+void OS4_QuitModes(_THIS)
 {
     dprintf("Called\n");
 

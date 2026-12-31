@@ -33,13 +33,13 @@
 #ifdef WARPUP
 #pragma pack(push,2)
 #endif
+#include <proto/alib.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/graphics.h>
 #include <graphics/gfxbase.h>
 #include <devices/audio.h>
 #include <exec/memory.h>
-#include <clib/alib_protos.h>
 #ifdef WARPUP
 #pragma pack(pop)
 #endif
@@ -154,6 +154,8 @@ static int OS3PAULA_LazyOpen(struct OS3PaulaData *data)
          (int)data->req[0]->ioa_AllocKey,
          (void *)data->req[0]->ioa_Request.io_Unit);
 
+    data->dev_open = 1;
+
     /* Clone req[0] to req[1] for double-buffering */
     data->req[1] = (struct IOAudio *)AllocVec(sizeof(struct IOAudio),
                                                MEMF_PUBLIC);
@@ -164,14 +166,6 @@ static int OS3PAULA_LazyOpen(struct OS3PaulaData *data)
 
     SDL_memcpy(data->req[1], data->req[0], sizeof(struct IOAudio));
 
-    /* Mark both requests as "replied" so CheckIO considers them done
-       before their first real submission. Without this, CheckIO on an
-       un-submitted request sees ln_Type != NT_REPLYMSG and returns
-       "not done", causing WaitIO to hang forever. */
-    data->req[0]->ioa_Request.io_Message.mn_Node.ln_Type = NT_REPLYMSG;
-    data->req[1]->ioa_Request.io_Message.mn_Node.ln_Type = NT_REPLYMSG;
-
-    data->dev_open = 1;
     DLOG("LazyOpen: SUCCESS");
     return 0;
 }
@@ -230,27 +224,57 @@ static int OS3PAULA_OpenDevice(_THIS, const char *devname)
        See file header comment about task-relative signals. */
     data->dev_open = 0;
     data->current = 0;
-    data->playing = 0;
 
     DLOG("OpenDevice: OK (device deferred to audio thread)");
     return 0;
+}
+
+/* A message port's signal belongs to its creating task. Drain outstanding
+   requests and release the port before the SDL audio thread exits. */
+static void OS3PAULA_ReleaseIO(struct OS3PaulaData *data)
+{
+    int i;
+    for (i = 0; i < 2; ++i) {
+        if (data->pending[i]) {
+            struct IORequest *req = (struct IORequest *)data->req[i];
+            if (!CheckIO(req)) {
+                AbortIO(req);
+            }
+            WaitIO(req);
+            data->pending[i] = SDL_FALSE;
+        }
+    }
+    if (data->dev_open) {
+        CloseDevice((struct IORequest *)data->req[0]);
+        data->dev_open = 0;
+    }
+    if (data->req[1]) {
+        FreeVec(data->req[1]);
+        data->req[1] = NULL;
+    }
+    if (data->req[0]) {
+        DeleteIORequest((struct IORequest *)data->req[0]);
+        data->req[0] = NULL;
+    }
+    if (data->port) {
+        DeleteMsgPort(data->port);
+        data->port = NULL;
+    }
+}
+
+static void OS3PAULA_ThreadDeinit(_THIS)
+{
+    OS3PAULA_ReleaseIO((struct OS3PaulaData *)_this->hidden);
 }
 
 static void OS3PAULA_WaitDevice(_THIS)
 {
     struct OS3PaulaData *data = (struct OS3PaulaData *)_this->hidden;
 
-    if (!data->dev_open || data->playing < 1)
-        return;
-
-    DLOG("WaitDevice: playing=%d cur=%d CheckIO...", data->playing, data->current);
-
-    if (!CheckIO((struct IORequest *)data->req[data->current])) {
-        DLOG("WaitDevice: not done, calling WaitIO...");
+    /* WaitIO also removes an already completed reply from the port. */
+    if (data->pending[data->current]) {
         WaitIO((struct IORequest *)data->req[data->current]);
-        DLOG("WaitDevice: WaitIO returned");
-    } else {
-        DLOG("WaitDevice: already done");
+        data->pending[data->current] = SDL_FALSE;
     }
 }
 
@@ -269,18 +293,13 @@ static void OS3PAULA_PlayDevice(_THIS)
        MsgPort signal bits will belong to THIS task. */
     if (!data->dev_open) {
         if (OS3PAULA_LazyOpen(data) < 0) {
+            OS3PAULA_ReleaseIO(data);
             DLOG("PlayDevice: LazyOpen FAILED, returning");
             return;
         }
     }
 
     req = data->req[data->current];
-
-    if (data->playing > 1) {
-        DLOG("PlayDevice: WaitIO on prev buf %d...", data->current);
-        WaitIO((struct IORequest *)req);
-        DLOG("PlayDevice: WaitIO returned");
-    }
 
     req->ioa_Request.io_Command = CMD_WRITE;
     req->ioa_Request.io_Flags   = ADIOF_PERVOL;
@@ -305,10 +324,8 @@ static void OS3PAULA_PlayDevice(_THIS)
          (int)req->ioa_Request.io_Error,
          (unsigned)req->ioa_Request.io_Flags);
 
+    data->pending[data->current] = SDL_TRUE;
     data->current ^= 1;
-    data->playing++;
-
-    DLOG("PlayDevice: now cur=%d playing=%d", data->current, data->playing);
 }
 
 static void OS3PAULA_CloseDevice(_THIS)
@@ -317,36 +334,6 @@ static void OS3PAULA_CloseDevice(_THIS)
 
     if (!data) return;
 
-    DLOG("CloseDevice: dev_open=%d playing=%d", data->dev_open, data->playing);
-
-    if (data->dev_open && data->req[0]) {
-        if (data->req[1] && data->playing > 1) {
-            AbortIO((struct IORequest *)data->req[1]);
-            WaitIO((struct IORequest *)data->req[1]);
-        }
-
-        if (data->playing > 0) {
-            AbortIO((struct IORequest *)data->req[0]);
-            WaitIO((struct IORequest *)data->req[0]);
-        }
-
-        if (data->req[1] && data->playing > 1) {
-            AbortIO((struct IORequest *)data->req[1]);
-            WaitIO((struct IORequest *)data->req[1]);
-        }
-
-        CloseDevice((struct IORequest *)data->req[0]);
-
-        if (data->req[1]) {
-            FreeVec(data->req[1]);
-            data->req[1] = NULL;
-        }
-        DeleteIORequest((struct IORequest *)data->req[0]);
-        data->req[0] = NULL;
-    }
-
-    data->playing = 0;
-
     if (data->chipbuf[0]) {
         FreeMem(data->chipbuf[0], data->bufsize);
         data->chipbuf[0] = NULL;
@@ -354,11 +341,6 @@ static void OS3PAULA_CloseDevice(_THIS)
     if (data->chipbuf[1]) {
         FreeMem(data->chipbuf[1], data->bufsize);
         data->chipbuf[1] = NULL;
-    }
-
-    if (data->port) {
-        DeleteMsgPort(data->port);
-        data->port = NULL;
     }
 
     SDL_free(data);
@@ -376,6 +358,7 @@ static SDL_bool OS3PAULA_Init(SDL_AudioDriverImpl *impl)
         return SDL_FALSE;
 
     impl->OpenDevice    = OS3PAULA_OpenDevice;
+    impl->ThreadDeinit  = OS3PAULA_ThreadDeinit;
     impl->PlayDevice    = OS3PAULA_PlayDevice;
     impl->GetDeviceBuf  = OS3PAULA_GetDeviceBuf;
     impl->WaitDevice    = OS3PAULA_WaitDevice;

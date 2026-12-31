@@ -8,6 +8,23 @@
 #include "SDL_os3services_68k.h"
 #include "../../events/SDL_keyboard_c.h"
 
+struct Library *OS3_KeymapBase = NULL;
+
+void OS3_InitInput(void)
+{
+    if (!OS3_KeymapBase) {
+        OS3_KeymapBase = OpenLibrary((CONST_STRPTR)"keymap.library", 36UL);
+    }
+}
+
+void OS3_QuitInput(void)
+{
+    if (OS3_KeymapBase) {
+        CloseLibrary(OS3_KeymapBase);
+        OS3_KeymapBase = NULL;
+    }
+}
+
 void OS3_InitKeyboard(void)
 {
     SDL_Keycode *keymap = (SDL_Keycode *)SDL_malloc(SDL_NUM_SCANCODES * sizeof(*keymap));

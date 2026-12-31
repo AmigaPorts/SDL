@@ -48,6 +48,7 @@ typedef struct OS3_WindowData {
     struct Window *window;    /* Intuition window */
     struct Screen *screen;    /* Intuition screen (NULL if using WB screen) */
     int            is_fullscreen; /* non-zero if we own the screen */
+    SDL_Surface   *workbench_pens; /* indexed copy for a planar public screen */
     /* AGA palette shadow for dirty detection (used when CyberGfxBase == NULL) */
     SDL_Color      aga_palette[256];
     int            aga_palette_set; /* 0 = never synced */

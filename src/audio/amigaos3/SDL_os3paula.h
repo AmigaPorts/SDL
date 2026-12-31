@@ -33,7 +33,7 @@ struct OS3PaulaData {
     ULONG            bufsize;      /* bytes per buffer */
     UWORD            period;       /* Paula period register value */
     int              current;      /* which buffer (0 or 1) */
-    int              playing;      /* count of submitted requests */
+    SDL_bool         pending[2];   /* BeginIO submitted, reply not yet collected */
     int              dev_open;     /* 1 after LazyOpen succeeds */
     ULONG            clock;        /* PAL=3546895, NTSC=3579545 */
 };

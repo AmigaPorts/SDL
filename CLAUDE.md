@@ -1,5 +1,13 @@
 # libSDL2-amigaos3 -- Claude Code Project Instructions
 
+## AI use in this fork
+
+AmigaPorts/SDL allows Claude Code and other AI tools to generate code, tests,
+documentation, and review comments. Review and verify the results and make
+sure you have the right to contribute them under the zlib license. See
+[AGENTS.md](AGENTS.md) for the fork's policy. Follow upstream SDL's own
+contribution rules for submissions there.
+
 ## RULE 0: NEVER GUESS -- ALWAYS LOOK IT UP
 
 **This is 30-year-old hardware and libraries. Your training data is NOT sufficient.**

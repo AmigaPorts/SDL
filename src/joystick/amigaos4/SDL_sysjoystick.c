@@ -35,26 +35,26 @@
 #include "../../main/amigaos4/SDL_os4debug.h"
 
 #define MAX_JOYSTICKS 32
-#define MAX_AXES 8
-#define MAX_BUTTONS 16
-#define MAX_HATS 8
+#define MAX_AXES      8
+#define MAX_BUTTONS   16
+#define MAX_HATS      8
 
 #define BUFFER_OFFSET(buffer, offset) (((int32 *)buffer)[offset])
 
 /* Per-joystick data private to driver */
 struct joystick_hwdata
 {
-    AIN_DeviceHandle   *handle;
+    AIN_DeviceHandle *handle;
 
-    uint32              axisBufferOffset[MAX_AXES];
-    int32               axisData[MAX_AXES];
-    TEXT                axisName[MAX_AXES][32];
+    uint32 axisBufferOffset[MAX_AXES];
+    int32 axisData[MAX_AXES];
+    TEXT axisName[MAX_AXES][32];
 
-    uint32              buttonBufferOffset[MAX_BUTTONS];
-    int32               buttonData[MAX_BUTTONS];
+    uint32 buttonBufferOffset[MAX_BUTTONS];
+    int32 buttonData[MAX_BUTTONS];
 
-    uint32              hatBufferOffset[MAX_HATS];
-    int32               hatData[MAX_HATS];
+    uint32 hatBufferOffset[MAX_HATS];
+    int32 hatData[MAX_HATS];
 };
 
 struct JoystickInfo
@@ -73,7 +73,7 @@ struct JoystickData
 // TODO: get rid of static data
 static struct JoystickData joystickData;
 
-static struct Library   *SDL_AIN_Base;
+static struct Library *SDL_AIN_Base;
 static struct AIN_IFace *SDL_IAIN;
 
 /*
@@ -83,15 +83,24 @@ static Uint8
 AMIGAINPUT_MapHatData(const int hat_data)
 {
     switch (hat_data) {
-        case 1:  return SDL_HAT_UP;
-        case 2:  return SDL_HAT_UP | SDL_HAT_RIGHT;
-        case 3:  return SDL_HAT_RIGHT;
-        case 4:  return SDL_HAT_DOWN | SDL_HAT_RIGHT;
-        case 5:  return SDL_HAT_DOWN;
-        case 6:  return SDL_HAT_DOWN | SDL_HAT_LEFT;
-        case 7:  return SDL_HAT_LEFT;
-        case 8:  return SDL_HAT_UP | SDL_HAT_LEFT;
-        default: return SDL_HAT_CENTERED;
+    case 1:
+        return SDL_HAT_UP;
+    case 2:
+        return SDL_HAT_UP | SDL_HAT_RIGHT;
+    case 3:
+        return SDL_HAT_RIGHT;
+    case 4:
+        return SDL_HAT_DOWN | SDL_HAT_RIGHT;
+    case 5:
+        return SDL_HAT_DOWN;
+    case 6:
+        return SDL_HAT_DOWN | SDL_HAT_LEFT;
+    case 7:
+        return SDL_HAT_LEFT;
+    case 8:
+        return SDL_HAT_UP | SDL_HAT_LEFT;
+    default:
+        return SDL_HAT_CENTERED;
     }
 }
 
@@ -103,10 +112,10 @@ AMIGAINPUT_EnumerateJoysticks(AIN_Device *device, void *UserData)
 {
     if (joystickData.count < MAX_JOYSTICKS) {
         dprintf("id=%lu, type=%ld, axes=%ld, buttons=%ld\n",
-            joystickData.count,
-            (int32)device->Type,
-            (int32)device->NumAxes,
-            (int32)device->NumButtons);
+                joystickData.count,
+                (int32)device->Type,
+                (int32)device->NumAxes,
+                (int32)device->NumButtons);
 
         if (device->Type == AINDT_JOYSTICK) {
             /* AmigaInput can report devices even when there's no
@@ -121,8 +130,8 @@ AMIGAINPUT_EnumerateJoysticks(AIN_Device *device, void *UserData)
 
                 if (handle) {
                     /* Okay. This appears to be a valid device. We'll report it to SDL. */
-                    struct JoystickInfo* joy = &joystickData.ids[joystickData.count];
-                    joy->id   = device->DeviceID;
+                    struct JoystickInfo *joy = &joystickData.ids[joystickData.count];
+                    joy->id = device->DeviceID;
                     joy->name = SDL_strdup(device->DeviceName);
 
                     dprintf("Found joystick #%lu (AI ID=%lu) '%s'\n", joystickData.count, joy->id, joy->name);
@@ -218,7 +227,7 @@ AMIGAINPUT_GetCount(void)
 static void
 AMIGAINPUT_Detect(void)
 {
-    //dprintf("Called\n");
+    // dprintf("Called\n");
 }
 
 /* Function to get the device-dependent name of a joystick */
@@ -228,7 +237,7 @@ AMIGAINPUT_GetDeviceName(int device_index)
     return joystickData.ids[device_index].name;
 }
 
-static const char*
+static const char *
 AMIGAINPUT_GetDevicePath(int device_index)
 {
     return NULL;
@@ -255,12 +264,12 @@ AMIGAINPUT_SetDevicePlayerIndex(int device_index, int player_index)
 static SDL_JoystickID
 AMIGAINPUT_GetDeviceInstanceID(int device_index)
 {
-    //dprintf("device_index %d\n", device_index);
+    // dprintf("device_index %d\n", device_index);
     return device_index;
 }
 
 static void
-AMIGAINPUT_SwapAxis(struct joystick_hwdata * hwdata, int a, int b)
+AMIGAINPUT_SwapAxis(struct joystick_hwdata *hwdata, int a, int b)
 {
     // Back up the original position axis data
     TEXT tmpstr[32];
@@ -282,7 +291,7 @@ AMIGAINPUT_SwapAxis(struct joystick_hwdata * hwdata, int a, int b)
    It returns 0, or -1 if there is an error.
  */
 static int
-AMIGAINPUT_Open(SDL_Joystick * joystick, int device_index)
+AMIGAINPUT_Open(SDL_Joystick *joystick, int device_index)
 {
     const AIN_DeviceID id = joystickData.ids[joystick->instance_id].id;
     AIN_DeviceHandle *handle = SDL_IAIN->AIN_ObtainDevice(joystickData.context, id);
@@ -300,19 +309,19 @@ AMIGAINPUT_Open(SDL_Joystick * joystick, int device_index)
 
             BOOL result = TRUE;
 
-            hwdata->handle  = handle;
-            joystick->name  = (char *)joystickData.ids[joystick->instance_id].name;
+            hwdata->handle = handle;
+            joystick->name = (char *)joystickData.ids[joystick->instance_id].name;
 
             /* Query number of axes, buttons and hats the device has */
-            result = result && SDL_IAIN->AIN_Query(joystickData.context, id, AINQ_NUMAXES,    0, &num_axes, 4);
+            result = result && SDL_IAIN->AIN_Query(joystickData.context, id, AINQ_NUMAXES, 0, &num_axes, 4);
             result = result && SDL_IAIN->AIN_Query(joystickData.context, id, AINQ_NUMBUTTONS, 0, &num_buttons, 4);
-            result = result && SDL_IAIN->AIN_Query(joystickData.context, id, AINQ_NUMHATS,    0, &num_hats, 4);
+            result = result && SDL_IAIN->AIN_Query(joystickData.context, id, AINQ_NUMHATS, 0, &num_hats, 4);
 
             // dprintf ("Found %d axes, %d buttons, %d hats\n", num_axes, num_buttons, num_hats);
 
-            joystick->naxes    = num_axes < MAX_AXES       ? num_axes    : MAX_AXES;
+            joystick->naxes = num_axes < MAX_AXES ? num_axes : MAX_AXES;
             joystick->nbuttons = num_buttons < MAX_BUTTONS ? num_buttons : MAX_BUTTONS;
-            joystick->nhats    = num_hats < MAX_HATS       ? num_hats    : MAX_HATS;
+            joystick->nhats = num_hats < MAX_HATS ? num_hats : MAX_HATS;
 
             // Ensure all axis names are null terminated
             for (int i = 0; i < MAX_AXES; i++) {
@@ -322,7 +331,7 @@ AMIGAINPUT_Open(SDL_Joystick * joystick, int device_index)
             /* Query offsets in ReadDevice buffer for axes' data */
             for (int i = 0; i < joystick->naxes; i++) {
                 result = result && SDL_IAIN->AIN_Query(joystickData.context, id, AINQ_AXIS_OFFSET, i, &(hwdata->axisBufferOffset[i]), 4);
-                result = result && SDL_IAIN->AIN_Query(joystickData.context, id, AINQ_AXISNAME,    i, &(hwdata->axisName[i][0]), 32 );
+                result = result && SDL_IAIN->AIN_Query(joystickData.context, id, AINQ_AXISNAME, i, &(hwdata->axisName[i][0]), 32);
             }
 
             // Sort the axes so that X and Y come first
@@ -371,12 +380,12 @@ AMIGAINPUT_Open(SDL_Joystick * joystick, int device_index)
  * and update joystick device state.
  */
 static void
-AMIGAINPUT_Update(SDL_Joystick * joystick)
+AMIGAINPUT_Update(SDL_Joystick *joystick)
 {
     struct joystick_hwdata *hwdata = joystick->hwdata;
-    void                   *buffer;
+    void *buffer;
 
-    //dprintf("Called joystick %p, hwdata %p\n", joystick, hwdata);
+    // dprintf("Called joystick %p, hwdata %p\n", joystick, hwdata);
 
     /*
      * Poll device for data
@@ -400,7 +409,7 @@ AMIGAINPUT_Update(SDL_Joystick * joystick)
             if (axisdata != hwdata->axisData[i]) {
                 SDL_PrivateJoystickAxis(joystick, i, (Sint16)axisdata);
                 hwdata->axisData[i] = axisdata;
-                //dprintf("Send axis %d\n", i);
+                // dprintf("Send axis %d\n", i);
             }
         }
 
@@ -415,7 +424,7 @@ AMIGAINPUT_Update(SDL_Joystick * joystick)
             if (buttondata != hwdata->buttonData[i]) {
                 SDL_PrivateJoystickButton(joystick, i, buttondata ? SDL_PRESSED : SDL_RELEASED);
                 hwdata->buttonData[i] = buttondata;
-                //dprintf("Send button %d\n", i);
+                // dprintf("Send button %d\n", i);
             }
         }
 
@@ -428,7 +437,7 @@ AMIGAINPUT_Update(SDL_Joystick * joystick)
             if (hatdata != hwdata->hatData[i]) {
                 SDL_PrivateJoystickHat(joystick, i, AMIGAINPUT_MapHatData(hatdata));
                 hwdata->hatData[i] = hatdata;
-                //dprintf("Send hat %d\n", i);
+                // dprintf("Send hat %d\n", i);
             }
         }
     }
@@ -436,7 +445,7 @@ AMIGAINPUT_Update(SDL_Joystick * joystick)
 
 /* Function to close a joystick after use */
 static void
-AMIGAINPUT_Close(SDL_Joystick * joystick)
+AMIGAINPUT_Close(SDL_Joystick *joystick)
 {
     dprintf("Closing joystick #%d (AI ID=%lu)\n", joystick->instance_id, joystickData.ids[joystick->instance_id].id);
 
@@ -485,27 +494,27 @@ AMIGAINPUT_GetDeviceGUID(int device_index)
 }
 
 static int
-AMIGAINPUT_Rumble(SDL_Joystick * joystick, Uint16 low_frequency_rumble, Uint16 high_frequency_rumble)
+AMIGAINPUT_Rumble(SDL_Joystick *joystick, Uint16 low_frequency_rumble, Uint16 high_frequency_rumble)
 {
     dprintf("Called\n");
     return SDL_Unsupported();
 }
 
 static int
-AMIGAINPUT_RumbleTriggers(SDL_Joystick * joystick, Uint16 left_rumble, Uint16 right_rumble)
+AMIGAINPUT_RumbleTriggers(SDL_Joystick *joystick, Uint16 left_rumble, Uint16 right_rumble)
 {
     dprintf("Called\n");
     return SDL_Unsupported();
 }
 
 static Uint32
-AMIGAINPUT_GetCapabilities(SDL_Joystick * joystick)
+AMIGAINPUT_GetCapabilities(SDL_Joystick *joystick)
 {
     return 0;
 }
 
 static int
-AMIGAINPUT_SetLED(SDL_Joystick * joystick, Uint8 red, Uint8 green, Uint8 blue)
+AMIGAINPUT_SetLED(SDL_Joystick *joystick, Uint8 red, Uint8 green, Uint8 blue)
 {
     dprintf("Called\n");
     return SDL_Unsupported();
@@ -519,21 +528,20 @@ AMIGAINPUT_SendEffect(SDL_Joystick *joystick, const void *data, int size)
 }
 
 static int
-AMIGAINPUT_SetSensorsEnabled(SDL_Joystick * joystick, SDL_bool enabled)
+AMIGAINPUT_SetSensorsEnabled(SDL_Joystick *joystick, SDL_bool enabled)
 {
     dprintf("Called\n");
     return SDL_Unsupported();
 }
 
 static SDL_bool
-AMIGAINPUT_GetGamepadMapping(int device_index, SDL_GamepadMapping * out)
+AMIGAINPUT_GetGamepadMapping(int device_index, SDL_GamepadMapping *out)
 {
     dprintf("Called\n");
     return SDL_FALSE;
 }
 
-SDL_JoystickDriver SDL_AMIGAINPUT_JoystickDriver =
-{
+SDL_JoystickDriver SDL_AMIGAINPUT_JoystickDriver = {
     AMIGAINPUT_Init,
     AMIGAINPUT_GetCount,
     AMIGAINPUT_Detect,

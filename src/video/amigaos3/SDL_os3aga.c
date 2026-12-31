@@ -64,35 +64,50 @@ void OS3_AGA_SetPalette(struct Screen *screen, SDL_Palette *pal)
     LoadRGB32(&screen->ViewPort, table);
 }
 
-void OS3_AGA_C2PInit(int width, int height)
-{
 #if defined(SDL_AMIGAOS3_AGA) && !defined(WARPUP)
-    c2p1x1_8_c5_gen_init(width, height, 0);
-#endif
+static SDL_bool OS3_CanUseKalms(const struct BitMap *bm, int w, int h)
+{
+    int i;
+
+    /* The assembly uses a fixed displacement for every plane and does
+       not skip padding at the end of a row. */
+    if (!bm || bm->Depth != 8 || !bm->Planes[0] || (w & 31) ||
+        bm->BytesPerRow != w / 8 || h > bm->Rows ||
+        h > SDL_AMIGAOS3_C2P_BPLSIZE / bm->BytesPerRow) {
+        return SDL_FALSE;
+    }
+    for (i = 1; i < 8; ++i) {
+        if ((ULONG)bm->Planes[i] != (ULONG)bm->Planes[0] + i * SDL_AMIGAOS3_C2P_BPLSIZE) {
+            return SDL_FALSE;
+        }
+    }
+    return SDL_TRUE;
 }
+#endif
 
-void OS3_AGA_C2P(const void *chunky, struct Screen *screen,
-                 int width, int height)
+int OS3_AGA_C2P(SDL_Surface *surface, struct Screen *screen)
 {
-    struct BitMap *bm;
+    int w, h;
 
-    (void)width;
-    (void)height;
-
-    if (!screen) {
-        return;
+    if (!screen || !screen->RastPort.BitMap) {
+        return SDL_SetError("OS3: no AGA screen bitmap");
     }
-
-    bm = screen->RastPort.BitMap;
-    if (!bm || !bm->Planes[0]) {
-        return;
+    w = SDL_min(surface->w, screen->Width);
+    h = SDL_min(surface->h, screen->Height);
+    if (w <= 0 || h <= 0) {
+        return 0;
     }
 
 #if defined(SDL_AMIGAOS3_AGA) && !defined(WARPUP)
-    /* Kalms c2p expects contiguous bitplanes with BPLSIZE spacing.
-     * Standard AGA screen bitmaps from OpenScreen have this layout. */
-    c2p1x1_8_c5_gen((void *)chunky, (void *)bm->Planes[0]);
+    if (surface->pitch == w && OS3_CanUseKalms(screen->RastPort.BitMap, w, h)) {
+        c2p1x1_8_c5_gen_init(w, h, 0);
+        c2p1x1_8_c5_gen(surface->pixels, screen->RastPort.BitMap->Planes[0]);
+        return 0;
+    }
 #endif
+    WriteChunkyPixels(&screen->RastPort, 0, 0, w - 1, h - 1,
+                      surface->pixels, surface->pitch);
+    return 0;
 }
 
 #endif /* SDL_VIDEO_DRIVER_AMIGAOS3 */

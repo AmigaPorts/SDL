@@ -36,29 +36,28 @@
 char *
 SDL_GetBasePath(void)
 {
-    char* buffer = NULL;
-    const char* const basePath = "PROGDIR:";
+    char *buffer = NULL;
+    const char *const basePath = "PROGDIR:";
 
     size_t len = SDL_strlen(basePath) + 1;
 
-    buffer = (char *) SDL_malloc(len);
+    buffer = (char *)SDL_calloc(1, len);
     if (!buffer) {
         SDL_OutOfMemory();
         return NULL;
     }
 
-    SDL_memset(buffer, 0, len);
     SDL_snprintf(buffer, len, "%s", basePath);
 
     return buffer;
 }
 
 static BOOL
-OS4_CreateDirTree(const char* path)
+OS4_CreateDirTree(const char *path)
 {
     BOOL success = FALSE;
 
-    char* temp = SDL_strdup(path);
+    char *temp = SDL_strdup(path);
 
     if (!temp) {
         dprintf("Failed to create temporary path\n");
@@ -97,37 +96,45 @@ OS4_CreateDirTree(const char* path)
 char *
 SDL_GetPrefPath(const char *org, const char *app)
 {
-    const char* const envPath = "ENVARC:";
+    const char *const envPath = "ENVARC:";
     size_t len = SDL_strlen(envPath) + 1;
-    char* buffer = NULL;
+    char *buffer = NULL;
 
     if (!IDOS) {
         dprintf("IDOS nullptr\n");
         return NULL;
     }
 
-    if (org) {
+    if (!app) {
+        SDL_InvalidParamError("app");
+        return NULL;
+    }
+
+    if (!org) {
+        org = "";
+    }
+
+    if (*org) {
         len += SDL_strlen(org) + 1;
     }
 
-    if (app) {
+    if (*app) {
         len += SDL_strlen(app) + 1;
     }
 
-    buffer = (char *) SDL_malloc(len);
+    buffer = (char *)SDL_calloc(1, len);
     if (!buffer) {
         SDL_OutOfMemory();
         return NULL;
     }
 
-    SDL_memset(buffer, 0, len);
     SDL_snprintf(buffer, len, envPath);
 
-    if (org) {
+    if (*org) {
         SDL_snprintf(buffer + SDL_strlen(buffer), len - SDL_strlen(buffer), "%s/", org);
     }
 
-    if (app) {
+    if (*app) {
         SDL_snprintf(buffer + SDL_strlen(buffer), len - SDL_strlen(buffer), "%s/", app);
     }
 

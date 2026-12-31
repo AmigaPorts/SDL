@@ -22,11 +22,11 @@
 #define SDL_os4debug_h_
 
 #ifdef DEBUG
-void OS4_DebugPrintF(const char* const fmt, ...) __attribute__ ((format (printf, 1, 2)));
+void OS4_DebugPrintF(const char *const fmt, ...) __attribute__((format(printf, 1, 2)));
 
-# define dprintf(format, args...) OS4_DebugPrintF("[%s] " format, __PRETTY_FUNCTION__ , ## args)
+#define dprintf(format, args...) OS4_DebugPrintF("[%s] " format, __PRETTY_FUNCTION__, ##args)
 #else
-# define dprintf(format, args...)
+#define dprintf(format, args...)
 #endif
 
 #endif /* SDL_os4debug_h_ */

@@ -21,18 +21,29 @@
  * warranty. See LICENCE.MD (zlib License) for the full terms.
  */
 
+#ifdef WARPUP
+#pragma pack(push, 2)
+#endif
 #include <exec/types.h>
 #include <exec/libraries.h>
 #include <exec/execbase.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
+#ifdef WARPUP
+#pragma pack(pop)
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
 struct Library *SDL2Base;
 
+#ifdef WARPUP
+#define SDL2LIB_NAME "sdl2.library"
+#define SDL2LIB_REVISION SDL_PATCHLEVEL
+#else
 #include "sdl2version.h"
+#endif
 
 #define LOGPATH "PROGDIR:sdl2test.log"
 #define LIBPATH "PROGDIR:" SDL2LIB_NAME
@@ -72,6 +83,9 @@ struct Library *SDL2Base;
  * SDL_MAIN_HANDLED keeps SDL_main.h from redefining main().
  */
 #define SDL_MAIN_HANDLED
+#ifdef WARPUP
+#include "SDL_warpos_68k.h"
+#else
 #include "SDL_rect.h"
 #include "SDL_pixels.h"
 #include "SDL_surface.h"
@@ -83,6 +97,7 @@ struct Library *SDL2Base;
  * carries no includes of its own, because fd2pragma copies any it
  * finds into the inline header in a form that is not valid C. */
 #include "sdl2.h"
+#endif
 
 /* SDL_INIT_* live in SDL.h, which also drags in SDL_main.h and the whole
  * API surface. These two flag bits are all we need and they are ABI, not
@@ -179,6 +194,7 @@ int main(void)
     LONG got = 0;
     int i;
 
+#ifndef WARPUP
     /*
      * Sweep up whatever earlier builds left behind.
      *
@@ -243,8 +259,13 @@ int main(void)
         }
     }
 
+#endif
     Say("sdl2test: opening %s\n", LIBPATH);
+#ifdef WARPUP
+    SDL2Base = SDL_WarpOSOpen68K(LIBPATH);
+#else
     SDL2Base = OpenLibrary((STRPTR)LIBPATH, 0);
+#endif
     if (!SDL2Base) {
         Say("FAIL: OpenLibrary returned NULL\n");
         return 20;

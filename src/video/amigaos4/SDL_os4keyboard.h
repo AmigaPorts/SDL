@@ -24,7 +24,7 @@
 #define SDL_os4keyboard_h_
 
 extern int OS4_SetClipboardText(_THIS, const char *text);
-extern char * OS4_GetClipboardText(_THIS);
+extern char *OS4_GetClipboardText(_THIS);
 extern SDL_bool OS4_HasClipboardText(_THIS);
 extern uint32 OS4_TranslateUnicode(_THIS, uint16 code, uint32 qualifier, APTR iaddress);
 

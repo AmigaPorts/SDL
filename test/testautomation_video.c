@@ -18,6 +18,10 @@
 #include "SDL.h"
 #include "SDL_test.h"
 
+#ifdef __amigaos4__
+#include <proto/graphics.h>
+#endif
+
 /* Private helpers */
 
 /*
@@ -2193,11 +2197,20 @@ static int video_getWindowSurface(void *arg)
     Uint32 renderer_flags = SDL_RENDERER_ACCELERATED;
     int result;
 
-    if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "dummy") == 0) {
+    /* Classic Amigas use software rendering. OS4 compositing needs
+       graphics.library 54, which is newer than the 4.1 FE install CD. */
+    if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "dummy") == 0 ||
+        SDL_strcmp(SDL_GetCurrentVideoDriver(), "amigaos3") == 0) {
         renderer_flags = SDL_RENDERER_SOFTWARE;
     }
 
-    /* Make sure we're testing interaction with an accelerated renderer */
+#ifdef __amigaos4__
+    if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "os4") == 0 && IGraphics && IGraphics->Data.LibBase->lib_Version < 54) {
+        renderer_flags = SDL_RENDERER_SOFTWARE;
+    }
+#endif
+
+    /* Exercise accelerated framebuffers when available. */
     SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "1");
 
     window = SDL_CreateWindow(title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, 320, 320, 0);

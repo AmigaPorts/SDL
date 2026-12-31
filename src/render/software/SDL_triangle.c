@@ -609,16 +609,17 @@ static __attribute__((noinline)) void WOS_BlitTriangle(WOS_Triangle *t, const Ui
                             Uint32 srcR = (pixel >> srs) & 0xFF;
                             Uint32 srcG = (pixel >> sgs) & 0xFF;
                             Uint32 srcB = (pixel >> sbs) & 0xFF;
+                            Uint32 old, dstR, dstG, dstB, dstA;
                             if (modulate_color) {
                                 srcR = (srcR * (Uint32)r) / 255;
                                 srcG = (srcG * (Uint32)g) / 255;
                                 srcB = (srcB * (Uint32)b) / 255;
                             }
-                            const Uint32 old = *d;
-                            Uint32 dstR = (old >> drs) & 0xFF;
-                            Uint32 dstG = (old >> dgs) & 0xFF;
-                            Uint32 dstB = (old >> dbs) & 0xFF;
-                            Uint32 dstA = dst_alpha ? (old >> das) & 0xFF : 0xFF;
+                            old = *d;
+                            dstR = (old >> drs) & 0xFF;
+                            dstG = (old >> dgs) & 0xFF;
+                            dstB = (old >> dbs) & 0xFF;
+                            dstA = dst_alpha ? (old >> das) & 0xFF : 0xFF;
                             if ((mode & (SDL_COPY_BLEND | SDL_COPY_ADD)) && srcA < 255) {
                                 srcR = (srcR * srcA) / 255;
                                 srcG = (srcG * srcA) / 255;

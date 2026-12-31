@@ -233,8 +233,14 @@ static void OS3AHI_WaitDevice(_THIS)
 {
     struct SDL_PrivateAudioData *hidden = _this->hidden;
 
-    if (hidden->device_open) {
+    if (hidden->device_open && hidden->pending[hidden->current]) {
         OS3AHI_FinishRequest(hidden, hidden->current, SDL_FALSE);
+        if (hidden->req[hidden->current]->ahir_Std.io_Error) {
+            /* A rejected write completes immediately. Break the chain
+               and let the capture thread finish releasing the unit. */
+            hidden->link = NULL;
+            SDL_Delay(20);
+        }
     }
 }
 
@@ -252,6 +258,16 @@ static void OS3AHI_PlayDevice(_THIS)
     int current;
 
     if (!hidden->device_open) {
+        return;
+    }
+
+    /* SDL normally plays silence while paused. AHI half-duplex units
+       reject CMD_READ as long as a write is outstanding. */
+    if (SDL_AtomicGet(&_this->paused)) {
+        OS3AHI_FinishRequest(hidden, 0, SDL_TRUE);
+        OS3AHI_FinishRequest(hidden, 1, SDL_TRUE);
+        hidden->link = NULL;
+        SDL_Delay(10);
         return;
     }
 
@@ -284,6 +300,7 @@ static void OS3AHI_FillCaptureRequest(struct SDL_PrivateAudioData *hidden,
     request->ahir_Std.io_Data = buffer;
     request->ahir_Std.io_Length = hidden->bufsize;
     request->ahir_Std.io_Offset = 0;
+    request->ahir_Std.io_Actual = 0;
     request->ahir_Std.io_Command = CMD_READ;
     request->ahir_Frequency = hidden->ahi_freq;
     request->ahir_Volume = 0x10000L;
@@ -300,11 +317,19 @@ static void OS3AHI_FlushCapture(_THIS)
     hidden->last_capture_ticks = 0;
 }
 
+static void OS3AHI_StartCapture(struct SDL_PrivateAudioData *hidden)
+{
+    OS3AHI_FillCaptureRequest(hidden, hidden->mixbuf[hidden->current]);
+    SendIO((struct IORequest *)hidden->req[0]);
+    hidden->pending[0] = SDL_TRUE;
+    hidden->last_capture_ticks = SDL_GetTicks();
+}
+
 static int OS3AHI_CaptureFromDevice(_THIS, void *buffer, int buflen)
 {
     struct SDL_PrivateAudioData *hidden = _this->hidden;
-    struct AHIRequest *request;
-    Uint32 now;
+    struct IORequest *request;
+    SDL_bool retried = SDL_FALSE;
     int completed;
     int copylen;
 
@@ -312,30 +337,46 @@ static int OS3AHI_CaptureFromDevice(_THIS, void *buffer, int buflen)
         return -1;
     }
 
-    request = hidden->req[0];
-    now = SDL_GetTicks();
-    OS3AHI_FinishRequest(hidden, 0, SDL_FALSE);
-
-    if (hidden->last_capture_ticks == 0 ||
-        now - hidden->last_capture_ticks > OS3AHI_RESTART_CAPTURE_THRESHOLD) {
-        OS3AHI_FillCaptureRequest(hidden, hidden->mixbuf[hidden->current]);
-        DoIO((struct IORequest *)request);
-        completed = hidden->current;
-
-        OS3AHI_FillCaptureRequest(hidden, hidden->mixbuf[hidden->current ^ 1]);
-        SendIO((struct IORequest *)request);
-        hidden->pending[0] = SDL_TRUE;
-    } else {
-        OS3AHI_FillCaptureRequest(hidden, hidden->mixbuf[hidden->current]);
-        SendIO((struct IORequest *)request);
-        hidden->pending[0] = SDL_TRUE;
-        completed = hidden->current ^ 1;
-        hidden->current ^= 1;
+    request = (struct IORequest *)hidden->req[0];
+    if (hidden->pending[0] && SDL_GetTicks() - hidden->last_capture_ticks > OS3AHI_RESTART_CAPTURE_THRESHOLD) {
+        OS3AHI_FlushCapture(_this);
+    }
+retry:
+    if (!hidden->pending[0]) {
+        OS3AHI_StartCapture(hidden);
     }
 
-    copylen = (buflen < (int)hidden->bufsize) ? buflen : (int)hidden->bufsize;
+    /* A unit without an active input can leave CMD_READ pending forever.
+       The recording thread owns the reply port and must cancel its own IO. */
+    while (!CheckIO(request)) {
+        if (SDL_AtomicGet(&_this->paused) || SDL_AtomicGet(&_this->shutdown)) {
+            OS3AHI_FlushCapture(_this);
+            SDL_memset(buffer, _this->spec.silence, buflen);
+            return buflen;
+        }
+        SDL_Delay(2);
+    }
+    OS3AHI_FinishRequest(hidden, 0, SDL_FALSE);
+    if (request->io_Error == AHIE_HALFDUPLEX && !retried) {
+        /* The playback thread may still be cancelling its last write. */
+        retried = SDL_TRUE;
+        SDL_Delay(20);
+        goto retry;
+    }
+    if (request->io_Error) {
+        return SDL_SetError("AHI capture failed (%d)", (int)request->io_Error);
+    }
+
+    /* Save io_Actual before reusing the request for the next buffer. */
+    copylen = (int)SDL_min(hidden->req[0]->ahir_Std.io_Actual, hidden->bufsize);
+    copylen = SDL_min(buflen, copylen);
+    if (!copylen) {
+        return SDL_SetError("AHI capture returned no data");
+    }
+    completed = hidden->current;
+    hidden->current ^= 1;
+    OS3AHI_StartCapture(hidden);
     SDL_memcpy(buffer, hidden->mixbuf[completed], (size_t)copylen);
-    hidden->last_capture_ticks = now;
     return copylen;
 }
 

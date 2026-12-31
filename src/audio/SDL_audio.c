@@ -135,7 +135,9 @@ static const AudioBootStrap *const bootstrap[] = {
 #ifdef SDL_AUDIO_DRIVER_PAULA
     &OS3PAULA_bootstrap,
 #endif
-#ifdef SDL_AUDIO_DRIVER_AHI
+#if defined(SDL_AUDIO_DRIVER_AHI) && defined(__MORPHOS__)
+    &AHIAUD_bootstrap,
+#elif defined(SDL_AUDIO_DRIVER_AHI)
     &OS3AHI_bootstrap,
 #endif
 #ifdef SDL_AUDIO_DRIVER_DISK

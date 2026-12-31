@@ -49,6 +49,10 @@
 #include "SDL_opengles2.h"
 #endif /* SDL_VIDEO_OPENGL_ES2 && !SDL_VIDEO_OPENGL */
 
+#ifdef __AMIGAOS4__
+#include "../main/amigaos4/SDL_os4debug.h"
+#endif
+
 #ifndef SDL_VIDEO_OPENGL
 #ifndef GL_CONTEXT_RELEASE_BEHAVIOR_KHR
 #define GL_CONTEXT_RELEASE_BEHAVIOR_KHR 0x82FB
@@ -138,6 +142,9 @@ static VideoBootStrap *bootstrap[] = {
 #endif
 #ifdef SDL_VIDEO_DRIVER_AMIGAOS4
     &OS4_bootstrap,
+#endif
+#ifdef SDL_VIDEO_DRIVER_MORPHOS
+    &MORPHOS_bootstrap,
 #endif
 #ifdef SDL_VIDEO_DRIVER_QNX
     &QNX_bootstrap,
@@ -1095,7 +1102,7 @@ static int SDL_SetDisplayModeForDisplay(SDL_VideoDisplay *display, const SDL_Dis
 {
     SDL_DisplayMode display_mode;
     SDL_DisplayMode current_mode;
-    int result;
+    int result = 0;
 
     /* Mode switching disabled via driver quirk flag, nothing to do and cannot fail. */
     if (DisableDisplayModeSwitching(_this)) {
@@ -1138,7 +1145,14 @@ static int SDL_SetDisplayModeForDisplay(SDL_VideoDisplay *display, const SDL_Dis
         return SDL_SetError("SDL video driver doesn't support changing display mode");
     }
     _this->setting_display_mode = SDL_TRUE;
+#if defined(__AMIGAOS4__)
+    if (mode != NULL) {
+        /* Avoid creating new screen when going from fullscreen to window */
+        result = _this->SetDisplayMode(_this, display, &display_mode);
+    }
+#else
     result = _this->SetDisplayMode(_this, display, &display_mode);
+#endif
     _this->setting_display_mode = SDL_FALSE;
     if (result < 0) {
         return -1;
@@ -1316,7 +1330,7 @@ int SDL_SetWindowDisplayMode(SDL_Window *window, const SDL_DisplayMode *mode)
         SDL_DisplayMode fullscreen_mode;
         if (SDL_GetWindowDisplayMode(window, &fullscreen_mode) == 0) {
             if (SDL_SetDisplayModeForDisplay(SDL_GetDisplayForWindow(window), &fullscreen_mode) == 0) {
-                // Force window on new screen
+                /* Force window on new screen */
                 _this->SetWindowFullscreen(_this, window, SDL_GetDisplayForWindow(window), SDL_TRUE);
             }
         }
@@ -1325,7 +1339,7 @@ int SDL_SetWindowDisplayMode(SDL_Window *window, const SDL_DisplayMode *mode)
     if (FULLSCREEN_VISIBLE(window) && (window->flags & SDL_WINDOW_FULLSCREEN_DESKTOP) != SDL_WINDOW_FULLSCREEN_DESKTOP) {
         SDL_DisplayMode fullscreen_mode;
         if (SDL_GetWindowDisplayMode(window, &fullscreen_mode) == 0) {
-#if SDL_VIDEO_DRIVER_AMIGAOS3
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS3
             SDL_VideoDisplay *display = SDL_GetDisplayForWindow(window);
             const SDL_DisplayMode previous_mode = display->current_mode;
 #endif
@@ -1338,7 +1352,7 @@ int SDL_SetWindowDisplayMode(SDL_Window *window, const SDL_DisplayMode *mode)
                  */
                 SDL_SendWindowEvent(window, SDL_WINDOWEVENT_RESIZED, fullscreen_mode.w, fullscreen_mode.h);
 #endif
-#if SDL_VIDEO_DRIVER_AMIGAOS3
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS3
                 if (_this->SetWindowFullscreen &&
                     SDL_memcmp(&previous_mode, &display->current_mode, sizeof(previous_mode)) != 0) {
                     _this->SetWindowFullscreen(_this, window, display, SDL_TRUE);
@@ -1346,6 +1360,10 @@ int SDL_SetWindowDisplayMode(SDL_Window *window, const SDL_DisplayMode *mode)
                 }
 #endif
             }
+#if defined(__MORPHOS__)
+            // Force window on new screen
+            _this->SetWindowFullscreen(_this, window, SDL_GetDisplayForWindow(window), SDL_TRUE);
+#endif
         }
     }
 #endif
@@ -1672,9 +1690,12 @@ static void SDL_FinishWindowCreation(SDL_Window *window, Uint32 flags)
     if (flags & SDL_WINDOW_MINIMIZED) {
         SDL_MinimizeWindow(window);
     }
+#if !defined(__AMIGAOS4__)
+    /* Screen is created already, avoid any unnecessary recreation */
     if (flags & SDL_WINDOW_FULLSCREEN) {
         SDL_SetWindowFullscreen(window, flags);
     }
+#endif
     if (flags & SDL_WINDOW_MOUSE_GRABBED) {
         /* We must specifically call SDL_SetWindowGrab() and not
            SDL_SetWindowMouseGrab() here because older applications may use
@@ -1810,7 +1831,7 @@ SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, Uint
     window->w = w;
     window->h = h;
 
-#ifndef __AMIGAOS4__
+#if !defined(__AMIGAOS4__)
 /* On AmigaOS4 we have to open the screen first, therefore this centering
 logic fails if screen is of different size. We center the window later
 on the backend side, after we know the screen size. */
@@ -1879,14 +1900,29 @@ on the backend side, after we know the screen size. */
     }
     _this->windows = window;
 
-#if SDL_VIDEO_DRIVER_AMIGAOS3
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS3
     window->is_hiding = (flags & SDL_WINDOW_HIDDEN) ? SDL_TRUE : SDL_FALSE;
 #endif
+#if defined(__AMIGAOS4__)
+    if (flags & SDL_WINDOW_FULLSCREEN) {
+        /* Create screen before window */
+        SDL_DisplayMode fullscreen_mode;
+        if (SDL_GetWindowDisplayMode(window, &fullscreen_mode) < 0) {
+            SDL_DestroyWindow(window);
+            return NULL;
+        }
+        if (SDL_SetDisplayModeForDisplay(SDL_GetDisplayForWindow(window), &fullscreen_mode) < 0) {
+            SDL_DestroyWindow(window);
+            return NULL;
+        }
+    }
+#endif
+
     if (_this->CreateSDLWindow && _this->CreateSDLWindow(_this, window) < 0) {
         SDL_DestroyWindow(window);
         return NULL;
     }
-#if SDL_VIDEO_DRIVER_AMIGAOS3
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS3
     window->is_hiding = SDL_FALSE;
 #endif
 
@@ -2786,6 +2822,9 @@ static SDL_bool ShouldAttemptTextureFramebuffer(void)
 #if defined(__EMSCRIPTEN__)
         attempt_texture_framebuffer = SDL_FALSE;
 #endif
+#if defined(__MORPHOS__)
+		attempt_texture_framebuffer = SDL_FALSE;
+#endif
     }
     return attempt_texture_framebuffer;
 }
@@ -3325,7 +3364,9 @@ void SDL_OnWindowFocusGained(SDL_Window *window)
 
 static SDL_bool ShouldMinimizeOnFocusLoss(SDL_Window *window)
 {
+#ifndef __MORPHOS__
     const char *hint;
+#endif
 
     if (!(window->flags & SDL_WINDOW_FULLSCREEN) || window->is_destroying) {
         return SDL_FALSE;
@@ -3348,6 +3389,7 @@ static SDL_bool ShouldMinimizeOnFocusLoss(SDL_Window *window)
     }
 #endif
 
+#ifndef __MORPHOS__
     /* Real fullscreen windows should minimize on focus loss so the desktop video mode is restored */
     hint = SDL_GetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS);
     if (!hint || !*hint || SDL_strcasecmp(hint, "auto") == 0) {
@@ -3358,6 +3400,8 @@ static SDL_bool ShouldMinimizeOnFocusLoss(SDL_Window *window)
             return SDL_TRUE;
         }
     }
+#endif
+
     return SDL_GetHintBoolean(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, SDL_FALSE);
 }
 
@@ -3426,7 +3470,12 @@ void SDL_DestroyWindow(SDL_Window *window)
     /* Make no context current if this is the current context window */
     if (window->flags & SDL_WINDOW_OPENGL) {
         if (_this->current_glwin == window) {
+#ifdef __MORPHOS__
+            // Hack to kill context before destroy window (in case when user doesnt call SDL_GL_DeleteContext !)
+            SDL_GL_DeleteContext(_this->current_glctx);
+#else
             SDL_GL_MakeCurrent(window, NULL);
+#endif
         }
     }
 
@@ -3773,13 +3822,8 @@ void SDL_GL_ResetAttributes(void)
     _this->gl_config.accelerated = -1; /* accelerated or not, both are fine */
 
 #ifdef SDL_VIDEO_OPENGL
-#ifdef __AMIGAOS4__
-    _this->gl_config.major_version = 1; /* MiniGL */
-    _this->gl_config.minor_version = 3;
-#else
     _this->gl_config.major_version = 2;
     _this->gl_config.minor_version = 1;
-#endif
     _this->gl_config.profile_mask = 0;
 #elif defined(SDL_VIDEO_OPENGL_ES2)
     _this->gl_config.major_version = 2;

@@ -20,7 +20,7 @@
 */
 #include "../../SDL_internal.h"
 
-#if SDL_VIDEO_DRIVER_AMIGAOS4
+#ifdef SDL_VIDEO_DRIVER_AMIGAOS4
 
 #include <proto/keymap.h>
 #include <proto/textclip.h>
@@ -37,19 +37,17 @@
 
 #include "../../main/amigaos4/SDL_os4debug.h"
 
-static ULONG* unicodeMappingTable;
+static ULONG *unicodeMappingTable;
 
 static SDL_Keycode
 OS4_MapRawKey(_THIS, int code)
 {
     struct InputEvent ie;
-    char buffer[2] = {0, 0};
+    char buffer[2] = { 0, 0 };
 
+    SDL_zero(ie);
     ie.ie_Class = IECLASS_RAWKEY;
-    ie.ie_SubClass = 0;
     ie.ie_Code = code;
-    ie.ie_Qualifier = 0;
-    ie.ie_EventAddress = NULL;
 
     const WORD res = IKeymap->MapRawKey(&ie, buffer, sizeof(buffer), NULL);
 
@@ -67,9 +65,9 @@ OS4_TranslateUnicode(SDL_VideoDevice *_this, uint16 code, uint32 qualifier, APTR
     struct InputEvent ie;
     char buffer[10];
 
+    SDL_zero(ie);
     ie.ie_Class = IECLASS_RAWKEY;
-    ie.ie_SubClass = 0;
-    ie.ie_Code  = code & ~(IECODE_UP_PREFIX);
+    ie.ie_Code = code & ~(IECODE_UP_PREFIX);
     ie.ie_Qualifier = qualifier;
     ie.ie_EventAddress = iaddress; /* Enables dead key support */
 
@@ -101,7 +99,7 @@ OS4_UpdateKeymap(_THIS)
     for (int i = 0; i < SDL_arraysize(amiga_scancode_table); i++) {
         /* Make sure this scancode is a valid character scancode */
         const SDL_Scancode scancode = amiga_scancode_table[i];
-        if (scancode == SDL_SCANCODE_UNKNOWN ) {
+        if (scancode == SDL_SCANCODE_UNKNOWN) {
             continue;
         }
 
@@ -110,7 +108,8 @@ OS4_UpdateKeymap(_THIS)
         /* Not mapping numbers fixes the French layout, giving numeric keycodes for the number keys, which is the expected behavior */
         if ((keymap[scancode] & SDLK_SCANCODE_MASK) ||
             scancode == SDL_SCANCODE_GRAVE /*||
-            (scancode >= SDL_SCANCODE_1 && scancode <= SDL_SCANCODE_0)*/ ) {
+            (scancode >= SDL_SCANCODE_1 && scancode <= SDL_SCANCODE_0)*/
+        ) {
             continue;
         }
 
@@ -120,12 +119,11 @@ OS4_UpdateKeymap(_THIS)
     SDL_SetKeymap(0, keymap, SDL_NUM_SCANCODES, SDL_FALSE);
 }
 
-int
-OS4_SetClipboardText(_THIS, const char *text)
+int OS4_SetClipboardText(_THIS, const char *text)
 {
     const LONG result = ITextClip->WriteClipVector(text, SDL_strlen(text));
 
-    //dprintf("Result %s\n", result ? "OK" : "NOK");
+    // dprintf("Result %s\n", result ? "OK" : "NOK");
 
     return result ? 0 : -1;
 }
@@ -139,14 +137,14 @@ OS4_GetClipboardText(_THIS)
 
     const LONG result = ITextClip->ReadClipVector(&from, &size);
 
-    //dprintf("Read '%s' (%d bytes) from clipboard\n", from, size);
+    // dprintf("Read '%s' (%d bytes) from clipboard\n", from, size);
 
     if (result) {
         if (size) {
             to = SDL_malloc(++size);
 
             if (to) {
-               SDL_strlcpy(to, from, size);
+                SDL_strlcpy(to, from, size);
             } else {
                 dprintf("Failed to allocate memory\n");
             }
@@ -179,12 +177,11 @@ OS4_HasClipboardText(_THIS)
     return SDL_FALSE;
 }
 
-void
-OS4_InitKeyboard(_THIS)
+void OS4_InitKeyboard(_THIS)
 {
     OS4_UpdateKeymap(_this);
 
-    //SDL_SetScancodeName(SDL_SCANCODE_APPLICATION, "Menu");
+    // SDL_SetScancodeName(SDL_SCANCODE_APPLICATION, "Menu");
     SDL_SetScancodeName(SDL_SCANCODE_LGUI, "Left Amiga");
     SDL_SetScancodeName(SDL_SCANCODE_RGUI, "Right Amiga");
     SDL_SetScancodeName(SDL_SCANCODE_LCTRL, "Control");
@@ -210,8 +207,7 @@ OS4_InitKeyboard(_THIS)
     }
 }
 
-void
-OS4_QuitKeyboard(_THIS)
+void OS4_QuitKeyboard(_THIS)
 {
 }
 

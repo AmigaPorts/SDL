@@ -246,7 +246,7 @@
 #endif
 
 /* AmigaOS 3.x on 68k -- bebbo-gcc defines __AMIGA__ and __amigaos3__ */
-#if defined(__amigaos3__) || (defined(__AMIGA__) && !defined(__amigaos4__))
+#if defined(__amigaos3__) || (defined(__AMIGA__) && !defined(__amigaos4__) && !defined(__MORPHOS__))
 #undef __AMIGAOS3__
 #define __AMIGAOS3__ 1
 #endif

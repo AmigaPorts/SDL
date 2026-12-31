@@ -6,6 +6,18 @@ endif()
 set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
 
 cmake_minimum_required(VERSION 3.0.0...4.0)
+# See docs/release_checklist.md
+set(SDL_MAJOR_VERSION 2)
+set(SDL_MINOR_VERSION 33)
+set(SDL_MICRO_VERSION 0)
+set(SDL_VERSION "${SDL_MAJOR_VERSION}.${SDL_MINOR_VERSION}.${SDL_MICRO_VERSION}")
+
+option(SDL_MORPHOS_LIBRARY "Build the native MorphOS sdl2.library and client SDK" OFF)
+if(SDL_MORPHOS_LIBRARY)
+  project(SDL2MorphOS NONE)
+  include(cmake/sdlmorphos.cmake)
+  return()
+endif()
 project(SDL2 C)
 
 if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
@@ -78,6 +90,7 @@ list(APPEND CMAKE_MODULE_PATH "${SDL2_SOURCE_DIR}/cmake")
 include(${SDL2_SOURCE_DIR}/cmake/macros.cmake)
 include(${SDL2_SOURCE_DIR}/cmake/sdlchecks.cmake)
 include(${SDL2_SOURCE_DIR}/cmake/sdlplatform.cmake)
+include(${SDL2_SOURCE_DIR}/cmake/sdlwarpos.cmake)
 include(${SDL2_SOURCE_DIR}/cmake/CheckCPUArchitecture.cmake)
 
 # Enable large file support on 32-bit glibc, so that we can access files
@@ -86,12 +99,6 @@ check_symbol_exists("__GLIBC__" "stdlib.h" LIBC_IS_GLIBC)
 if (LIBC_IS_GLIBC AND CMAKE_SIZEOF_VOID_P EQUAL 4)
     add_definitions(-D_FILE_OFFSET_BITS=64)
 endif()
-
-# See docs/release_checklist.md
-set(SDL_MAJOR_VERSION 2)
-set(SDL_MINOR_VERSION 33)
-set(SDL_MICRO_VERSION 0)
-set(SDL_VERSION "${SDL_MAJOR_VERSION}.${SDL_MINOR_VERSION}.${SDL_MICRO_VERSION}")
 
 # Set defaults preventing destination file conflicts
 set(SDL_CMAKE_DEBUG_POSTFIX "d"
@@ -372,7 +379,9 @@ endif()
 
 if(AMIGAOS3)
   set(OPT_DEF_ASM FALSE)
-  set(OPT_DEF_GCC_ATOMICS OFF)
+  if(NOT WARPUP)
+    set(OPT_DEF_GCC_ATOMICS OFF)
+  endif()
   set(SDL_SHARED_ENABLED_BY_DEFAULT OFF)
   set(SDL_LOADSO_ENABLED_BY_DEFAULT OFF)
   set(SDL_HAPTIC_ENABLED_BY_DEFAULT OFF)
@@ -550,6 +559,10 @@ if(AMIGAOS4 AND SDL_SHARED AND DEFINED PPC_CRT AND NOT PPC_CRT STREQUAL "newlib"
   message_error("AmigaOS 4 .so builds require -DPPC_CRT=newlib")
 endif()
 
+if(WARPUP)
+  option(SDL_WARPOS_LIBRARY "Build a native PPC sdl2.library for WarpOS" OFF)
+  option(SDL_WARPOS_68K_LIBRARY "Build WarpOS bindings for the OS3 sdl2.library" OFF)
+endif()
 if(AMIGAOS3 AND NOT WARPUP)
   set_option(SDL_AMIGAOS3_LIBRARY "Build the AmigaOS 3 sdl2.library wrapper" ON)
   if(SDL_AMIGAOS3_LIBRARY)
@@ -701,7 +714,7 @@ if(USE_GCC OR USE_CLANG OR USE_INTELCC OR USE_QCC)
   endif()
 
   check_c_compiler_flag(-fno-strict-aliasing HAVE_GCC_NO_STRICT_ALIASING)
-  if(HAVE_GCC_NO_STRICT_ALIASING)
+  if(HAVE_GCC_NO_STRICT_ALIASING AND NOT WARPUP)
     list(APPEND EXTRA_CFLAGS "-fno-strict-aliasing")
   endif()
 
@@ -2588,15 +2601,33 @@ elseif(HAIKU)
 
 elseif(AMIGA)
   if(AMIGAOS3)
-    target_compile_definitions(sdl-build-options INTERFACE __AMIGAOS3__ SDL_OS3_DEBUG)
+    target_compile_definitions(sdl-build-options INTERFACE __AMIGAOS3__)
     if(WARPUP)
       target_compile_definitions(sdl-build-options INTERFACE WARPUP)
+      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${SDL2_SOURCE_DIR}/Makefile.wos" "${SDL2_SOURCE_DIR}/include/SDL_config_amigaos3.h")
+      SDL_GetWarposMakefileVariable(CFLAGS WARPOS_CFLAGS)
+      list(FILTER WARPOS_CFLAGS EXCLUDE REGEX "^-[IO]")
+      target_compile_options(sdl-build-options INTERFACE ${WARPOS_CFLAGS} "-fmacro-prefix-map=${SDL2_SOURCE_DIR}/=")
+      SDL_GetWarposMakefileVariable(M68K_CFLAGS WARPOS_68K_CFLAGS)
+      file(GLOB WARPOS_CORE_SOURCES ${SDL2_SOURCE_DIR}/src/core/warpos/*.c)
+      list(APPEND SOURCE_FILES ${WARPOS_CORE_SOURCES})
+      set_option(SDL_WARPOS_DEBUG "Write the WarpOS debug logs to PROGDIR:" OFF)
+      if(SDL_WARPOS_DEBUG)
+        target_compile_definitions(sdl-build-options INTERFACE SDL_WOS_DEBUG)
+      endif()
+    else()
+      target_compile_definitions(sdl-build-options INTERFACE SDL_OS3_DEBUG)
     endif()
 
     if(SDL_AUDIO)
       set(SDL_AUDIO_DRIVER_AHI 1)
-      set(SDL_AUDIO_DRIVER_PAULA 1)
-      file(GLOB AMIGAOS3_AUDIO_SOURCES ${SDL2_SOURCE_DIR}/src/audio/amigaos3/*.c)
+      if(WARPUP)
+        set(AMIGAOS3_AUDIO_SOURCES ${SDL2_SOURCE_DIR}/src/audio/amigaos3/SDL_os3audio.c)
+      else()
+        set(SDL_AUDIO_DRIVER_PAULA 1)
+        file(GLOB AMIGAOS3_AUDIO_SOURCES ${SDL2_SOURCE_DIR}/src/audio/amigaos3/*.c)
+      endif()
       list(APPEND SOURCE_FILES ${AMIGAOS3_AUDIO_SOURCES})
       set(HAVE_SDL_AUDIO TRUE)
     endif()
@@ -2608,7 +2639,7 @@ elseif(AMIGA)
       set(HAVE_SDL_FILESYSTEM TRUE)
     endif()
 
-    if(SDL_JOYSTICK)
+    if(SDL_JOYSTICK AND SDL_VIDEO)
       set(SDL_JOYSTICK_AMIGAOS3 1)
       file(GLOB AMIGAOS3_JOYSTICK_SOURCES ${SDL2_SOURCE_DIR}/src/joystick/amigaos3/*.c)
       list(APPEND SOURCE_FILES ${AMIGAOS3_JOYSTICK_SOURCES})
@@ -2616,15 +2647,26 @@ elseif(AMIGA)
     endif()
 
     if(SDL_THREADS)
-      set(SDL_THREAD_AMIGAOS3 1)
-      file(GLOB AMIGAOS3_THREAD_SOURCES ${SDL2_SOURCE_DIR}/src/thread/amigaos3/*.c)
+      if(WARPUP)
+        set(SDL_THREAD_WARPOS 1)
+        file(GLOB AMIGAOS3_THREAD_SOURCES ${SDL2_SOURCE_DIR}/src/thread/warpos/*.c)
+        list(APPEND AMIGAOS3_THREAD_SOURCES ${SDL2_SOURCE_DIR}/src/thread/generic/SDL_syscond.c)
+      else()
+        set(SDL_THREAD_AMIGAOS3 1)
+        file(GLOB AMIGAOS3_THREAD_SOURCES ${SDL2_SOURCE_DIR}/src/thread/amigaos3/*.c)
+      endif()
       list(APPEND SOURCE_FILES ${AMIGAOS3_THREAD_SOURCES})
       set(HAVE_SDL_THREADS TRUE)
     endif()
 
     if(SDL_TIMERS)
-      set(SDL_TIMER_AMIGAOS3 1)
-      file(GLOB AMIGAOS3_TIMER_SOURCES ${SDL2_SOURCE_DIR}/src/timer/amigaos3/*.c)
+      if(WARPUP)
+        set(SDL_TIMER_WARPOS 1)
+        file(GLOB AMIGAOS3_TIMER_SOURCES ${SDL2_SOURCE_DIR}/src/timer/warpos/*.c)
+      else()
+        set(SDL_TIMER_AMIGAOS3 1)
+        file(GLOB AMIGAOS3_TIMER_SOURCES ${SDL2_SOURCE_DIR}/src/timer/amigaos3/*.c)
+      endif()
       list(APPEND SOURCE_FILES ${AMIGAOS3_TIMER_SOURCES})
       set(HAVE_SDL_TIMERS TRUE)
     endif()
@@ -2636,7 +2678,10 @@ elseif(AMIGA)
       list(APPEND SOURCE_FILES ${AMIGAOS3_VIDEO_SOURCES})
       set(HAVE_SDL_VIDEO TRUE)
 
-      if(NOT WARPUP)
+      if(WARPUP)
+        file(GLOB WARPOS_VIDEO_SOURCES ${SDL2_SOURCE_DIR}/src/video/warpos/*.c)
+        list(APPEND SOURCE_FILES ${WARPOS_VIDEO_SOURCES})
+      else()
         set_option(SDL_AMIGAOS3_AGA "Build the AmigaOS 3 AGA c2p path" ON)
         set(SDL_AMIGAOS3_C2P_BPLSIZE "10240" CACHE STRING "AmigaOS 3 c2p bitplane size")
         if(SDL_AMIGAOS3_AGA)
@@ -2654,15 +2699,54 @@ elseif(AMIGA)
             VERBATIM)
           set_source_files_properties("${AMIGAOS3_C2P_OBJECT}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
           list(APPEND SOURCE_FILES "${AMIGAOS3_C2P_OBJECT}")
-          target_compile_definitions(sdl-build-options INTERFACE SDL_AMIGAOS3_AGA=1)
+          target_compile_definitions(sdl-build-options INTERFACE SDL_AMIGAOS3_AGA=1
+            SDL_AMIGAOS3_C2P_BPLSIZE=${SDL_AMIGAOS3_C2P_BPLSIZE})
           set(HAVE_AMIGAOS3_AGA TRUE)
         endif()
       endif()
+    elseif(WARPUP)
+      list(APPEND SOURCE_FILES
+        ${SDL2_SOURCE_DIR}/src/video/warpos/SDL_wosblit.c
+        ${SDL2_SOURCE_DIR}/src/video/warpos/SDL_wosrow.c)
+    endif()
+
+    if(WARPUP)
+      find_program(SDL_M68K_C_COMPILER m68k-amigaos-gcc
+        HINTS "$ENV{AMIGA_TOOLCHAIN_BIN}" /opt/m68k-amigaos/bin)
+      if(NOT SDL_M68K_C_COMPILER)
+        message_error("m68k-amigaos-gcc is required for the 68k parts of the WarpOS build")
+      endif()
+      set(WARPOS_68K_SOURCES ${SOURCE_FILES})
+      if(SDL_VIDEO)
+        list(APPEND WARPOS_68K_SOURCES ${SDL2_SOURCE_DIR}/src/joystick/amigaos3/SDL_os3stickmouse_68k.c)
+      endif()
+      list(FILTER WARPOS_68K_SOURCES INCLUDE REGEX "_68k\\.c$")
+      list(REMOVE_DUPLICATES WARPOS_68K_SOURCES)
+      list(FILTER SOURCE_FILES EXCLUDE REGEX "_68k\\.c$")
+      file(GLOB WARPOS_68K_HEADERS
+        ${SDL2_SOURCE_DIR}/src/*/amigaos3/*.h
+        ${SDL2_SOURCE_DIR}/src/*/warpos/*.h)
+      foreach(_SOURCE ${WARPOS_68K_SOURCES})
+        get_filename_component(_NAME "${_SOURCE}" NAME_WE)
+        set(_OBJECT "${SDL2_BINARY_DIR}/68k/${_NAME}.o")
+        add_custom_command(
+          OUTPUT "${_OBJECT}"
+          COMMAND ${CMAKE_COMMAND} -E make_directory "${SDL2_BINARY_DIR}/68k"
+          COMMAND "${SDL_M68K_C_COMPILER}" ${WARPOS_68K_CFLAGS} -c "${_SOURCE}" -o "${_OBJECT}"
+          DEPENDS "${_SOURCE}" ${WARPOS_68K_HEADERS}
+          VERBATIM)
+        list(APPEND WARPOS_68K_OBJECTS "${_OBJECT}")
+      endforeach()
+      set_property(SOURCE ${WARPOS_CORE_SOURCES} APPEND PROPERTY OBJECT_DEPENDS "${WARPOS_68K_OBJECTS}")
     endif()
 
     file(GLOB AMIGAOS3_MAIN_SOURCES ${SDL2_SOURCE_DIR}/src/main/amigaos3/*.c)
     list(APPEND SDLMAIN_SOURCES ${AMIGAOS3_MAIN_SOURCES})
-    list(APPEND EXTRA_LIBS debug amiga m stubs)
+    if(WARPUP)
+      list(APPEND EXTRA_LIBS amigawos)
+    else()
+      list(APPEND EXTRA_LIBS debug amiga m stubs)
+    endif()
   elseif(AMIGAOS4)
     string(TIMESTAMP AMIGA_BUILD_DAY "%d")
     string(TIMESTAMP AMIGA_BUILD_MONTH_YEAR "%m.%Y")
@@ -3363,10 +3447,18 @@ endif()
 #   endif()
 # endif()
 
+if(WARPUP)
+  SDL_SortWarposSources()
+endif()
+
 # config variables may contain generator expression, so we need to generate SDL_config.h in 2 steps:
 # 1. replace all `#cmakedefine`'s and `@abc@`
-configure_file("${SDL2_SOURCE_DIR}/include/SDL_config.h.cmake"
-  "${SDL2_BINARY_DIR}/SDL_config.h.intermediate")
+if(WARPUP)
+  SDL_WriteWarposConfig("${SDL2_BINARY_DIR}/SDL_config.h.intermediate")
+else()
+  configure_file("${SDL2_SOURCE_DIR}/include/SDL_config.h.cmake"
+    "${SDL2_BINARY_DIR}/SDL_config.h.intermediate")
+endif()
 # 2. Create the "include-config-${CMAKE_BUILD_TYPE}" folder (fails on older CMake versions when it does not exist)
 string(TOLOWER "${CMAKE_BUILD_TYPE}" lower_build_type)
 execute_process(COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/include-config-${lower_build_type}")
@@ -3426,8 +3518,13 @@ else()
   set(SDL_REVISION "SDL-${SDL_VERSION}-no-vcs")
 endif()
 
-configure_file("${SDL2_SOURCE_DIR}/include/SDL_revision.h.cmake"
-  "${SDL2_BINARY_DIR}/include/SDL2/SDL_revision.h")
+if(WARPUP)
+  configure_file("${SDL2_SOURCE_DIR}/include/SDL_revision.h"
+    "${SDL2_BINARY_DIR}/include/SDL2/SDL_revision.h" COPYONLY)
+else()
+  configure_file("${SDL2_SOURCE_DIR}/include/SDL_revision.h.cmake"
+    "${SDL2_BINARY_DIR}/include/SDL2/SDL_revision.h")
+endif()
 
 # Copy all non-generated headers to "${SDL2_BINARY_DIR}/include/SDL2"
 # This is done to avoid the inclusion of a pre-generated SDL_config.h
@@ -3788,6 +3885,16 @@ if(SDL_SHARED)
   endif()
   # FIXME: if CMAKE_VERSION >= 3.13, use target_link_options for EXTRA_LDFLAGS
   target_link_libraries(SDL2 PRIVATE ${EXTRA_LIBS} ${EXTRA_LDFLAGS} ${EXTRA_LDFLAGS_BUILD} ${CMAKE_LIBS})
+  if(AMIGAOS4)
+    # GCC defaults to -Bstatic for executables, even with newlib.
+    target_link_options(SDL2 INTERFACE -use-dynld)
+    if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+      # The OS4 GCC 11.5 libgcc.so has unresolved __gthread_* imports.
+      # Resolve GCC helpers from the archive after the objects, then
+      # resume dynamic linking for newlib and omit the unused libgcc.so.
+      target_link_libraries(SDL2 PUBLIC "-Wl,--as-needed,-Bstatic,-lgcc,-Bdynamic")
+    endif()
+  endif()
   target_include_directories(SDL2 PUBLIC
       "$<BUILD_INTERFACE:${SDL2_BINARY_DIR}/include>"
       "$<BUILD_INTERFACE:${SDL2_BINARY_DIR}/include/SDL2>"
@@ -3833,6 +3940,14 @@ if(SDL_STATIC)
   )
   # This picks up all the compiler options and such we've accumulated up to here.
   target_link_libraries(SDL2-static PRIVATE $<BUILD_INTERFACE:sdl-build-options>)
+  if(WARPOS_68K_OBJECTS)
+    file(GENERATE OUTPUT "${SDL2_BINARY_DIR}/warpos-$<CONFIG>.cmake"
+      CONTENT "set(SOURCES \"${WARPOS_SOURCES}\")\nset(OBJECTS \"$<TARGET_OBJECTS:SDL2-static>\")\nset(DIR_68K \"${SDL2_BINARY_DIR}/68k\")\n")
+    add_custom_command(TARGET SDL2-static POST_BUILD
+      COMMAND ${CMAKE_COMMAND} "-DAR=${CMAKE_AR}" "-DLIBRARY=$<TARGET_FILE:SDL2-static>"
+              "-DLIST=${SDL2_BINARY_DIR}/warpos-$<CONFIG>.cmake" -P "${SDL2_SOURCE_DIR}/cmake/warpos-archive.cmake"
+      VERBATIM)
+  endif()
   if(NOT ANDROID)
     set_target_properties(SDL2-static PROPERTIES DEBUG_POSTFIX "${SDL_CMAKE_DEBUG_POSTFIX}")
   endif()
@@ -3841,6 +3956,10 @@ if(SDL_STATIC)
   set_property(TARGET SDL2-static PROPERTY INTERFACE_SDL2_SHARED FALSE)
   set_property(TARGET SDL2-static APPEND PROPERTY  COMPATIBLE_INTERFACE_STRING "SDL_VERSION")
   set_property(TARGET SDL2-static PROPERTY INTERFACE_SDL_VERSION "SDL2")
+endif()
+
+if(WARPUP AND (SDL_WARPOS_LIBRARY OR SDL_WARPOS_68K_LIBRARY))
+  include(cmake/sdlwarposlibrary.cmake)
 endif()
 
 if(SDL_AMIGAOS3_LIBRARY)
@@ -3897,7 +4016,7 @@ if(SDL_AMIGAOS3_LIBRARY)
     ${SDL2_SOURCE_DIR}/library/sdl2crt.c)
   add_dependencies(SDL2-amiga-library SDL2-static sdl_headers_copy sdl2)
   target_compile_definitions(SDL2-amiga-library PRIVATE USING_GENERATED_CONFIG_H __AMIGAOS3__)
-  target_compile_options(SDL2-amiga-library PRIVATE -m68030 -O2 -fomit-frame-pointer -noixemul)
+  target_compile_options(SDL2-amiga-library PRIVATE -m68030 -O2 -fomit-frame-pointer -mcrt=nix20)
   target_include_directories(SDL2-amiga-library PRIVATE
     "${SDL2_BINARY_DIR}"
     "${SDL2_BINARY_DIR}/include"
@@ -3905,9 +4024,15 @@ if(SDL_AMIGAOS3_LIBRARY)
     "${SDL2_BINARY_DIR}/include-config-$<LOWER_CASE:$<CONFIG>>/SDL2"
     "${SDL2_SOURCE_DIR}/include"
     "${SDL2_SOURCE_DIR}/library")
+  # libnix puts the four library management vectors in libinit.o. Link it
+  # before sdl2table.c so the SDL vectors follow them in the function table.
+  target_link_options(SDL2-amiga-library PRIVATE "${SDL_AMIGAOS3_LIBINIT}")
+  # -Wl passes the archive to the linker as a flag. Also track the file
+  # so a change to an SDL source relinks the resident on incremental builds.
+  set_property(TARGET SDL2-amiga-library APPEND PROPERTY LINK_DEPENDS
+    "${SDL_AMIGAOS3_LIBINIT}" "$<TARGET_FILE:SDL2-static>")
   target_link_libraries(SDL2-amiga-library PRIVATE
     sdl2
-    "${SDL_AMIGAOS3_LIBINIT}"
     "-Wl,--start-group"
     "-Wl,$<TARGET_FILE:SDL2-static>"
     "${SDL_AMIGAOS3_LIBNIX20}"
@@ -3920,7 +4045,7 @@ if(SDL_AMIGAOS3_LIBRARY)
     OUTPUT_NAME "${SDL_AMIGAOS3_LIBRARY_NAME}"
     SUFFIX ""
     PREFIX ""
-    LINK_FLAGS "-m68030 -noixemul -nostartfiles -nostdlib")
+    LINK_FLAGS "-m68030 -mcrt=nix20 -nostartfiles -nostdlib")
 endif()
 
 if(SDL_AMIGAOS4_LIBRARY)
@@ -3950,6 +4075,14 @@ if(SDL_AMIGAOS4_LIBRARY)
     USING_GENERATED_CONFIG_H __AMIGAOS4__ "__AMIGADATE__=\"${AMIGA_BUILD_DATE}\"")
   target_compile_options(SDL2-amigaos4-library PRIVATE -fPIC -fcommon)
   target_link_options(SDL2-amigaos4-library PRIVATE -nostartfiles)
+  if(SDL_TESTS)
+    add_executable(testamigaos4-library test/testamigalibrary.c)
+    add_dependencies(testamigaos4-library SDL2-amigaos4-library)
+    target_compile_definitions(testamigaos4-library PRIVATE __AMIGAOS4__
+      "SDL2LIB_NAME=\"${SDL_AMIGAOS4_LIBRARY_NAME}\"")
+    target_include_directories(testamigaos4-library PRIVATE
+      "${SDL2_SOURCE_DIR}/library/amigaos4/include" "${SDL2_SOURCE_DIR}/include")
+  endif()
   set_target_properties(SDL2-amigaos4-library PROPERTIES
     OUTPUT_NAME "${SDL_AMIGAOS4_LIBRARY_NAME}"
     SUFFIX ""

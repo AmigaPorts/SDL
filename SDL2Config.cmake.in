@@ -10,10 +10,16 @@ set_package_properties(SDL2 PROPERTIES
 
 set(SDL2_FOUND TRUE)
 
-if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/SDL2Targets.cmake")
+# The AmigaOS 4 SDK can install both archives and newlib shared objects.
+# A static-only consumer cannot import a SHARED target (CMake CMP0164)
+# or link the ELF object. Let the static alias below serve those builds.
+get_property(_sdl2_can_link_shared GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS)
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/SDL2Targets.cmake" AND
+   (NOT "@AMIGAOS4@" OR _sdl2_can_link_shared OR NOT EXISTS "${CMAKE_CURRENT_LIST_DIR}/SDL2staticTargets.cmake"))
   include("${CMAKE_CURRENT_LIST_DIR}/SDL2Targets.cmake")
   set(SDL2_SDL2_FOUND TRUE)
 endif()
+unset(_sdl2_can_link_shared)
 if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/SDL2staticTargets.cmake")
   if(ANDROID)
     enable_language(CXX)

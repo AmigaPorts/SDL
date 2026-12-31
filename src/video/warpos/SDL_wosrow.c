@@ -80,9 +80,9 @@ SDL_FORCE_INLINE void WOS_RowPixel(void *to, Uint32 s, Uint32 r, Uint32 g, Uint3
     {
         const Uint32 rest = 255 - alpha;
         const Uint32 less = ((old_rb | 0x01000100) - rb) & 0x01000100;
-        const Uint32 g = ag & 0xFF, old_g = old_ag & 0xFF, old_a = old_ag >> 16;
-        const Uint32 less_g = ((old_g | 0x0100) - g) & 0x0100;
-        const Uint32 sum = WOS_DivPair(((old_a * alpha) << 16) + g * alpha + old_g * rest + less_g - (less_g >> 7));
+        const Uint32 new_g = ag & 0xFF, old_g = old_ag & 0xFF, old_a = old_ag >> 16;
+        const Uint32 less_g = ((old_g | 0x0100) - new_g) & 0x0100;
+        const Uint32 sum = WOS_DivPair(((old_a * alpha) << 16) + new_g * alpha + old_g * rest + less_g - (less_g >> 7));
 
         rb = WOS_DivPair(rb * alpha + old_rb * rest + less - (less >> 7));
         ag = ((alpha + old_a - (sum >> 16)) << 16) | (sum & 0xFF);
