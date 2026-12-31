@@ -8,6 +8,10 @@
 #include "SDL.h"
 #include "SDL_test.h"
 
+#ifdef __amigaos4__
+#include <proto/graphics.h>
+#endif
+
 /* ================= Test Case Implementation ================== */
 
 #define TESTRENDER_SCREEN_W 80
@@ -52,9 +56,18 @@ void InitCreateRenderer(void *arg)
         return;
     }
 
-    if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "dummy") == 0) {
+    /* Classic Amigas use software rendering. OS4 compositing needs
+       graphics.library 54, which is newer than the 4.1 FE install CD. */
+    if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "dummy") == 0 ||
+        SDL_strcmp(SDL_GetCurrentVideoDriver(), "amigaos3") == 0) {
         renderer_flags = 0;
     }
+
+#ifdef __amigaos4__
+    if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "os4") == 0 && IGraphics && IGraphics->Data.LibBase->lib_Version < 54) {
+        renderer_flags = SDL_RENDERER_SOFTWARE;
+    }
+#endif
 
     renderer = SDL_CreateRenderer(window, -1, renderer_flags);
     SDLTest_AssertPass("SDL_CreateRenderer()");

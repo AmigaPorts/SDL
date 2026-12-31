@@ -757,34 +757,36 @@ SDL_bool WOS_StretchLinear(const SDL_Surface *src, const SDL_Rect *srcrect, SDL_
 
 #define WOS_TURN_MAX 4096
 
-#define WOS_PICK(type)                                         \
-    *to++ = *(const type *)(row[sdy >> 16] + col[sdx >> 16]);  \
-    sdx += (Uint32)stepx;                                      \
+#define WOS_PICK(type, pad)                                             \
+    *to++ = *(const type *)(row[sdy >> 16] + col[sdx >> 16]) | (pad);   \
+    sdx += (Uint32)stepx;                                               \
     sdy += (Uint32)stepy;
 
-#define WOS_GATHER(name, type)                                                                              \
+#define WOS_GATHER(name, type, pad)                                                                         \
 static void name(type *to, const Uint8 *const *row, const int *col, Uint32 sdx, Uint32 sdy,                 \
                  Sint32 stepx, Sint32 stepy, int n, SDL_bool whole_lines)                                   \
 {                                                                                                           \
     if (whole_lines) {                                                                                      \
         for (; n > 0 && ((uintptr_t)to & (WOS_LINE - 1)); n--) {                                            \
-            WOS_PICK(type)                                                                                  \
+            WOS_PICK(type, pad)                                                                             \
         }                                                                                                   \
         for (; n >= (int)(WOS_LINE / sizeof(type)); n -= (int)(WOS_LINE / sizeof(type))) {                  \
             int i;                                                                                          \
             __asm__ __volatile__("dcbz 0,%0" : : "r" (to) : "memory");                                      \
             for (i = (int)(WOS_LINE / sizeof(type)); i > 0; i--) {                                          \
-                WOS_PICK(type)                                                                              \
+                WOS_PICK(type, pad)                                                                         \
             }                                                                                               \
         }                                                                                                   \
     }                                                                                                       \
     for (; n > 0; n--) {                                                                                    \
-        WOS_PICK(type)                                                                                      \
+        WOS_PICK(type, pad)                                                                                 \
     }                                                                                                       \
 }
 
-WOS_GATHER(WOS_Gather16, Uint16)
-WOS_GATHER(WOS_Gather32, Uint32)
+WOS_GATHER(WOS_Gather16, Uint16, 0)
+WOS_GATHER(WOS_Gather32, Uint32, 0)
+/* The generic rotation path promotes opaque XRGB to ARGB before copying. */
+WOS_GATHER(WOS_GatherXRGB, Uint32, 0xFF000000u)
 
 static void WOS_Widen565(Uint32 *to, const Uint16 *from, int n)
 {
@@ -1224,6 +1226,8 @@ SDL_bool WOS_DrawTurned(SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *
                 WOS_CopyRow(pixels, start, n * put);
             } else if (bpp == 2) {
                 WOS_Gather16((Uint16 *)pixels, turn.row, turn.col, (Uint32)sdx, (Uint32)sdy, stepx, stepy, n, SDL_TRUE);
+            } else if (sf->format == SDL_PIXELFORMAT_RGB888 && df->format == SDL_PIXELFORMAT_RGB888) {
+                WOS_GatherXRGB((Uint32 *)pixels, turn.row, turn.col, (Uint32)sdx, (Uint32)sdy, stepx, stepy, n, SDL_TRUE);
             } else {
                 WOS_Gather32((Uint32 *)pixels, turn.row, turn.col, (Uint32)sdx, (Uint32)sdy, stepx, stepy, n, SDL_TRUE);
             }
