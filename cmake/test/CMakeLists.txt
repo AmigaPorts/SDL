@@ -1,6 +1,6 @@
 # This cmake build script is meant for verifying the various CMake configuration script.
 
-cmake_minimum_required(VERSION 3.12)
+cmake_minimum_required(VERSION 3.12...4.3)
 project(sdl_test LANGUAGES C)
 
 include(CheckLanguage)
@@ -14,6 +14,11 @@ if(ANDROID)
         add_library(${NAME} SHARED ${args})
         unset(args)
     endmacro()
+endif()
+
+set(shlib_name83 FALSE)
+if(OS2)
+    set(shlib_name83 TRUE)
 endif()
 
 cmake_policy(SET CMP0074 NEW)
@@ -67,6 +72,9 @@ if(TEST_SHARED)
     generate_export_header(sharedlib-shared EXPORT_MACRO_NAME MYLIBRARY_EXPORT)
     target_compile_definitions(sharedlib-shared PRIVATE "EXPORT_HEADER=\"${CMAKE_CURRENT_BINARY_DIR}/sharedlib-shared_export.h\"")
     set_target_properties(sharedlib-shared PROPERTIES C_VISIBILITY_PRESET "hidden")
+    if(shlib_name83)
+        set_property(TARGET sharedlib-shared PROPERTY OUTPUT_NAME "shlsh")
+    endif()
 
     add_executable(gui-shared-vars WIN32 main_gui.c)
     target_link_libraries(gui-shared-vars PRIVATE ${SDL2_LIBRARIES})
@@ -94,6 +102,9 @@ if(TEST_SHARED)
     generate_export_header(sharedlib-shared-vars EXPORT_MACRO_NAME MYLIBRARY_EXPORT)
     target_compile_definitions(sharedlib-shared-vars PRIVATE "EXPORT_HEADER=\"${CMAKE_CURRENT_BINARY_DIR}/sharedlib-shared-vars_export.h\"")
     set_target_properties(sharedlib-shared-vars PROPERTIES C_VISIBILITY_PRESET "hidden")
+    if(shlib_name83)
+        set_property(TARGET sharedlib-shared-vars PROPERTY OUTPUT_NAME "shlbshvr")
+    endif()
 
     if(TEST_TEST)
         add_executable(sdltest-shared sdltest.c)
@@ -125,6 +136,9 @@ if(TEST_STATIC)
         generate_export_header(sharedlib-static EXPORT_MACRO_NAME MYLIBRARY_EXPORT)
         target_compile_definitions(sharedlib-static PRIVATE "EXPORT_HEADER=\"${CMAKE_CURRENT_BINARY_DIR}/sharedlib-static_export.h\"")
         set_target_properties(sharedlib-static PROPERTIES C_VISIBILITY_PRESET "hidden")
+        if(shlib_name83)
+            set_property(TARGET sharedlib-static PROPERTY OUTPUT_NAME "shlstatc")
+        endif()
     endif()
 
     add_executable(gui-static-vars WIN32 main_gui.c)
@@ -159,7 +173,6 @@ if(TEST_FULL)
     set(SDL_TESTS_TIMEOUT_MULTIPLIER "1" CACHE STRING "Test timeout multiplier")
     set(SDL_TESTS_LINK_SHARED ${TEST_SHARED})
 
-    add_definitions(-DNO_BUILD_CONFIG)
     add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../test" SDL_test)
 endif()
 
