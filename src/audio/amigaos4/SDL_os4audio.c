@@ -459,7 +459,7 @@ OS4_RecordDevice(SDL_AudioDevice *_this, void *buffer, int buflen)
 
     if (!os4data->deviceOpen) {
         dprintf("Device is not open\n");
-        return 0;
+        return -1;
     }
 
     now = SDL_GetTicks();
