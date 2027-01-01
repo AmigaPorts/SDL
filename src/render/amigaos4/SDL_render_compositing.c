@@ -1062,6 +1062,7 @@ OS4_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd, void *vertic
             OS4_Vertex *verts = (OS4_Vertex *)(((Uint8 *)vertices) + cmd->data.draw.first);
             SDL_Texture *thistexture = cmd->data.draw.texture;
             SDL_BlendMode thisblend = cmd->data.draw.blend;
+            SDL_ScaleMode thisscale = cmd->data.draw.texture_scale_mode;
             const SDL_RenderCommandType thiscmdtype = cmd->command;
             SDL_RenderCommand *finalcmd = cmd;
             SDL_RenderCommand *nextcmd = cmd->next;
@@ -1071,7 +1072,8 @@ OS4_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd, void *vertic
                 const SDL_RenderCommandType nextcmdtype = nextcmd->command;
                 if (nextcmdtype != thiscmdtype) {
                     break; /* can't go any further on this draw call, different render command up next. */
-                } else if (nextcmd->data.draw.texture != thistexture || nextcmd->data.draw.blend != thisblend) {
+                } else if (nextcmd->data.draw.texture != thistexture || nextcmd->data.draw.blend != thisblend ||
+                           nextcmd->data.draw.texture_scale_mode != thisscale) {
                     break; /* can't go any further on this draw call, different texture/blendmode copy up next. */
                 } else if (nextcmd->data.draw.color.a != cmd->data.draw.color.a ||
                            nextcmd->data.draw.color.r != cmd->data.draw.color.r ||
@@ -1106,6 +1108,7 @@ OS4_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd, void *vertic
             OS4_Vertex *verts = (OS4_Vertex *)(((Uint8 *)vertices) + cmd->data.draw.first);
             SDL_Texture *thistexture = cmd->data.draw.texture;
             SDL_BlendMode thisblend = cmd->data.draw.blend;
+            SDL_ScaleMode thisscale = cmd->data.draw.texture_scale_mode;
             const SDL_RenderCommandType thiscmdtype = cmd->command;
             SDL_RenderCommand *finalcmd = cmd;
             SDL_RenderCommand *nextcmd = cmd->next;
@@ -1115,7 +1118,8 @@ OS4_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd, void *vertic
                 const SDL_RenderCommandType nextcmdtype = nextcmd->command;
                 if (nextcmdtype != thiscmdtype) {
                     break; /* can't go any further on this draw call, different render command up next. */
-                } else if (nextcmd->data.draw.texture != thistexture || nextcmd->data.draw.blend != thisblend) {
+                } else if (nextcmd->data.draw.texture != thistexture || nextcmd->data.draw.blend != thisblend ||
+                           nextcmd->data.draw.texture_scale_mode != thisscale) {
                     break; /* can't go any further on this draw call, different texture/blendmode copy up next. */
                 } else if (nextcmd->data.draw.color.a != cmd->data.draw.color.a ||
                            nextcmd->data.draw.color.r != cmd->data.draw.color.r ||
