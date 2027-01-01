@@ -506,6 +506,12 @@ OS4_HandleMouseButtons(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
     }
 
     const uint8 button = OS4_GetButton(imsg->Code);
+
+    if (button == 0) {
+        dprintf("Unrecognized mouse button %u\n", imsg->Code);
+        return;
+    }
+
     const bool state = OS4_GetButtonState(imsg->Code);
 
     globalMouseState.buttonPressed[button] = state;
