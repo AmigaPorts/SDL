@@ -56,6 +56,9 @@ struct SDL_WindowData
 
     Uint32 pointerGrabTicks;
 
+    SDL_Rect requestedBox; // the last box asked of Intuition, with borders
+    Uint64 requestedBoxTicks; // when, 0 if none
+
     void *glContext; // Common for MiniGL/OGLES2/Mesa
 
 #ifdef SDL_VIDEO_OPENGL // MiniGL only
