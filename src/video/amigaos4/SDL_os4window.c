@@ -1298,8 +1298,10 @@ OS4_RecreateWindow(SDL_VideoDevice *_this, SDL_Window *window)
     if (data->syswin) {
         OS4_CreateControls(_this, window);
 
-        // Make sure the new window is active
-        OS4_ShowWindow(_this, window);
+        if (!(window->flags & SDL_WINDOW_HIDDEN)) {
+            // Make sure the new window is active
+            OS4_ShowWindow(_this, window);
+        }
 
         if ((window->flags & SDL_WINDOW_OPENGL) && data->glContext) {
             if (OS4_UpdateGlWindowPointer) {
