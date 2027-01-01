@@ -942,8 +942,14 @@ OS4_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window *window, SDL_VideoDis
         OS4_ShowWindow(_this, window);
     }
 
-    if ((window->flags & SDL_WINDOW_OPENGL) && data->glContext && OS4_UpdateGlWindowPointer) {
-        OS4_UpdateGlWindowPointer(_this, window);
+    if ((window->flags & SDL_WINDOW_OPENGL) && data->glContext) {
+        if (OS4_UpdateGlWindowPointer) {
+            OS4_UpdateGlWindowPointer(_this, window);
+        }
+        if (OS4_ResizeGlContext) {
+            // Keep the MiniGL bitmaps in sync with the window dimensions
+            OS4_ResizeGlContext(_this, window);
+        }
     }
 
     if (oldWidth && oldHeight) {
@@ -1290,8 +1296,14 @@ OS4_RecreateWindow(SDL_VideoDevice *_this, SDL_Window *window)
         // Make sure the new window is active
         OS4_ShowWindow(_this, window);
 
-        if ((window->flags & SDL_WINDOW_OPENGL) && data->glContext && OS4_UpdateGlWindowPointer) {
-            OS4_UpdateGlWindowPointer(_this, window);
+        if ((window->flags & SDL_WINDOW_OPENGL) && data->glContext) {
+            if (OS4_UpdateGlWindowPointer) {
+                OS4_UpdateGlWindowPointer(_this, window);
+            }
+            if (OS4_ResizeGlContext) {
+                // Keep the MiniGL bitmaps in sync with the window dimensions
+                OS4_ResizeGlContext(_this, window);
+            }
         }
     } else {
         dprintf("Failed to re-create window '%s'\n", window->title);

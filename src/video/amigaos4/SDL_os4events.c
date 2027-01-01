@@ -519,12 +519,19 @@ OS4_HandleMouseButtons(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
                 return;
             }
         } else {
-            HitTestInfo *hti = &((SDL_WindowData *)sdlwin->internal)->hti;
+            SDL_WindowData *data = sdlwin->internal;
+
+            HitTestInfo *hti = &data->hti;
 
             hti->htr = SDL_HITTEST_NORMAL;
-            // TODO: OpenGL resize?
+
             SDL_SendWindowEvent(sdlwin, SDL_EVENT_WINDOW_RESIZED,
                                 imsg->InnerWidth, imsg->InnerHeight);
+
+            if (data->glContext && OS4_ResizeGlContext) {
+                // Keep the MiniGL bitmaps in sync with the window dimensions
+                OS4_ResizeGlContext(_this, sdlwin);
+            }
         }
     }
 
@@ -562,7 +569,9 @@ OS4_HandleResize(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
         return;
     }
 
-    HitTestInfo *hti = &((SDL_WindowData *)sdlwin->internal)->hti;
+    SDL_WindowData *data = sdlwin->internal;
+
+    HitTestInfo *hti = &data->hti;
 
     if (OS4_IsHitTestResize(hti)) {
         // Intuition notifies about resize during hit test action,
@@ -570,8 +579,6 @@ OS4_HandleResize(SDL_VideoDevice *_this, struct MyIntuiMessage *imsg)
         // That is why we ignore these for now.
         dprintf("Resize notification ignored because resize is still in progress\n");
     } else {
-        SDL_WindowData *data = sdlwin->internal;
-
         dprintf("Window resized to %d*%d\n", imsg->InnerWidth, imsg->InnerHeight);
 
         if (imsg->InnerWidth != sdlwin->w || imsg->InnerHeight != sdlwin->h) {
