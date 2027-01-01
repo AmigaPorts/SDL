@@ -34,6 +34,8 @@
 #endif
 #include <proto/exec.h>
 #ifdef WARPUP
+#include <powerpc/powerpc.h>
+#include <powerpc/powerpc_protos.h>
 #pragma pack(pop)
 #endif
 #endif
@@ -205,7 +207,13 @@ void SDL_AtomicLock(SDL_SpinLock *lock)
             SDL_CPUPauseInstruction();
         } else {
             /* !!! FIXME: this doesn't definitely give up the current timeslice, it does different things on various platforms. */
+#if defined(WARPUP)
+            WaitTime(0, 1000);
+#elif defined(__AMIGAOS3__)
+            SDL_Delay(1);
+#else
             SDL_Delay(0);
+#endif
         }
     }
 }
