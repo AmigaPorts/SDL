@@ -191,7 +191,7 @@ static char **OS4_MakeEnvVariables(char **envp)
 
     dprintf("%lu variables found\n", index);
 
-    char **result = SDL_calloc(sizeof(char *) * (2 * index + 1), 1);
+    char **result = SDL_calloc(1, sizeof(char *) * (2 * index + 1));
 
     if (result) {
         index = 0;
