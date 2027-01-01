@@ -106,7 +106,11 @@ extern __inline int _SDL_xadd_watcom(volatile int *a, int v);
 #define EMULATE_CAS
 #endif
 
-#ifdef EMULATE_CAS
+#if defined(EMULATE_CAS) && defined(__AMIGAOS3__)
+#include <proto/exec.h>
+#define enterLock(a) Forbid()
+#define leaveLock(a) Permit()
+#elif defined(EMULATE_CAS)
 static SDL_SpinLock locks[32];
 
 static SDL_INLINE void enterLock(void *a)

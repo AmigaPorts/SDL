@@ -25,6 +25,7 @@
 #endif
 #include <proto/exec.h>
 #include <proto/dos.h>
+#include <exec/memory.h>
 #include <exec/tasks.h>
 #include <dos/dostags.h>
 #include <dos/dosextens.h>
@@ -34,53 +35,29 @@
 
 #include "../../audio/amigaos3/SDL_os3debug.h"
 
-/* Per-thread context stored in SDL_Thread->handle area.
- * The child reads parent_task and parent_signal to notify on exit. */
 typedef struct {
-    struct Task *parent_task;   /* task to signal on thread exit */
-    ULONG parent_sigmask;       /* signal mask (1 << allocated bit) */
-    BYTE parent_sigbit;         /* the allocated signal bit */
+    struct Task *waiter;
+    ULONG waiter_mask;
+    SDL_bool finished;
+    SDL_bool detached;
 } OS3_ThreadData;
 
-/* Entry point wrapper for new processes.
-   CreateNewProc NP_Entry calls this. We retrieve the SDL_Thread*
-   from the parent-stored tc_UserData, then call the user function,
-   then signal the parent before exiting. */
 static void OS3_ThreadEntry(void)
 {
     struct Task *me = FindTask(NULL);
     SDL_Thread *thread = (SDL_Thread *)me->tc_UserData;
+    OS3_ThreadData *td = (OS3_ThreadData *)thread->handle;
 
-    DLOG("ThreadEntry: task=%p thread=%p name=%s",
-         (void *)me, (void *)thread,
-         thread && thread->name ? thread->name : "(null)");
+    SDL_RunThread(thread);
 
-    if (thread && thread->userfunc) {
-        SDL_RunThread(thread);
-    }
-
-    /* Signal the parent that we are done. The parent may be in
-     * SDL_SYS_WaitThread() doing Wait(). This must happen BEFORE
-     * the process exits, while parent_task is still valid.
-     *
-     * We Forbid() before signaling so that after Signal() wakes the
-     * parent, the parent cannot actually run until WE return from
-     * OS3_ThreadEntry() and DOS begins process cleanup. This prevents
-     * a race where the parent exits (freeing memory) while our process
-     * cleanup code is still accessing that memory.
-     *
-     * The Forbid() is implicitly broken by the process exit path in
-     * DOS, which calls RemTask() -> Switch(). This is safe per ADCD:
-     * "Forbid/Permit nest, and RemTask handles the unnesting." */
-    if (thread && thread->handle) {
-        OS3_ThreadData *td = (OS3_ThreadData *)thread->handle;
-        DLOG("ThreadEntry: Forbid + signal parent=%p mask=0x%lx",
-             (void *)td->parent_task, (unsigned long)td->parent_sigmask);
-        Forbid();
-        Signal(td->parent_task, td->parent_sigmask);
-        /* Do NOT Permit() -- let DOS process exit break the Forbid.
-         * This ensures no other task runs between our Signal and our
-         * process teardown completing. */
+    Forbid();
+    if (td->detached) {
+        FreeVec(td);
+    } else {
+        td->finished = SDL_TRUE;
+        if (td->waiter) {
+            Signal(td->waiter, td->waiter_mask);
+        }
     }
 }
 
@@ -89,23 +66,11 @@ int SDL_SYS_CreateThread(SDL_Thread *thread)
     struct Process *proc;
     OS3_ThreadData *td;
     char name[64];
-    BYTE sigbit;
 
-    /* Allocate a signal bit in the PARENT task for the child to signal us.
-     * Per ADCD ch.22: signals are task-relative, allocated in calling task. */
-    sigbit = AllocSignal(-1);
-    if (sigbit == -1) {
-        return SDL_SetError("No signal bits available for thread sync");
-    }
-
-    td = (OS3_ThreadData *)SDL_malloc(sizeof(*td));
+    td = (OS3_ThreadData *)AllocVec(sizeof(*td), MEMF_PUBLIC | MEMF_CLEAR);
     if (!td) {
-        FreeSignal(sigbit);
         return SDL_OutOfMemory();
     }
-    td->parent_task = FindTask(NULL);
-    td->parent_sigbit = sigbit;
-    td->parent_sigmask = 1UL << sigbit;
 
     /* Store in thread->handle so both parent and child can access it */
     thread->handle = (SYS_ThreadHandle)td;
@@ -133,8 +98,7 @@ int SDL_SYS_CreateThread(SDL_Thread *thread)
 
     if (proc == NULL) {
         Permit();
-        FreeSignal(sigbit);
-        SDL_free(td);
+        FreeVec(td);
         thread->handle = NULL;
         return SDL_SetError("CreateNewProc failed");
     }
@@ -143,8 +107,7 @@ int SDL_SYS_CreateThread(SDL_Thread *thread)
        so OS3_ThreadEntry can retrieve it. */
     proc->pr_Task.tc_UserData = (APTR)thread;
 
-    DLOG("CreateThread: proc=%p name=%s sigbit=%d parent=%p",
-         (void *)proc, name, (int)sigbit, (void *)td->parent_task);
+    DLOG("CreateThread: proc=%p name=%s", (void *)proc, name);
 
     Permit(); /* now the child can run and find tc_UserData set */
 
@@ -188,37 +151,31 @@ int SDL_SYS_SetThreadPriority(SDL_ThreadPriority priority)
 void SDL_SYS_WaitThread(SDL_Thread *thread)
 {
     OS3_ThreadData *td = (OS3_ThreadData *)thread->handle;
+    BYTE sigbit;
 
     if (td == NULL) {
         return;
     }
 
-    DLOG("WaitThread: waiting on mask=0x%lx for thread=%p name=%s",
-         (unsigned long)td->parent_sigmask, (void *)thread,
-         thread->name ? thread->name : "(null)");
+    sigbit = AllocSignal(-1);
+    if (sigbit == -1) {
+        while (!*(volatile SDL_bool *)&td->finished) {
+            Delay(1);
+        }
+    } else {
+        Forbid();
+        td->waiter_mask = 1UL << sigbit;
+        td->waiter = FindTask(NULL);
+        while (!*(volatile SDL_bool *)&td->finished) {
+            Wait(td->waiter_mask);
+        }
+        Permit();
+        FreeSignal(sigbit);
+    }
 
-    /* Wait for the child to signal us before it exits.
-     * Per ADCD III-17: Wait() on the signal the child will send.
-     * No polling, no reading freed task memory. */
-    Wait(td->parent_sigmask);
-
-    DLOG("WaitThread: signal received, child signaled exit");
-
-    /* The child called Forbid() before Signal(), so by the time we
-     * wake up from Wait(), the child has already returned from
-     * OS3_ThreadEntry() and DOS process cleanup is complete (the
-     * Forbid is broken by the process exit path in RemTask/Switch).
-     *
-     * A small delay ensures the scheduler has fully processed the
-     * child's removal. Delay(1) = one tick (~20ms). */
     Delay(1);
 
-    DLOG("WaitThread: cleanup delay done, freeing sigbit=%d",
-         (int)td->parent_sigbit);
-
-    /* Now safe to free the signal bit and the thread data. */
-    FreeSignal(td->parent_sigbit);
-    SDL_free(td);
+    FreeVec(td);
     thread->handle = NULL;
 }
 
@@ -226,12 +183,14 @@ void SDL_SYS_DetachThread(SDL_Thread *thread)
 {
     OS3_ThreadData *td = (OS3_ThreadData *)thread->handle;
 
-    /* Detached threads run independently. Free the signal bit
-     * since nobody will Wait on it. The child will Signal() into
-     * the void (harmless -- the bit is freed, signal is ignored). */
     if (td != NULL) {
-        FreeSignal(td->parent_sigbit);
-        SDL_free(td);
+        Forbid();
+        if (td->finished) {
+            FreeVec(td);
+        } else {
+            td->detached = SDL_TRUE;
+        }
+        Permit();
     }
     thread->handle = NULL;
 }
