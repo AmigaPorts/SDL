@@ -933,6 +933,7 @@ OS4_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window *window, SDL_VideoDis
         return SDL_FULLSCREEN_FAILED;
     }
 
+    OS4_SetWindowTitle(_this, window);
     OS4_CreateControls(_this, window);
 
     if ((window->flags & SDL_WINDOW_HIDDEN)) {
@@ -1296,6 +1297,7 @@ OS4_RecreateWindow(SDL_VideoDevice *_this, SDL_Window *window)
     data->syswin = OS4_CreateSystemWindow(_this, window, NULL);
 
     if (data->syswin) {
+        OS4_SetWindowTitle(_this, window);
         OS4_CreateControls(_this, window);
 
         if (!(window->flags & SDL_WINDOW_HIDDEN)) {
