@@ -628,15 +628,40 @@ void OS4_SetWindowBox(_THIS, SDL_Window *window)
     SDL_WindowData *data = window->driverdata;
 
     if (data->syswin) {
+        int w = window->w;
+        int h = window->h;
+
+        // Intuition grants a size larger than the screen. An application that asks for a window
+        // larger than the screen (a video player sizes its window to the video, 8K
+        // included) gets one that fits, and is told the size it got.
+        if (!(window->flags & SDL_WINDOW_FULLSCREEN)) {
+            const struct Screen *screen = data->syswin->WScreen;
+            const int bordersW = data->syswin->BorderLeft + data->syswin->BorderRight;
+            const int bordersH = data->syswin->BorderTop + data->syswin->BorderBottom;
+            const int maxW = screen->Width - bordersW;
+            const int maxH = screen->Height - bordersH;
+
+            if (maxW > 0 && w > maxW) {
+                w = maxW;
+            }
+            if (maxH > 0 && h > maxH) {
+                h = maxH;
+            }
+        }
+
         LONG ret = IIntuition->SetWindowAttrs(data->syswin,
                                               WA_Left, window->x,
                                               WA_Top, window->y,
-                                              WA_InnerWidth, window->w,
-                                              WA_InnerHeight, window->h,
+                                              WA_InnerWidth, w,
+                                              WA_InnerHeight, h,
                                               TAG_DONE);
 
         if (ret) {
             dprintf("SetWindowAttrs() returned %ld\n", ret);
+        }
+
+        if (w != window->w || h != window->h) {
+            SDL_SendWindowEvent(window, SDL_WINDOWEVENT_RESIZED, w, h);
         }
 
         if (SDL_IsShapedWindow(window)) {
