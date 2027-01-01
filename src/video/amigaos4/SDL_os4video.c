@@ -612,11 +612,6 @@ int OS4_VideoInit(_THIS)
     // We don't want SDL to change  window setup in SDL_OnWindowFocusLost()
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
 
-    dprintf("Disable SDL_POLL_SENTINEL\n");
-
-    // Poll sentinels added after SDL 2.0.14 cause increasing CPU load (TODO: fix)
-    SDL_SetHint(SDL_HINT_POLL_SENTINEL, "0");
-
     if (SDL_GetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION)) {
         dprintf("User overrides SDL_FRAMEBUFFER_ACCELERATION");
     } else {
