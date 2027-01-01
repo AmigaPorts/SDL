@@ -1281,6 +1281,11 @@ OS4_RecreateWindow(SDL_VideoDevice *_this, SDL_Window *window)
         return;
     }
 
+    if (OS4_IsFullscreen(window)) {
+        dprintf("Don't recreate fullscreen window '%s'\n", window->title);
+        return;
+    }
+
     SDL_WindowData *data = window->internal;
 
     if (data->syswin) {
