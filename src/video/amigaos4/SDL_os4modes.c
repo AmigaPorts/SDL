@@ -206,7 +206,6 @@ bool OS4_GetDisplayModes(SDL_VideoDevice *_this, SDL_VideoDisplay *display)
             }
         } else {
             dprintf("Failed to get display mode for 0x%lX (%lu)\n", id, id);
-            return false;
         }
     }
     return true;
