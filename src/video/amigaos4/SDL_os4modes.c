@@ -54,16 +54,16 @@ OS4_GetDisplayMode(ULONG id, SDL_DisplayMode *mode)
         return false;
     }
 
-    data = (SDL_DisplayModeData *)SDL_malloc(sizeof(*data));
+    data = (SDL_DisplayModeData *)SDL_calloc(1, sizeof(*data));
     if (!data) {
-        return SDL_OutOfMemory();
+        return false;
     }
 
-    SDL_zero(*mode);
     data->modeid = id;
     data->x = diminfo.Nominal.MinX;
     data->y = diminfo.Nominal.MinY;
 
+    SDL_zero(*mode);
     mode->displayID = 1;
     mode->w = diminfo.Nominal.MaxX - diminfo.Nominal.MinX + 1;
     mode->h = diminfo.Nominal.MaxY - diminfo.Nominal.MinY + 1;
@@ -144,9 +144,9 @@ bool OS4_InitModes(SDL_VideoDevice *_this)
 
     dprintf("Called\n");
 
-    displaydata = (SDL_DisplayData *)SDL_calloc(sizeof(*displaydata), 1);
+    displaydata = (SDL_DisplayData *)SDL_calloc(1, sizeof(*displaydata));
     if (!displaydata) {
-        return SDL_OutOfMemory();
+        return false;
     }
 
     if (!OS4_LockPubScreen(_this)) {
@@ -161,7 +161,7 @@ bool OS4_InitModes(SDL_VideoDevice *_this)
         return SDL_SetError("Couldn't get display mode");
     }
 
-    /* OS4 has no multi-monitor support */
+    // OS4 has no multi-monitor support
     SDL_zero(display);
     display.id = 1;
     display.desktop_mode = current_mode;
@@ -301,4 +301,4 @@ void OS4_QuitModes(SDL_VideoDevice *_this)
     OS4_UnlockPubScreen(_this);
 }
 
-#endif /* SDL_VIDEO_DRIVER_AMIGAOS4 */
+#endif // SDL_VIDEO_DRIVER_AMIGAOS4
