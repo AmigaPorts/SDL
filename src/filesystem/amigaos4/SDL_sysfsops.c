@@ -123,13 +123,22 @@ bool SDL_SYS_RenamePath(const char *oldpath, const char *newpath)
         return SDL_SetError("IDOS nullptr");
     }
 
-    const int32 success = IDOS->Rename(oldpath, newpath);
+    int32 success = IDOS->Rename(oldpath, newpath);
 
-    if (success) {
-        dprintf("'%s' renamed to '%s'\n", oldpath, newpath);
-    } else {
+    if (!success && IDOS->IoErr() == ERROR_OBJECT_EXISTS) {
+        dprintf("File '%s' exists already, trying to remove it\n", newpath);
+        if (!SDL_SYS_RemovePath(newpath)) {
+            return false;
+        }
+
+        success = IDOS->Rename(oldpath, newpath);
+    }
+
+    if (!success) {
         return SDL_SetError("Failed to rename '%s' to '%s' (error %ld)", oldpath, newpath, IDOS->IoErr());
     }
+
+    dprintf("'%s' renamed to '%s'\n", oldpath, newpath);
 
     return true;
 }
