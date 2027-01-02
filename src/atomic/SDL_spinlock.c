@@ -157,7 +157,13 @@ void SDL_LockSpinlock(SDL_SpinLock *lock)
             SDL_CPUPauseInstruction();
         } else {
             // !!! FIXME: this doesn't definitely give up the current timeslice, it does different things on various platforms.
+#ifdef SDL_PLATFORM_AMIGAOS4
+            // A delay of 0 is over at once here, so a thread of lower priority
+            // never runs, and that one can be the holder of the lock.
+            SDL_Delay(1);
+#else
             SDL_Delay(0);
+#endif
         }
     }
 }
